@@ -42,7 +42,13 @@ for (const [group, runner, title] of selected) {
   const cwd = join(temp, "test project");
   const profile = group === "dotnet" || group === "junit" ? group : runner;
   const classes = runner === "gradle" ? "build/classes/java/test" : "target/test-classes";
-  const env = { ...childEnvironment(process.env, { profile }), TMPDIR: tmpdir() };
+  const env = {
+    ...childEnvironment(process.env, { profile }),
+    // Simulate a trusted push independently of the workflow running this check.
+    GITHUB_ACTIONS: "true",
+    GITHUB_EVENT_NAME: "push",
+    TMPDIR: tmpdir(),
+  };
   const exec = (cmd: string, args: string[], overrides: NodeJS.ProcessEnv = {}) =>
     execFileSync(cmd, args, {
       cwd,
@@ -197,13 +203,16 @@ for (const [group, runner, title] of selected) {
             "import { test } from 'vitest';",
             "test('always', () => {});",
             "if (process.env.CI === 'true') test('on CI', () => {});",
+            "if (!process.env.CI || process.env.GITHUB_ACTIONS) test('local or Actions', () => {});",
+            "if (!process.env.CI || process.env.GITHUB_EVENT_NAME === 'push') test('local or push', () => {});",
           ].join("\n"),
         );
         commitFiles("ci.test.js");
         const ci = invoke({ CI: "true" });
         const collected = json(ci.report);
-        assert.equal(collected.total, 6, JSON.stringify(collected));
-        assert.deepEqual(collected.reasons["ci.test.js:3"], ["changed-test"]);
+        assert.equal(collected.total, 8, JSON.stringify(collected));
+        for (const line of [3, 4, 5])
+          assert.deepEqual(collected.reasons[`ci.test.js:${line}`], ["changed-test"]);
         exec(
           process.execPath,
           [
@@ -215,7 +224,7 @@ for (const [group, runner, title] of selected) {
           ],
           { CI: "true" },
         );
-        assert.equal(json(results).numPassedTests, 3);
+        assert.equal(json(results).numPassedTests, 5);
         break;
       }
       case "jest": {
@@ -369,6 +378,8 @@ for (const [group, runner, title] of selected) {
           { CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "--cfg extended" },
           "discovery-environment",
         );
+        expectFull({ RUSTFLAGS: "" }, "discovery-environment");
+        expectFull({ CARGO_ENCODED_RUSTFLAGS: "" }, "discovery-environment");
         const text = exec("cargo", ["test", "--offline", "--locked", "--tests", ...args]);
         assert.match(text, /test tests::adds_items \.\.\. ok/);
         assert.doesNotMatch(text, /test (checkout|tests::removes_items) \.\.\. ok/);
@@ -400,37 +411,45 @@ for (const [group, runner, title] of selected) {
         if (runner === "Xunit") {
           const project = "App.Tests/Probe.Tests.csproj";
           const source = "App.Tests/BasketTests.cs";
-          const linked = "Common/Reusable.cs";
           mkdirSync(join(cwd, "App.Tests"));
           mkdirSync(join(cwd, "Common"));
-          writeFileSync(
-            join(cwd, project),
-            readFileSync(join(cwd, "Probe.Tests.csproj"), "utf8").replace(
-              "</Project>",
-              '<ItemGroup><Compile Include="../Common/Reusable.cs" Link="Reusable.cs" /></ItemGroup></Project>',
-            ),
-          );
-          writeFileSync(
-            join(cwd, linked),
-            "namespace Probe; public class DerivedTests : BasketTests {}",
-          );
           const original =
             "namespace Probe; public class BasketTests { [Xunit.Fact] public void Check() {} }";
-          writeFileSync(join(cwd, source), original);
-          const linkedBase = commitFiles(project, source, linked);
-          writeFileSync(join(cwd, source), original.replace("{}", "{ Xunit.Assert.True(true); }"));
-          commitFiles(source);
-          exec("dotnet", ["build", project, "-p:NuGetAudit=false", "-v:q"]);
-          const inherited = expectFull(
-            {
-              INPUT_BASE: linkedBase,
-              "INPUT_WORKING-DIRECTORY": "App.Tests",
-              SCORES: JSON.stringify({ "Probe.BasketTests.Check": 0.9 }),
-            },
-            "unsafe-change",
-          );
-          assert.equal(inherited.total, 2);
-          assert.equal(inherited.detail, "unmapped-test");
+          const derived = "namespace Probe; public class DerivedTests : BasketTests {}";
+          const template = readFileSync(join(cwd, "Probe.Tests.csproj"), "utf8");
+          for (const [linked, contents] of [
+            ["Common/Reusable.cs", derived],
+            ["Common/Upper.CS", derived],
+            ["Common/Unicode.cs", Buffer.from("\uFEFF" + derived, "utf16le")],
+          ] as const) {
+            writeFileSync(
+              join(cwd, project),
+              template.replace(
+                "</Project>",
+                `<ItemGroup><Compile Include="../${linked}" Link="Reusable.cs" /></ItemGroup></Project>`,
+              ),
+            );
+            writeFileSync(join(cwd, linked), contents);
+            writeFileSync(join(cwd, source), original);
+            const linkedBase = commitFiles(project, source, "Common");
+            writeFileSync(
+              join(cwd, source),
+              original.replace("{}", "{ Xunit.Assert.True(true); }"),
+            );
+            commitFiles(source);
+            exec("dotnet", ["build", project, "-p:NuGetAudit=false", "-v:q"]);
+            const inherited = expectFull(
+              {
+                INPUT_BASE: linkedBase,
+                "INPUT_WORKING-DIRECTORY": "App.Tests",
+                SCORES: JSON.stringify({ "Probe.BasketTests.Check": 0.9 }),
+              },
+              "unsafe-change",
+            );
+            assert.equal(inherited.total, 2);
+            assert.equal(inherited.detail, "unmapped-test");
+            rmSync(join(cwd, linked));
+          }
         }
       }
     }

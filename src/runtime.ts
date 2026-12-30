@@ -52,6 +52,7 @@ export type Run = (
   options?: ChildOptions,
 ) => Promise<string>;
 
+export const nonPrEvents = ["push", "workflow_dispatch", "schedule", "merge_group"];
 export const extraVariables = [
   "CI",
   "TZ",
@@ -115,8 +116,15 @@ export function childEnvironment(
     ...extra.filter((key) => extraVariables.includes(key)),
   ])
     if (env[key]) result[key] = env[key];
-  // Dynamic registration can check CI's presence as well as its value.
-  if (profile && env.CI !== undefined) result.CI = env.CI;
+  // Keep conditional registration aligned with the validated event without
+  // exposing the event payload, command files, tokens or other job variables.
+  if (profile) {
+    if (env.CI !== undefined) result.CI = env.CI;
+    if (env.GITHUB_ACTIONS === "true") result.GITHUB_ACTIONS = "true";
+    const event = env.GITHUB_EVENT_NAME;
+    if (event && (event === "pull_request" || nonPrEvents.includes(event)))
+      result.GITHUB_EVENT_NAME = event;
+  }
   if (profile === "go")
     Object.assign(result, { GOPROXY: "off", GOTOOLCHAIN: "local", GOENV: "off" });
   if (profile === "dotnet")
@@ -141,14 +149,25 @@ export function childEnvironment(
 export function incompatibleOptions(profile: string, env: NodeJS.ProcessEnv, extra: string[]) {
   const flags: Record<string, string[]> = {
     go: ["GOFLAGS", "GOOS", "GOARCH", "CGO_ENABLED", "GOWORK"],
-    rust: ["RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "CARGO_BUILD_TARGET", "CARGO_BUILD_RUSTFLAGS"],
     pytest: ["PYTEST_ADDOPTS", "PYTEST_PLUGINS", "PYTEST_DISABLE_PLUGIN_AUTOLOAD", "PYTHONPATH"],
   };
-  if (
-    (profile === "rust" || profile === "custom") &&
-    Object.keys(env).some((key) => /^CARGO_TARGET_.+_RUSTFLAGS$/i.test(key) && env[key])
-  )
-    return true;
+  if (profile === "rust" || profile === "custom") {
+    // Even an empty RUSTFLAGS or CARGO_ENCODED_RUSTFLAGS can clear a
+    // configured build.rustflags and change which cfg-gated tests exist.
+    const rust = [
+      "RUSTFLAGS",
+      "CARGO_ENCODED_RUSTFLAGS",
+      "CARGO_BUILD_TARGET",
+      "CARGO_BUILD_RUSTFLAGS",
+    ];
+    if (
+      rust.some((key) => env[key] !== undefined) ||
+      Object.keys(env).some(
+        (key) => /^CARGO_TARGET_.+_RUSTFLAGS$/i.test(key) && env[key] !== undefined,
+      )
+    )
+      return true;
+  }
   const keys = profile === "custom" ? Object.values(flags).flat() : (flags[profile] ?? []);
   return keys.some((key) => env[key] && !(extraVariables.includes(key) && extra.includes(key)));
 }

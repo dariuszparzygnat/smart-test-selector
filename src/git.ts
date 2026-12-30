@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { matchesGlob } from "node:path/posix";
 import type { Config } from "./config.ts";
 import { type TestCase, validPath } from "./inventory.ts";
-import type { Run } from "./runtime.ts";
+import { type Run, nonPrEvents } from "./runtime.ts";
 
 export type Revisions = { base: string; head: string };
 export type PullRequest = Revisions & { merge?: string };
@@ -26,7 +26,7 @@ function sha(value: unknown): string {
 export async function event(env: NodeJS.ProcessEnv): Promise<PullRequest | undefined> {
   const name = env.GITHUB_EVENT_NAME;
   if (!name && env.GITHUB_ACTIONS !== "true") return; // Local invocation with explicit base.
-  if (name && ["push", "workflow_dispatch", "schedule", "merge_group"].includes(name)) return;
+  if (name && nonPrEvents.includes(name)) return;
   if (name !== "pull_request") throw new Untrusted();
   const data = JSON.parse(await readFile(env.GITHUB_EVENT_PATH ?? "", "utf8"));
   const pr = data?.pull_request;

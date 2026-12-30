@@ -595,10 +595,19 @@ test("unsafe runner overrides force fallback before discovery", async (t) => {
 });
 test("discovery preserves CI even when explicitly false or empty without exposing other variables", () => {
   for (const CI of ["true", "false", "", undefined]) {
-    const env = { CI, CI_TOKEN: "private" };
+    const env = {
+      CI,
+      CI_TOKEN: "private",
+      GITHUB_ACTIONS: "true",
+      GITHUB_EVENT_NAME: "push",
+      GITHUB_EVENT_PATH: "private",
+      GITHUB_TOKEN: "private",
+    };
     const child = childEnvironment(env, { profile: "vitest" });
     assert.equal(child.CI, CI);
-    assert.equal(child.CI_TOKEN, undefined);
+    assert.equal(child.GITHUB_ACTIONS, "true");
+    assert.equal(child.GITHUB_EVENT_NAME, "push");
+    assert.ok(!JSON.stringify(child).includes("private"));
     assert.equal(childEnvironment(env, { gitRoot: "/checkout" }).CI, undefined);
   }
 });
@@ -612,7 +621,16 @@ test("inherited VSTest cases in linked sources outside the project prevent a par
     kind: "vstest",
     tests: normalize('["Probe.BasketTests.Check","Probe.DerivedTests.Check"]'),
   };
-  write("Common/Reusable.cs", "namespace Probe; public class DerivedTests : BasketTests {}");
+  const derived = "namespace Probe; public class DerivedTests : BasketTests {}";
+  write("Common/Reusable.cs", derived);
+  await mapSources(inv, changed, run, root, "App.Tests", commit());
+  assert.throws(() => evidence(changed, inv.tests), /unmapped-test/);
+  write("Common/Reusable.cs", "");
+  write("Common/Linked.CS", derived);
+  await mapSources(inv, changed, run, root, "App.Tests", commit());
+  assert.throws(() => evidence(changed, inv.tests), /unmapped-test/);
+  write("Common/Linked.CS", "");
+  write("Common/Reusable.cs", Buffer.from("\uFEFF" + derived, "utf16le"));
   await mapSources(inv, changed, run, root, "App.Tests", commit());
   assert.throws(() => evidence(changed, inv.tests), /unmapped-test/);
 });
@@ -664,4 +682,26 @@ test("custom discovery refuses target flags and only forwards PYTHONPATH by expl
     Unsupported,
   );
   assert.equal((await load(vars, "PYTHONPATH")).kind, "custom");
+});
+test("empty Rust flags still override Cargo configuration for native and custom discovery", async (t) => {
+  const { root, temp } = fixture(t);
+  for (const options of [{ framework: "rust" }, { "list-command": "list" }]) {
+    for (const key of [
+      "RUSTFLAGS",
+      "CARGO_ENCODED_RUSTFLAGS",
+      "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS",
+    ]) {
+      await assert.rejects(
+        inventory(
+          config(options),
+          root,
+          temp,
+          temp,
+          async () => assert.fail("Discovery must not run"),
+          { [key]: "" },
+        ),
+        Unsupported,
+      );
+    }
+  }
 });

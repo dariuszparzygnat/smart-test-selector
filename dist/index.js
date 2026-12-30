@@ -19744,6 +19744,7 @@ async function readBounded(path, limit, roots) {
     await handle.close();
   }
 }
+var nonPrEvents = ["push", "workflow_dispatch", "schedule", "merge_group"];
 var extraVariables = [
   "CI",
   "TZ",
@@ -19796,7 +19797,13 @@ function childEnvironment(env, { profile, dir, extra = [], gitRoot } = {}) {
     ...extra.filter((key2) => extraVariables.includes(key2))
   ])
     if (env[key]) result[key] = env[key];
-  if (profile && env.CI !== void 0) result.CI = env.CI;
+  if (profile) {
+    if (env.CI !== void 0) result.CI = env.CI;
+    if (env.GITHUB_ACTIONS === "true") result.GITHUB_ACTIONS = "true";
+    const event2 = env.GITHUB_EVENT_NAME;
+    if (event2 && (event2 === "pull_request" || nonPrEvents.includes(event2)))
+      result.GITHUB_EVENT_NAME = event2;
+  }
   if (profile === "go")
     Object.assign(result, { GOPROXY: "off", GOTOOLCHAIN: "local", GOENV: "off" });
   if (profile === "dotnet")
@@ -19818,11 +19825,20 @@ function childEnvironment(env, { profile, dir, extra = [], gitRoot } = {}) {
 function incompatibleOptions(profile, env, extra) {
   const flags = {
     go: ["GOFLAGS", "GOOS", "GOARCH", "CGO_ENABLED", "GOWORK"],
-    rust: ["RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "CARGO_BUILD_TARGET", "CARGO_BUILD_RUSTFLAGS"],
     pytest: ["PYTEST_ADDOPTS", "PYTEST_PLUGINS", "PYTEST_DISABLE_PLUGIN_AUTOLOAD", "PYTHONPATH"]
   };
-  if ((profile === "rust" || profile === "custom") && Object.keys(env).some((key) => /^CARGO_TARGET_.+_RUSTFLAGS$/i.test(key) && env[key]))
-    return true;
+  if (profile === "rust" || profile === "custom") {
+    const rust2 = [
+      "RUSTFLAGS",
+      "CARGO_ENCODED_RUSTFLAGS",
+      "CARGO_BUILD_TARGET",
+      "CARGO_BUILD_RUSTFLAGS"
+    ];
+    if (rust2.some((key) => env[key] !== void 0) || Object.keys(env).some(
+      (key) => /^CARGO_TARGET_.+_RUSTFLAGS$/i.test(key) && env[key] !== void 0
+    ))
+      return true;
+  }
   const keys = profile === "custom" ? Object.values(flags).flat() : flags[profile] ?? [];
   return keys.some((key) => env[key] && !(extraVariables.includes(key) && extra.includes(key)));
 }
@@ -21004,7 +21020,7 @@ function sha(value) {
 async function event(env) {
   const name = env.GITHUB_EVENT_NAME;
   if (!name && env.GITHUB_ACTIONS !== "true") return;
-  if (name && ["push", "workflow_dispatch", "schedule", "merge_group"].includes(name)) return;
+  if (name && nonPrEvents.includes(name)) return;
   if (name !== "pull_request") throw new Untrusted();
   const data = JSON.parse(await readFile(env.GITHUB_EVENT_PATH ?? "", "utf8"));
   const pr = data?.pull_request;
@@ -21224,8 +21240,9 @@ async function mapSources(inv, changed, run2, root, scope, head, testPaths = [])
   const swift = inv.kind === "xcode";
   const ext = swift ? ".swift" : ".cs";
   const project = resolve8(root, scope);
+  const typeName = (path) => basename(path).slice(0, -ext.length);
   const paths = changed.filter((c) => c.status !== "D").map((c) => c.paths.at(-1)).filter(
-    (p) => !!p && p.endsWith(ext) && inside(project, resolve8(root, p)) && (looksLikeTest(p) || testPaths.some((glob) => matchesGlob2(p, glob)))
+    (p) => !!p && p.toLowerCase().endsWith(ext) && inside(project, resolve8(root, p)) && (looksLikeTest(p) || testPaths.some((glob) => matchesGlob2(p, glob)))
   );
   if (!paths.length) return;
   const targetsWithTopLevelTests = /* @__PURE__ */ new Set();
@@ -21236,36 +21253,42 @@ async function mapSources(inv, changed, run2, root, scope, head, testPaths = [])
     }
   }
   const types = new Set(
-    paths.map((p) => basename(p, ext)).filter((name) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name))
+    paths.map(typeName).filter((name) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name))
   );
   if (!types.size) return;
   const pattern = "(partial[[:space:]]+)?(class|struct|actor|extension|record|enum|protocol|interface)[[:space:]]+[a-zA-Z_][a-zA-Z0-9_]*";
   const markers = swift ? "XCTestCase|@Suite|@Test" : "[[]([a-zA-Z0-9_.]+[.])?(TestClass|TestMethod|Fact|Theory|Test|TestCase|TestFixture)";
-  const output = await run2(
+  const grep = (...options) => run2(
     "git",
     [
+      "--no-literal-pathspecs",
       "grep",
       "--no-textconv",
-      "-I",
       "-z",
-      "-o",
-      "-E",
-      "-e",
-      `${pattern}|${markers}|${[...types].join("|")}`,
+      ...options,
       head,
       "--",
-      "."
+      `:(icase)*${ext}`
     ],
     root,
     2 * 1024 * 1024,
     1e4,
     { allowNoMatch: true }
   );
+  const all = await grep("-a", "-l", "-F", "-e", "");
+  if (!all || all !== await grep("-I", "-l", "-e", "^")) return;
+  const output = await grep(
+    "-I",
+    "-o",
+    "-E",
+    "-e",
+    `${pattern}|${markers}|${[...types].join("|")}`
+  );
   const declarations = /* @__PURE__ */ new Map(), counts = /* @__PURE__ */ new Map(), marked = /* @__PURE__ */ new Set();
   for (const line of output.split("\n")) {
     if (!line) continue;
     const [key, token] = line.split("\0");
-    if (!key?.startsWith(`${head}:`) || !key.endsWith(ext) || !token) continue;
+    if (!key?.startsWith(`${head}:`) || !key.toLowerCase().endsWith(ext) || !token) continue;
     const path = key.slice(head.length + 1);
     if (types.has(token)) {
       counts.set(token, (counts.get(token) ?? 0) + 1);
@@ -21283,7 +21306,7 @@ async function mapSources(inv, changed, run2, root, scope, head, testPaths = [])
     declarations.set(path, list);
   }
   for (const path of paths) {
-    const name = basename(path, ext);
+    const name = typeName(path);
     const declared = declarations.get(path);
     if (!marked.has(path) || declared?.length !== 1 || declared[0] !== name || counts.get(name) !== 1)
       continue;
