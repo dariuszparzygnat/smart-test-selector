@@ -22,7 +22,7 @@ const ids = [A, B, C, D];
 const scores = { [A]: 0.91, [B]: 0.57, [C]: 0.08, [D]: 0.02 };
 const read = (path: string) => readFileSync(path, "utf8");
 const manifest = parse(read("action.yml"));
-function setup(t: TestContext, testPath = "Tests/SmokeTests.m") {
+function setup(t: TestContext, testPath = "Tests/SmokeTests.py") {
   const { write, commit, temp, env, root } = fixture(t);
   const out = join(temp, "out");
   const summary = join(temp, "summary");
@@ -225,7 +225,7 @@ test("large subset is file-backed and complete across multiple batches", (t) => 
   );
   writeFileSync(
     inventory,
-    JSON.stringify([...rows, D, { id: C, sourcePath: "Tests/SmokeTests.m" }]),
+    JSON.stringify([...rows, D, { id: C, sourcePath: "Tests/SmokeTests.py" }]),
   );
   const { get, report } = invoke({
     INPUT_MODE: "select",
@@ -301,8 +301,37 @@ test("bracketed repository paths match exact and wildcard rules without disclosi
   assert.equal(blocked.report.detail, "unmapped-test");
   assert.equal(blocked.trace, "");
 });
+test("mixed literal routes and extension classes keep test bodies out of scoring", (t) => {
+  for (const [path, rule] of [
+    ["app/[[...slug]]/cart.ts", "app/[[...slug]]/*.[jt]s"],
+    ["app/[id].js", "app/[id].[jt]s"],
+  ] as const) {
+    const { invoke } = setup(t, path);
+    const forced = invoke({ "INPUT_FORCE-FULL-PATHS": rule });
+    assert.equal(forced.report.detail, "force-full-path");
+    assert.equal(forced.trace, "");
+    const mapped = invoke({ "INPUT_TEST-PATHS": rule });
+    assert.ok(mapped.report.reasons[C].includes("changed-test"));
+  }
+});
 test("supplied source mappings cannot exclude cross-file test dependents", (t) => {
-  for (const ext of ["java", "kt", "kts", "go", "rb", "php"]) {
+  for (const ext of [
+    "java",
+    "kt",
+    "kts",
+    "go",
+    "rb",
+    "php",
+    "scala",
+    "dart",
+    "m",
+    "mm",
+    "c",
+    "cc",
+    "cpp",
+    "h",
+    "hpp",
+  ]) {
     const { invoke } = setup(t, `tests/Reusable.${ext}`);
     const { report, trace } = invoke();
     assert.equal(report.detail, "shared-test-source", ext);
@@ -394,12 +423,23 @@ test("a mapped Swift or C# edit requests a full suite in either mode, even with 
     }
   }
 });
+test("Swift argument labels and authentication test titles survive both preflight checks", (t) => {
+  const { invoke, inventory } = setup(t);
+  const names = ["Auth/Login/login(token:)", "Basic Operations", "rejects bearer tokens"];
+  writeFileSync(
+    inventory,
+    JSON.stringify([...names, A, { id: C, sourcePath: "Tests/SmokeTests.py" }]),
+  );
+  const result = invoke({ INPUT_MODE: "select" });
+  assert.equal(result.get("reason"), "subset");
+  for (const name of names) assert.ok(result.trace.includes(name));
+});
 test("Secretlint catches vendor credentials in test names before any scoring request", (t) => {
   const { invoke, inventory } = setup(t);
   const secret = "lin_api_" + "1xArqX2b3".repeat(4);
   writeFileSync(
     inventory,
-    JSON.stringify([{ id: A, name: secret }, B, { id: C, sourcePath: "Tests/SmokeTests.m" }, D]),
+    JSON.stringify([{ id: A, name: secret }, B, { id: C, sourcePath: "Tests/SmokeTests.py" }, D]),
   );
   for (const mode of ["shadow", "select"]) {
     const result = invoke({ INPUT_MODE: mode });

@@ -1,4 +1,4 @@
-import { glob as compileGlob } from "./globs.ts";
+import { glob as compileGlob, routeGlob } from "./globs.ts";
 import type { Config } from "./config.ts";
 import type { TestCase } from "./inventory.ts";
 import type { FilterKind, Inventory } from "./adapters/types.ts";
@@ -38,10 +38,21 @@ export function matchAlways(tests: TestCase[], patterns: string[], kind?: Filter
       .replace(/^\[([^\]]+)\] › /, "[[]$1[]] › ")
       .replace(/\[\*\]$/, "[[]*[]]");
     let matched = false;
+    // Prefer a real literal route over an incidental character-class hit
+    // (e.g. app/s when the rule refers to app/[slug]).
+    const route = routeGlob(glob);
+    if (route) {
+      for (const id of known) {
+        if (!route.match(id)) continue;
+        ids.add(id);
+        matched = true;
+      }
+      if (matched) continue;
+    }
     const rawPattern = compileGlob(glob);
     const titlePattern = compileGlob(title);
     for (const id of known) {
-      if (!rawPattern.match(id) && !titlePattern.match(titleGlob(id, plainTitle))) continue;
+      if (!rawPattern(id) && !titlePattern(titleGlob(id, plainTitle))) continue;
       ids.add(id);
       matched = true;
     }
@@ -50,13 +61,12 @@ export function matchAlways(tests: TestCase[], patterns: string[], kind?: Filter
   return { ids, unmatched };
 }
 
-// Falling back to file filters must preserve both full-name and path rules.
-// Match each title once, then include every file that declares it.
-export function matchInventoryRules({ tests, kind, jestCases }: Inventory, patterns: string[]) {
+// A whole-file filter still has to honor the original titles or line IDs.
+export function matchInventoryRules({ tests, kind, fileCases }: Inventory, patterns: string[]) {
   const files = matchAlways(tests, patterns, kind);
-  if (!jestCases || !patterns.length) return files;
-  const names = matchAlways(jestCases, patterns, "jest");
-  const paths = new Set(jestCases.filter((t) => names.ids.has(t.id)).map((t) => t.sourcePath));
+  if (!fileCases || !patterns.length) return files;
+  const names = matchAlways(fileCases, patterns, kind === "jest-files" ? "jest" : kind);
+  const paths = new Set(fileCases.filter((t) => names.ids.has(t.id)).map((t) => t.sourcePath));
   for (const test of tests) {
     if (test.sourcePath && paths.has(test.sourcePath)) files.ids.add(test.id);
   }

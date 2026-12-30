@@ -20916,9 +20916,9 @@ var require_parse2 = __commonJS({
           safeChars.push(...chars);
           continue;
         }
-        const literal = normalizeSimpleBranch(branch);
-        if (literal && literal.length === 1) {
-          safeChars.push(literal);
+        const literal2 = normalizeSimpleBranch(branch);
+        if (literal2 && literal2.length === 1) {
+          safeChars.push(literal2);
           continue;
         }
         combinable = false;
@@ -21070,15 +21070,15 @@ var require_parse2 = __commonJS({
         extglobs.push(token);
       };
       const extglobClose = (token) => {
-        const literal = input.slice(token.startIndex, state.index + 1);
+        const literal2 = input.slice(token.startIndex, state.index + 1);
         const body2 = input.slice(token.startIndex + 2, state.index);
         const analysis = analyzeRepeatedExtglob(body2, opts);
         if ((token.type === "plus" || token.type === "star") && analysis.risky) {
           const safeOutput = analysis.safeOutput ? (token.output ? "" : ONE_CHAR) + (opts.capture ? `(${analysis.safeOutput})` : analysis.safeOutput) : void 0;
           const open3 = tokens[token.tokensIndex];
           open3.type = "text";
-          open3.value = literal;
-          open3.output = safeOutput || utils.escapeRegex(literal);
+          open3.value = literal2;
+          open3.output = safeOutput || utils.escapeRegex(literal2);
           for (let i2 = token.tokensIndex + 1; i2 < tokens.length; i2++) {
             tokens[i2].value = "";
             tokens[i2].output = "";
@@ -22410,7 +22410,7 @@ var discoveryVariables = [
   "ASPNETCORE_ENVIRONMENT"
 ];
 var extraVariables = [...discoveryVariables, "RUST_BACKTRACE", "PYTHONPATH", "GOWORK"];
-function childEnvironment(env, { profile, dir, extra = [], gitRoot } = {}) {
+function childEnvironment(env, { profile, dir, extra = [], gitRoot, readGitEol } = {}) {
   const result = {
     LANG: "en_US.UTF-8",
     GIT_CONFIG_NOSYSTEM: "1",
@@ -22420,6 +22420,17 @@ function childEnvironment(env, { profile, dir, extra = [], gitRoot } = {}) {
     GIT_NO_REPLACE_OBJECTS: "1"
   };
   if (gitRoot) result.GIT_LITERAL_PATHSPECS = "1";
+  if (gitRoot && readGitEol) {
+    delete result.GIT_CONFIG_NOSYSTEM;
+    delete result.GIT_CONFIG_GLOBAL;
+    for (const key of [
+      "GIT_CONFIG_NOSYSTEM",
+      "GIT_CONFIG_GLOBAL",
+      "GIT_CONFIG_SYSTEM",
+      "XDG_CONFIG_HOME"
+    ])
+      if (env[key]) result[key] = env[key];
+  }
   const workspace = gitRoot ?? env.GITHUB_WORKSPACE;
   if (workspace && isAbsolute(workspace) && !workspace.includes("*")) {
     result.GIT_CONFIG_COUNT = "1";
@@ -23261,15 +23272,19 @@ function fromLines(ctx, rows, runner) {
     if (!record(row)) invalid();
     noErrors(row);
     if (kind === "e2e" && row.kind !== "setup" && row.disposition === "skip") continue;
-    const location = kind === "vitest" ? row.location : row.source;
-    if (!record(location) || typeof location.line !== "number" || !Number.isSafeInteger(location.line) || location.line < 1)
-      invalid();
     const { path, local } = source(ctx, row.file);
     if (/^[-@]|[*?{}!:]/.test(local) || kind === "e2e" && /[[\]]/.test(local)) invalid();
-    const id = `${local}:${location.line}`;
+    const location = kind === "vitest" ? row.location : row.source;
+    let id = local;
+    if (location !== void 0) {
+      if (!record(location) || typeof location.line !== "number" || !Number.isSafeInteger(location.line) || location.line < 1)
+        invalid();
+      id = `${local}:${location.line}`;
+    }
     let title;
     let serial;
     if (kind === "e2e") {
+      if (!record(location)) invalid();
       const declaration = source(ctx, location.file).path;
       if (row.kind === "setup") {
         runner.sharedSources.add(path);
@@ -23283,6 +23298,10 @@ function fromLines(ctx, rows, runner) {
     } else {
       if (typeof row.name !== "string") invalid();
       title = field(row.name.replace(/[\p{Cc}\u2028\u2029]+/gu, " "));
+      if (runner.wholeFiles.has(local)) {
+        if (location !== void 0) runner.fileCases.push({ id, name: title, sourcePath: path });
+        id = local;
+      }
       const project = row.projectName === void 0 || row.projectName === "" ? "" : field(row.projectName);
       const byProject = runner.tasks.get(id) ?? /* @__PURE__ */ new Map();
       const names = byProject.get(project) ?? [];
@@ -23330,14 +23349,18 @@ var vitest = {
       );
       const rows = JSON.parse(await readBounded(output, maxInventory, [ctx.dir]));
       if (!Array.isArray(rows)) invalid();
+      const wholeFiles2 = /* @__PURE__ */ new Set();
+      for (const row of rows)
+        if (record(row) && row.location === void 0) wholeFiles2.add(source(ctx, row.file).local);
       const tasks2 = /* @__PURE__ */ new Map();
-      const tests2 = fromLines(ctx, rows, { kind: "vitest", tasks: tasks2 });
-      return { tests: tests2, tasks: tasks2 };
+      const fileCases2 = [];
+      const tests2 = fromLines(ctx, rows, { kind: "vitest", tasks: tasks2, wholeFiles: wholeFiles2, fileCases: fileCases2 });
+      return { tests: tests2, tasks: tasks2, wholeFiles: wholeFiles2, fileCases: fileCases2 };
     };
-    const { tests, tasks } = await collect([]);
+    const { tests, tasks, wholeFiles, fileCases } = await collect([]);
     const projects = /* @__PURE__ */ new Map();
     for (const [id, byProject] of tasks) {
-      const file = id.slice(0, id.lastIndexOf(":"));
+      const file = id.replace(/:\d+$/, "");
       const names = projects.get(file) ?? /* @__PURE__ */ new Set();
       for (const name of byProject.keys()) names.add(name);
       projects.set(file, names);
@@ -23345,7 +23368,7 @@ var vitest = {
     const listVitestLocations = async (filters) => {
       const { tasks: matched } = await collect(filters);
       for (const [id, actual] of matched) {
-        const file = id.slice(0, id.lastIndexOf(":"));
+        const file = id.replace(/:\d+$/, "");
         const expected = tasks.get(id);
         if (!expected || expected.size !== projects.get(file)?.size || expected.size !== actual.size)
           invalid();
@@ -23358,7 +23381,7 @@ var vitest = {
       }
       return [...matched.keys()];
     };
-    return { kind: "vitest", tests, listVitestLocations };
+    return { kind: "vitest", tests, listVitestLocations, vitestWholeFiles: wholeFiles, fileCases };
   }
 };
 var e2e = {
@@ -23428,7 +23451,7 @@ var jest = {
         kind: "jest-files",
         tests: normalize(JSON.stringify(rows)),
         sharedSources,
-        jestCases: tests
+        fileCases: tests
       };
     }
     return { kind: "jest", tests: normalize(JSON.stringify(tests)), sharedSources };
@@ -25533,22 +25556,36 @@ var $ = class {
 z.Minimatch = $, z.escape = dr, z.unescape = I;
 
 // src/globs.ts
-function glob(pattern) {
+function compile(pattern) {
   return new $(pattern, {
     platform: "linux",
     dot: true,
     nonegate: true,
-    nocomment: true,
-    windowsPathsNoEscape: true
+    nocomment: true
   });
 }
+var literal = (text) => text.replace(/[[\]]/g, "\\$&");
+function escapeRoutes(pattern) {
+  return pattern.replace(/(^|\/)\[{1,2}(?:\.\.\.)?[\w-]+\]{1,2}(?=\/|\.|$)/g, literal);
+}
+function routeGlob(pattern) {
+  const raw = pattern.replaceAll("\\", "\\\\");
+  const routes = escapeRoutes(raw);
+  return routes === raw ? void 0 : compile(routes);
+}
+function glob(pattern) {
+  const raw = pattern.replaceAll("\\", "\\\\");
+  const variants = /* @__PURE__ */ new Set([raw]);
+  if (raw.includes("[")) {
+    variants.add(literal(raw));
+    variants.add(escapeRoutes(raw));
+  }
+  const rules = [...variants].map(compile);
+  return (value) => rules.some((rule) => rule.match(value));
+}
 function pathRule(pattern) {
-  const normal = glob(pattern);
-  if (!pattern.includes("[")) return (path) => path === pattern || normal.match(path);
-  const escapeBrackets = (value) => value.replace(/[[\]]/g, (c2) => c2 === "[" ? "[[]" : "[]]");
-  const literal = glob(escapeBrackets(pattern));
-  const routes = glob(pattern.replace(/\[[^/\]]+\](?=\/)/g, escapeBrackets));
-  return (path) => path === pattern || literal.match(path) || routes.match(path) || normal.match(path);
+  const matches = glob(pattern);
+  return (path) => path === pattern || matches(path);
 }
 
 // node_modules/@secretlint/core/module/helper/normalize-keyword.js
@@ -27329,9 +27366,9 @@ var parseSequence = (parser) => {
     } else if (char === "?" || char === "*" || char === "+" || char === "{" || char === "}" || char === "]") {
       throw new UnsupportedSyntax();
     } else {
-      const literal = parser.isUnicode ? String.fromCodePoint(source2.codePointAt(parser.index)) : char;
-      parser.index += literal.length;
-      atom = { kind: "char", char: literal };
+      const literal2 = parser.isUnicode ? String.fromCodePoint(source2.codePointAt(parser.index)) : char;
+      parser.index += literal2.length;
+      atom = { kind: "char", char: literal2 };
     }
     const min = parseQuantifier(parser);
     if (atom.kind === "char") {
@@ -31781,16 +31818,34 @@ var config = {
 };
 function basicCredentials(text) {
   for (const [, token] of text.matchAll(/\bbasic[ \t]+([a-z0-9+/]{2,}={0,2})/gi)) {
-    if (token && Buffer.from(token, "base64").includes(58)) return true;
+    if (!token) continue;
+    const bytes = Buffer.from(token, "base64");
+    if (bytes.includes(58) && bytes.toString("base64").replace(/=+$/, "") === token.replace(/=+$/, ""))
+      return true;
+  }
+  return false;
+}
+function credentialAssignment(text) {
+  const assignment = /['"]?\s*(?:\]\s*)?(?:(?:=|:(?!:|(?:[a-z_]\w*:){0,16}\)))\s*\S|[(,]\s*['"\x60][^'"\x60\r\n])/iy;
+  const keyword = /(?:password|passwd|passphrase|(?:^|[_-])(?:pass|pwd)|secret(?:[_-]?(?:access[_-]?)?key(?:[_-]?base)?)?|(?:api|account|client|private)[_-]?key|token|authorization)(?=[_-]|$)/i;
+  for (const match of text.matchAll(/[a-z0-9_-]+/gi)) {
+    if (!keyword.test(match[0])) continue;
+    assignment.lastIndex = match.index + match[0].length;
+    if (assignment.test(text)) return true;
   }
   return false;
 }
 function sensitive(text) {
-  return /-----BEGIN [\w ]*PRIVATE KEY|bearer\s+[a-z0-9._-]+/i.test(text) || basicCredentials(text) || /(?:password|passwd|passphrase|(?:\b|[_-])(?:pass|pwd)|secret(?:[_-]?(?:access[_-]?)?key(?:[_-]?base)?)?|(?:api|account|client|private)[_-]?key|token|authorization)['"]?\s*(?:\]\s*)?(?:(?:=|:(?!:))\s*\S|[(,]\s*['"\x60][^'"\x60\r\n])/i.test(
+  return /-----BEGIN [\w ]*PRIVATE KEY/i.test(text) || // Keep short quoted or header values protected. In prose a bare
+  // "bearer" can also introduce an ordinary word like "tokens".
+  /(?:^|["'\x60:=]\s*)bearer[ \t]+[a-z0-9._~+/-]+|\bbearer[ \t]+(?:[a-z0-9._~+/-]{16,}|[a-z]*[0-9._~+/-])/i.test(
     text
-  ) || /\bx-api-key\b['"]?\s*(?:[:,=]|\s+)\s*\S/i.test(text) || /:\/\/[^\s/@:]*:[^\s/@]+@/i.test(text) || /\beyJ[\w-]+\.[\w-]+\.[\w-]*/.test(text) || /gh[pousr]_\w{15,}|github_pat_|(?:AKIA|ASIA)[A-Z0-9]{16}|\bsk-[a-z0-9_-]{16,}|(?:sk|rk)_(?:live|test)_[a-z0-9]{16,}|glpat-[\w-]{16,}|xox[baprs]-[\w-]{10,}|AIza[\w-]{35}|npm_\w{30,}|pypi-[\w-]{20,}/i.test(
+  ) || basicCredentials(text) || credentialAssignment(text) || /\bx-api-key\b['"]?(?:\s*[:,=]\s*\S|\s+[^\s:,=])/i.test(text) || /:\/\/[^\s/@:]*:[^\s/@]+@/i.test(text) || /\beyJ[\w-]+\.[\w-]+\.[\w-]*/.test(text) || /gh[pousr]_\w{15,}|github_pat_|(?:AKIA|ASIA)[A-Z0-9]{16}|\bsk-[a-z0-9_-]{16,}|(?:sk|rk)_(?:live|test)_[a-z0-9]{16,}|glpat-[\w-]{16,}|xox[baprs]-[\w-]{10,}|AIza[\w-]{35}|npm_\w{30,}|pypi-[\w-]{20,}/i.test(
     text
   );
+}
+function sensitivePatch(patch) {
+  return /\bbearer\s+[a-z0-9._~+/-]+/i.test(patch) || sensitive(patch);
 }
 async function containsSecret(fields) {
   if (fields.some(sensitive)) return true;
@@ -31859,11 +31914,12 @@ var diff = [
   "--find-renames",
   "--ignore-submodules=none"
 ];
-async function checkCheckout(run2, root, expectedHead) {
+async function checkoutStatus(run2, root, expectedHead, options = []) {
   const status = await run2(
     "git",
     [
       "--no-optional-locks",
+      ...options,
       "status",
       "--porcelain=v2",
       "--branch",
@@ -31878,8 +31934,30 @@ async function checkCheckout(run2, root, expectedHead) {
   );
   const records = status.split("\0");
   if (!records.includes(`# branch.oid ${expectedHead}`)) throw new UnsafeChange("checkout-changed");
-  if (records.some((record2) => record2 && !record2.startsWith("# ")))
-    throw new UnsafeChange("dirty-checkout");
+  return records.every((record2) => !record2 || record2.startsWith("# "));
+}
+async function checkCheckout(run2, root, expectedHead) {
+  if (await checkoutStatus(run2, root, expectedHead)) return;
+  const config2 = await run2(
+    "git",
+    ["config", "--null", "--get-regexp", "^core[.](autocrlf|eol)$"],
+    root,
+    8192,
+    1e4,
+    { readGitEol: true, allowNoMatch: true }
+  );
+  const options = [];
+  for (const item of config2.split("\0")) {
+    if (!item) continue;
+    const option = item.replace("\n", "=");
+    if (!/^core\.(?:autocrlf=(?:true|false|input|on|off|yes|no|0|1)|eol=(?:lf|crlf|native))$/i.test(
+      option
+    ))
+      throw new UnsafeChange("dirty-checkout");
+    options.push("-c", option);
+  }
+  if (options.length && await checkoutStatus(run2, root, expectedHead, options)) return;
+  throw new UnsafeChange("dirty-checkout");
 }
 async function unmatchedPaths(run2, root, changed, config2) {
   const paths = changed.flatMap((change) => change.paths);
@@ -31960,7 +32038,9 @@ function evidence(changed, tests, testPaths = []) {
   for (const { paths, status } of changed) {
     if (paths.some((p2) => index.has(p2) && !testFile(p2))) throw new UnsafeChange("mixed-source");
     if (paths.some(testFile)) {
-      if (paths.some((path) => /\.(swift|cs|java|kts?|go|rb|php)$/i.test(path)))
+      if (paths.some(
+        (path) => /\.(swift|cs|java|kts?|go|rb|php|scala|dart|mm?|c|cc|cpp|h|hpp)$/i.test(path)
+      ))
         throw new UnsafeChange("shared-test-source");
       const ids = index.get(paths.at(-1) ?? "");
       if (status === "D" || !ids || status === "R" && !testFile(paths[0] ?? ""))
@@ -32041,10 +32121,42 @@ async function checkTestReferences(run2, root, head, paths) {
       throw new UnsafeChange("shared-test-module");
   }
 }
-async function context(run2, root, rev, changed, production) {
-  const paths = changed.flatMap((c2) => c2.paths);
-  const setupNames = paths.filter((p2) => /\.[cm]?[jt]sx?$/i.test(p2)).map((p2) => p2.slice(p2.lastIndexOf("/") + 1).replace(/\.[^.]+$/, "")).map((name) => name.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&"));
-  if (setupNames.length) {
+async function checkSetupSources(run2, root, head, paths) {
+  for (const { extension, entry, setting, configs: configs2 } of [
+    {
+      extension: /\.[cm]?[jt]sx?$/i,
+      entry: "index",
+      setting: "setupFiles(AfterEnv)?|globalSetup|globalTeardown",
+      configs: [
+        "package.json",
+        "*/package.json",
+        "*jest.config.*",
+        "*jest.preset.*",
+        "*vite.config.*",
+        "*vitest.config.*",
+        "*vitest.workspace.*",
+        "*playwright.config.*"
+      ]
+    },
+    {
+      extension: /\.py$/i,
+      entry: "__init__",
+      setting: "pytest_plugins",
+      configs: ["conftest.py", "*/conftest.py"]
+    }
+  ]) {
+    const names = /* @__PURE__ */ new Set();
+    for (const path of paths) {
+      if (!extension.test(path)) continue;
+      const parts = path.replace(extension, "").split("/");
+      const name = parts.pop();
+      if (!name) continue;
+      names.add(name);
+      const parent = parts.at(-1);
+      if (parent && name === entry) names.add(parent);
+    }
+    if (!names.size) continue;
+    const pattern = [...names].map((name) => name.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&")).join("|");
     const setup = await run2(
       "git",
       [
@@ -32056,18 +32168,12 @@ async function context(run2, root, rev, changed, production) {
         "-E",
         "--all-match",
         "-e",
-        "setupFiles(AfterEnv)?",
+        setting,
         "-e",
-        `(^|[^[:alnum:]_])(${setupNames.join("|")})([^[:alnum:]_]|$)`,
-        rev.head,
+        `(^|[^[:alnum:]_])(${pattern})([^[:alnum:]_]|$)`,
+        head,
         "--",
-        "package.json",
-        "*/package.json",
-        "*jest.config.*",
-        "*jest.preset.*",
-        "*vite.config.*",
-        "*vitest.config.*",
-        "*vitest.workspace.*"
+        ...configs2
       ],
       root,
       128 * 1024,
@@ -32076,6 +32182,10 @@ async function context(run2, root, rev, changed, production) {
     );
     if (setup) throw new UnsafeChange("shared-test-source");
   }
+}
+async function context(run2, root, rev, changed, production) {
+  const paths = changed.flatMap((c2) => c2.paths);
+  await checkSetupSources(run2, root, rev.head, paths);
   const sources = new Set(production);
   await checkTestReferences(
     run2,
@@ -32084,7 +32194,7 @@ async function context(run2, root, rev, changed, production) {
     paths.filter((p2) => !sources.has(p2))
   );
   if (!production.length) return { paths, patch: "" };
-  const markers = "^[[:space:]]*(#\\[.*(test|bench)|mod tests[[:space:]]*\\{|@(Test|Suite|ParameterizedTest|RepeatedTest|Theory|RunWith|org[.]junit[.])|(async[[:space:]]+)?def test_|(describe|it|test)\\(|\\[(Fact|Test|Theory))|^[[:space:]]*>>>[[:space:]]|import[.]meta[.]vitest|XCTestCase|@generated|auto-generated|Code generated .* DO NOT EDIT";
+  const markers = "^[[:space:]]*(#\\[.*(test|bench)|mod tests[[:space:]]*\\{|@(Test|Suite|ParameterizedTest|RepeatedTest|Theory|RunWith|org[.]junit[.])|(async[[:space:]]+)?def test_|\\[(Fact|Test|Theory))|(^|[^[:alnum:]_$.])(describe|it|test)([.][[:alnum:]_]+)*[[:space:]]*[(`]|^[[:space:]]*>>>[[:space:]]|import[.]meta[.]vitest|XCTestCase|@generated|auto-generated|Code generated .* DO NOT EDIT";
   const mixed = await run2(
     "git",
     [
@@ -32118,9 +32228,9 @@ async function context(run2, root, rev, changed, production) {
     ...production
   ];
   const patch = await run2("git", args, root, 24e3, 1e4);
-  if (!patch || /Binary files |GIT binary patch|\0|^[-+].*(?:@generated|auto-generated|do not edit|code generated|XCTestCase|@Test\b|\bdef test_|\b(?:describe|(?<!\.)test|it)\s*\()/im.test(
+  if (!patch || /Binary files |GIT binary patch|\0|^[-+].*(?:@generated|auto-generated|do not edit|code generated|XCTestCase|@Test\b|\bdef test_|(?<![.$])\b(?:describe|test|it)(?:\.\w+)*\s*[(`])/im.test(
     patch
-  ) || sensitive(patch))
+  ) || sensitivePatch(patch))
     throw new UnsafeChange("unsafe-patch");
   return { paths, patch };
 }
@@ -32150,9 +32260,9 @@ async function checkVitestFiles(ids, { tests, listVitestLocations }) {
   );
   if (collision) throw new Error("Ambiguous Vitest filter");
 }
-function filterArgs(kind, ids, selectedFile) {
+function filterArgs(kind, ids, selectedFile, vitestWholeFiles) {
   if (["e2e", "vitest"].includes(kind) && ids.some(
-    (id) => /^[-@]|[?*{}!]/.test(id) || kind === "e2e" && /[[\]]/.test(id) || !/^([^:]+):[1-9]\d*$/.test(id)
+    (id) => /^[-@]|[?*{}!]/.test(id) || kind === "e2e" && /[[\]]/.test(id) || !/^([^:]+):[1-9]\d*$/.test(id) && !(kind === "vitest" && vitestWholeFiles?.has(id) && !id.includes(":") && validPath(id))
   ))
     throw new Error("Unsafe location filter");
   if (["rust", "mtp", "pytest"].includes(kind) && ids.some((id) => /^[-@]/.test(id)))
@@ -32219,10 +32329,19 @@ function matchAlways(tests, patterns, kind) {
     const plainTitle = kind === "jest" || kind === "vstest" || kind === "mtp" || (!kind || kind === "custom") && !glob2.includes("/");
     const title = titleGlob(glob2, plainTitle).replace(/^\[([^\]]+)\] › /, "[[]$1[]] \u203A ").replace(/\[\*\]$/, "[[]*[]]");
     let matched = false;
+    const route = routeGlob(glob2);
+    if (route) {
+      for (const id of known) {
+        if (!route.match(id)) continue;
+        ids.add(id);
+        matched = true;
+      }
+      if (matched) continue;
+    }
     const rawPattern = glob(glob2);
     const titlePattern = glob(title);
     for (const id of known) {
-      if (!rawPattern.match(id) && !titlePattern.match(titleGlob(id, plainTitle))) continue;
+      if (!rawPattern(id) && !titlePattern(titleGlob(id, plainTitle))) continue;
       ids.add(id);
       matched = true;
     }
@@ -32230,11 +32349,11 @@ function matchAlways(tests, patterns, kind) {
   }
   return { ids, unmatched };
 }
-function matchInventoryRules({ tests, kind, jestCases }, patterns) {
+function matchInventoryRules({ tests, kind, fileCases }, patterns) {
   const files = matchAlways(tests, patterns, kind);
-  if (!jestCases || !patterns.length) return files;
-  const names = matchAlways(jestCases, patterns, "jest");
-  const paths = new Set(jestCases.filter((t2) => names.ids.has(t2.id)).map((t2) => t2.sourcePath));
+  if (!fileCases || !patterns.length) return files;
+  const names = matchAlways(fileCases, patterns, kind === "jest-files" ? "jest" : kind);
+  const paths = new Set(fileCases.filter((t2) => names.ids.has(t2.id)).map((t2) => t2.sourcePath));
   for (const test of tests) {
     if (test.sourcePath && paths.has(test.sourcePath)) files.ids.add(test.id);
   }
@@ -32397,7 +32516,7 @@ async function select(config2, key, deps = { run, now: Date.now, env: process.en
         return finish("unsafe-filter");
       }
     }
-    const args = filterArgs(kind, proposal.ids, join8(dir, "selected.txt"));
+    const args = filterArgs(kind, proposal.ids, join8(dir, "selected.txt"), inv.vitestWholeFiles);
     if (kind === "pytest" && inv.pytestConfig) args.unshift("-c", inv.pytestConfig);
     if (args.some((arg) => /[\r\n\0]/.test(arg)) || Buffer.byteLength(JSON.stringify(args)) > (process.platform === "win32" ? 2e4 : 96e3))
       return finish("unsafe-filter");

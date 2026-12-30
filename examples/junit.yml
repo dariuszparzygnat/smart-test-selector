@@ -18,8 +18,8 @@ jobs:
         shell: bash
         run: |
           jar="$RUNNER_TEMP/junit.jar"
-          curl -fsSL https://repo.maven.apache.org/maven2/org/junit/platform/junit-platform-console-standalone/1.12.2/junit-platform-console-standalone-1.12.2.jar -o "$jar"
-          echo "329bd10288875a74d04c9ca6b7c9889c265ddf87b21a9ea42a7f7392f391472a  $jar" | sha256sum -c -
+          curl -fsSL https://repo.maven.apache.org/maven2/org/junit/platform/junit-platform-console-standalone/1.13.4/junit-platform-console-standalone-1.13.4.jar -o "$jar"
+          echo "3fdfc37e29744a9a67dd5365e81467e26fbde0b7aa204e6f8bbe79eeaa7ae892  $jar" | sha256sum -c -
           echo "JUNIT_CONSOLE_JAR=$jar" >> "$GITHUB_ENV"
           mvn -B test-compile dependency:build-classpath -Dmdep.outputFile=target/dependencies.txt
       - id: selector

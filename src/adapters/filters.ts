@@ -35,14 +35,20 @@ export async function checkVitestFiles(ids: string[], { tests, listVitestLocatio
 }
 
 // Only data for the caller's existing command. Never emit a program name or shell text.
-export function filterArgs(kind: FilterKind, ids: string[], selectedFile: string): string[] {
+export function filterArgs(
+  kind: FilterKind,
+  ids: string[],
+  selectedFile: string,
+  vitestWholeFiles?: ReadonlySet<string>,
+): string[] {
   if (
     ["e2e", "vitest"].includes(kind) &&
     ids.some(
       (id) =>
         /^[-@]|[?*{}!]/.test(id) ||
         (kind === "e2e" && /[[\]]/.test(id)) ||
-        !/^([^:]+):[1-9]\d*$/.test(id),
+        (!/^([^:]+):[1-9]\d*$/.test(id) &&
+          !(kind === "vitest" && vitestWholeFiles?.has(id) && !id.includes(":") && validPath(id))),
     )
   )
     throw new Error("Unsafe location filter");

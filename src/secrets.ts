@@ -13,7 +13,31 @@ const config = {
 // when either field is empty. Avoid matching titles like "basic validation".
 function basicCredentials(text: string) {
   for (const [, token] of text.matchAll(/\bbasic[ \t]+([a-z0-9+/]{2,}={0,2})/gi)) {
-    if (token && Buffer.from(token, "base64").includes(0x3a)) return true;
+    if (!token) continue;
+    const bytes = Buffer.from(token, "base64");
+    // Node's decoder tolerates truncated words such as "Operations".
+    if (
+      bytes.includes(0x3a) &&
+      bytes.toString("base64").replace(/=+$/, "") === token.replace(/=+$/, "")
+    )
+      return true;
+  }
+  return false;
+}
+
+// Read each identifier once. Matching suffixes by backtracking across
+// repeated "_TOKEN" segments would repeatedly scan the rest of the line.
+function credentialAssignment(text: string) {
+  // Match at the end of the identifier without consuming the next one.
+  // Swift selectors such as login(token:password:) have no argument values.
+  const assignment =
+    /['"]?\s*(?:\]\s*)?(?:(?:=|:(?!:|(?:[a-z_]\w*:){0,16}\)))\s*\S|[(,]\s*['"\x60][^'"\x60\r\n])/iy;
+  const keyword =
+    /(?:password|passwd|passphrase|(?:^|[_-])(?:pass|pwd)|secret(?:[_-]?(?:access[_-]?)?key(?:[_-]?base)?)?|(?:api|account|client|private)[_-]?key|token|authorization)(?=[_-]|$)/i;
+  for (const match of text.matchAll(/[a-z0-9_-]+/gi)) {
+    if (!keyword.test(match[0])) continue;
+    assignment.lastIndex = match.index + match[0].length;
+    if (assignment.test(text)) return true;
   }
   return false;
 }
@@ -22,18 +46,27 @@ function basicCredentials(text: string) {
 // without a vendor-specific format. A double colon qualifies a test name.
 export function sensitive(text: string) {
   return (
-    /-----BEGIN [\w ]*PRIVATE KEY|bearer\s+[a-z0-9._-]+/i.test(text) ||
-    basicCredentials(text) ||
-    /(?:password|passwd|passphrase|(?:\b|[_-])(?:pass|pwd)|secret(?:[_-]?(?:access[_-]?)?key(?:[_-]?base)?)?|(?:api|account|client|private)[_-]?key|token|authorization)['"]?\s*(?:\]\s*)?(?:(?:=|:(?!:))\s*\S|[(,]\s*['"\x60][^'"\x60\r\n])/i.test(
+    /-----BEGIN [\w ]*PRIVATE KEY/i.test(text) ||
+    // Keep short quoted or header values protected. In prose a bare
+    // "bearer" can also introduce an ordinary word like "tokens".
+    /(?:^|["'\x60:=]\s*)bearer[ \t]+[a-z0-9._~+/-]+|\bbearer[ \t]+(?:[a-z0-9._~+/-]{16,}|[a-z]*[0-9._~+/-])/i.test(
       text,
     ) ||
-    /\bx-api-key\b['"]?\s*(?:[:,=]|\s+)\s*\S/i.test(text) ||
+    basicCredentials(text) ||
+    credentialAssignment(text) ||
+    /\bx-api-key\b['"]?(?:\s*[:,=]\s*\S|\s+[^\s:,=])/i.test(text) ||
     /:\/\/[^\s/@:]*:[^\s/@]+@/i.test(text) ||
     /\beyJ[\w-]+\.[\w-]+\.[\w-]*/.test(text) ||
     /gh[pousr]_\w{15,}|github_pat_|(?:AKIA|ASIA)[A-Z0-9]{16}|\bsk-[a-z0-9_-]{16,}|(?:sk|rk)_(?:live|test)_[a-z0-9]{16,}|glpat-[\w-]{16,}|xox[baprs]-[\w-]{10,}|AIza[\w-]{35}|npm_\w{30,}|pypi-[\w-]{20,}/i.test(
       text,
     )
   );
+}
+
+// A patch can embed a short bearer value in arbitrary surrounding code.
+// Keep the stricter check here even when the same phrase is a plausible title.
+export function sensitivePatch(patch: string) {
+  return /\bbearer\s+[a-z0-9._~+/-]+/i.test(patch) || sensitive(patch);
 }
 
 export async function containsSecret(fields: string[]) {

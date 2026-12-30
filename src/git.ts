@@ -3,7 +3,7 @@ import { pathRule } from "./globs.ts";
 import type { Config } from "./config.ts";
 import { type TestCase, validPath } from "./inventory.ts";
 import { type Run, nonPrEvents } from "./runtime.ts";
-import { sensitive } from "./secrets.ts";
+import { sensitive, sensitivePatch } from "./secrets.ts";
 export { sensitive };
 
 export type Revisions = { base: string; head: string };
@@ -84,11 +84,17 @@ const diff = [
   "--find-renames",
   "--ignore-submodules=none",
 ];
-export async function checkCheckout(run: Run, root: string, expectedHead: string) {
+async function checkoutStatus(
+  run: Run,
+  root: string,
+  expectedHead: string,
+  options: string[] = [],
+) {
   const status = await run(
     "git",
     [
       "--no-optional-locks",
+      ...options,
       "status",
       "--porcelain=v2",
       "--branch",
@@ -105,8 +111,35 @@ export async function checkCheckout(run: Run, root: string, expectedHead: string
   // Read HEAD and tracked changes from the same NUL-delimited status result.
   const records = status.split("\0");
   if (!records.includes(`# branch.oid ${expectedHead}`)) throw new UnsafeChange("checkout-changed");
-  if (records.some((record) => record && !record.startsWith("# ")))
-    throw new UnsafeChange("dirty-checkout");
+  return records.every((record) => !record || record.startsWith("# "));
+}
+
+export async function checkCheckout(run: Run, root: string, expectedHead: string) {
+  if (await checkoutStatus(run, root, expectedHead)) return;
+  // A checkout made with core.autocrlf can look dirty to a Git process
+  // with no user/system settings. Retry with only validated EOL settings.
+  const config = await run(
+    "git",
+    ["config", "--null", "--get-regexp", "^core[.](autocrlf|eol)$"],
+    root,
+    8192,
+    10_000,
+    { readGitEol: true, allowNoMatch: true },
+  );
+  const options: string[] = [];
+  for (const item of config.split("\0")) {
+    if (!item) continue;
+    const option = item.replace("\n", "=");
+    if (
+      !/^core\.(?:autocrlf=(?:true|false|input|on|off|yes|no|0|1)|eol=(?:lf|crlf|native))$/i.test(
+        option,
+      )
+    )
+      throw new UnsafeChange("dirty-checkout");
+    options.push("-c", option);
+  }
+  if (options.length && (await checkoutStatus(run, root, expectedHead, options))) return;
+  throw new UnsafeChange("dirty-checkout");
 }
 
 // A rule need not match this particular diff. Warn only when neither a
@@ -223,7 +256,11 @@ export function evidence(changed: Change[], tests: TestCase[], testPaths: string
     if (paths.some(testFile)) {
       // Helpers, inherited cases and assembly hooks can affect tests in
       // other files, even when the runner reports exact case locations.
-      if (paths.some((path) => /\.(swift|cs|java|kts?|go|rb|php)$/i.test(path)))
+      if (
+        paths.some((path) =>
+          /\.(swift|cs|java|kts?|go|rb|php|scala|dart|mm?|c|cc|cpp|h|hpp)$/i.test(path),
+        )
+      )
         throw new UnsafeChange("shared-test-source");
       const ids = index.get(paths.at(-1) ?? "");
       if (status === "D" || !ids || (status === "R" && !testFile(paths[0] ?? "")))
@@ -321,21 +358,44 @@ async function checkTestReferences(run: Run, root: string, head: string, paths: 
   }
 }
 
-export async function context(
-  run: Run,
-  root: string,
-  rev: Revisions,
-  changed: Change[],
-  production: string[],
-): Promise<ChangeContext> {
-  const paths = changed.flatMap((c) => c.paths);
-  // Catch ordinary filenames referenced by setupFiles or setupFilesAfterEnv.
-  // Looking for both terms in the same config also covers multiline arrays.
-  const setupNames = paths
-    .filter((p) => /\.[cm]?[jt]sx?$/i.test(p))
-    .map((p) => p.slice(p.lastIndexOf("/") + 1).replace(/\.[^.]+$/, ""))
-    .map((name) => name.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&"));
-  if (setupNames.length) {
+// Match settings and module names in the same config, including multiline
+// lists. Never evaluate project config or read matching lines.
+async function checkSetupSources(run: Run, root: string, head: string, paths: string[]) {
+  for (const { extension, entry, setting, configs } of [
+    {
+      extension: /\.[cm]?[jt]sx?$/i,
+      entry: "index",
+      setting: "setupFiles(AfterEnv)?|globalSetup|globalTeardown",
+      configs: [
+        "package.json",
+        "*/package.json",
+        "*jest.config.*",
+        "*jest.preset.*",
+        "*vite.config.*",
+        "*vitest.config.*",
+        "*vitest.workspace.*",
+        "*playwright.config.*",
+      ],
+    },
+    {
+      extension: /\.py$/i,
+      entry: "__init__",
+      setting: "pytest_plugins",
+      configs: ["conftest.py", "*/conftest.py"],
+    },
+  ]) {
+    const names = new Set<string>();
+    for (const path of paths) {
+      if (!extension.test(path)) continue;
+      const parts = path.replace(extension, "").split("/");
+      const name = parts.pop();
+      if (!name) continue;
+      names.add(name);
+      const parent = parts.at(-1);
+      if (parent && name === entry) names.add(parent);
+    }
+    if (!names.size) continue;
+    const pattern = [...names].map((name) => name.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&")).join("|");
     const setup = await run(
       "git",
       [
@@ -347,18 +407,12 @@ export async function context(
         "-E",
         "--all-match",
         "-e",
-        "setupFiles(AfterEnv)?",
+        setting,
         "-e",
-        `(^|[^[:alnum:]_])(${setupNames.join("|")})([^[:alnum:]_]|$)`,
-        rev.head,
+        `(^|[^[:alnum:]_])(${pattern})([^[:alnum:]_]|$)`,
+        head,
         "--",
-        "package.json",
-        "*/package.json",
-        "*jest.config.*",
-        "*jest.preset.*",
-        "*vite.config.*",
-        "*vitest.config.*",
-        "*vitest.workspace.*",
+        ...configs,
       ],
       root,
       128 * 1024,
@@ -367,6 +421,17 @@ export async function context(
     );
     if (setup) throw new UnsafeChange("shared-test-source");
   }
+}
+
+export async function context(
+  run: Run,
+  root: string,
+  rev: Revisions,
+  changed: Change[],
+  production: string[],
+): Promise<ChangeContext> {
+  const paths = changed.flatMap((c) => c.paths);
+  await checkSetupSources(run, root, rev.head, paths);
   const sources = new Set(production);
   await checkTestReferences(
     run,
@@ -378,7 +443,7 @@ export async function context(
   // Check for embedded tests and generated sources even when the changed
   // hunk only contains an assertion or a string literal.
   const markers =
-    "^[[:space:]]*(#\\[.*(test|bench)|mod tests[[:space:]]*\\{|@(Test|Suite|ParameterizedTest|RepeatedTest|Theory|RunWith|org[.]junit[.])|(async[[:space:]]+)?def test_|(describe|it|test)\\(|\\[(Fact|Test|Theory))|^[[:space:]]*>>>[[:space:]]|import[.]meta[.]vitest|XCTestCase|@generated|auto-generated|Code generated .* DO NOT EDIT";
+    "^[[:space:]]*(#\\[.*(test|bench)|mod tests[[:space:]]*\\{|@(Test|Suite|ParameterizedTest|RepeatedTest|Theory|RunWith|org[.]junit[.])|(async[[:space:]]+)?def test_|\\[(Fact|Test|Theory))|(^|[^[:alnum:]_$.])(describe|it|test)([.][[:alnum:]_]+)*[[:space:]]*[(`]|^[[:space:]]*>>>[[:space:]]|import[.]meta[.]vitest|XCTestCase|@generated|auto-generated|Code generated .* DO NOT EDIT";
   const mixed = await run(
     "git",
     [
@@ -414,10 +479,10 @@ export async function context(
   const patch = await run("git", args, root, 24_000, 10_000);
   if (
     !patch ||
-    /Binary files |GIT binary patch|\0|^[-+].*(?:@generated|auto-generated|do not edit|code generated|XCTestCase|@Test\b|\bdef test_|\b(?:describe|(?<!\.)test|it)\s*\()/im.test(
+    /Binary files |GIT binary patch|\0|^[-+].*(?:@generated|auto-generated|do not edit|code generated|XCTestCase|@Test\b|\bdef test_|(?<![.$])\b(?:describe|test|it)(?:\.\w+)*\s*[(`])/im.test(
       patch,
     ) ||
-    sensitive(patch)
+    sensitivePatch(patch)
   )
     throw new UnsafeChange("unsafe-patch");
   return { paths, patch };

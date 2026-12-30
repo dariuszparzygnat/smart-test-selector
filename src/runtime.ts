@@ -71,10 +71,11 @@ type ChildOptions = {
   profile?: string;
   dir?: string;
   gitRoot?: string;
+  readGitEol?: boolean;
 };
 export function childEnvironment(
   env: NodeJS.ProcessEnv,
-  { profile, dir, extra = [], gitRoot }: ChildOptions = {},
+  { profile, dir, extra = [], gitRoot, readGitEol }: ChildOptions = {},
 ) {
   const result: NodeJS.ProcessEnv = {
     LANG: "en_US.UTF-8",
@@ -85,6 +86,19 @@ export function childEnvironment(
     GIT_NO_REPLACE_OBJECTS: "1",
   };
   if (gitRoot) result.GIT_LITERAL_PATHSPECS = "1";
+  // Only the read-only line-ending query may consult user/system config.
+  // Keep hooks, filters, credentials and other settings out of status and diff.
+  if (gitRoot && readGitEol) {
+    delete result.GIT_CONFIG_NOSYSTEM;
+    delete result.GIT_CONFIG_GLOBAL;
+    for (const key of [
+      "GIT_CONFIG_NOSYSTEM",
+      "GIT_CONFIG_GLOBAL",
+      "GIT_CONFIG_SYSTEM",
+      "XDG_CONFIG_HOME",
+    ])
+      if (env[key]) result[key] = env[key];
+  }
   // Trust only this checkout, without inheriting user-wide Git configuration.
   const workspace = gitRoot ?? env.GITHUB_WORKSPACE;
   if (workspace && isAbsolute(workspace) && !workspace.includes("*")) {

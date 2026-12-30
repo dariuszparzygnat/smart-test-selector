@@ -2,7 +2,7 @@ import { createRequire } from "node:module";
 import { accessSync, constants, existsSync } from "node:fs";
 import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import { asset } from "../assets.ts";
-import { field, invalid, normalize, noErrors, validPath } from "../inventory.ts";
+import { field, invalid, normalize, noErrors, validPath, type TestCase } from "../inventory.ts";
 import { readBounded, maxInventory, record } from "../runtime.ts";
 import { type Adapter, type Context, type Markers, posixRelative, Unsupported } from "./types.ts";
 
@@ -53,7 +53,9 @@ type VitestTasks = Map<string, Map<string, string[]>>;
 function fromLines(
   ctx: Context,
   rows: unknown[],
-  runner: { kind: "vitest"; tasks: VitestTasks } | { kind: "e2e"; sharedSources: Set<string> },
+  runner:
+    | { kind: "vitest"; tasks: VitestTasks; wholeFiles: Set<string>; fileCases: TestCase[] }
+    | { kind: "e2e"; sharedSources: Set<string> },
 ) {
   const { kind } = runner;
   const groups = new Map<
@@ -64,20 +66,24 @@ function fromLines(
     if (!record(row)) invalid();
     noErrors(row);
     if (kind === "e2e" && row.kind !== "setup" && row.disposition === "skip") continue;
-    const location = kind === "vitest" ? row.location : row.source;
-    if (
-      !record(location) ||
-      typeof location.line !== "number" ||
-      !Number.isSafeInteger(location.line) ||
-      location.line < 1
-    )
-      invalid();
     const { path, local } = source(ctx, row.file);
     if (/^[-@]|[*?{}!:]/.test(local) || (kind === "e2e" && /[[\]]/.test(local))) invalid();
-    const id = `${local}:${location.line}`;
+    const location = kind === "vitest" ? row.location : row.source;
+    let id = local;
+    if (location !== undefined) {
+      if (
+        !record(location) ||
+        typeof location.line !== "number" ||
+        !Number.isSafeInteger(location.line) ||
+        location.line < 1
+      )
+        invalid();
+      id = `${local}:${location.line}`;
+    }
     let title: string;
     let serial: string | undefined;
     if (kind === "e2e") {
+      if (!record(location)) invalid();
       const declaration = source(ctx, location.file).path;
       if (row.kind === "setup") {
         // The runner adds setup to its consumers. Keep both the importing
@@ -98,9 +104,12 @@ function fromLines(
       if (row.serialId !== undefined) serial = field(row.serialId);
       title = `${row.titlePath.map(field).join(" › ")} [${field(row.target)}]`;
     } else {
-      // Only the display title is normalized. File and line remain exact.
       if (typeof row.name !== "string") invalid();
       title = field(row.name.replace(/[\p{Cc}\u2028\u2029]+/gu, " "));
+      if (runner.wholeFiles.has(local)) {
+        if (location !== undefined) runner.fileCases.push({ id, name: title, sourcePath: path });
+        id = local;
+      }
       const project =
         row.projectName === undefined || row.projectName === "" ? "" : field(row.projectName);
       const byProject = runner.tasks.get(id) ?? new Map<string, string[]>();
@@ -151,14 +160,21 @@ export const vitest: Adapter = {
       );
       const rows: unknown = JSON.parse(await readBounded(output, maxInventory, [ctx.dir]));
       if (!Array.isArray(rows)) invalid();
+      // Vitest can omit locations when a helper registers a describe suite.
+      // Group the entire spec, even if the missing row is last or occurs in
+      // just one project. Verify all of its tasks again after filtering.
+      const wholeFiles = new Set<string>();
+      for (const row of rows)
+        if (record(row) && row.location === undefined) wholeFiles.add(source(ctx, row.file).local);
       const tasks: VitestTasks = new Map();
-      const tests = fromLines(ctx, rows, { kind: "vitest", tasks });
-      return { tests, tasks };
+      const fileCases: TestCase[] = [];
+      const tests = fromLines(ctx, rows, { kind: "vitest", tasks, wholeFiles, fileCases });
+      return { tests, tasks, wholeFiles, fileCases };
     };
-    const { tests, tasks } = await collect([]);
+    const { tests, tasks, wholeFiles, fileCases } = await collect([]);
     const projects = new Map<string, Set<string>>();
     for (const [id, byProject] of tasks) {
-      const file = id.slice(0, id.lastIndexOf(":"));
+      const file = id.replace(/:\d+$/, "");
       const names = projects.get(file) ?? new Set<string>();
       for (const name of byProject.keys()) names.add(name);
       projects.set(file, names);
@@ -168,7 +184,7 @@ export const vitest: Adapter = {
       // descendants of a describe. Compare the actual filtered tasks.
       const { tasks: matched } = await collect(filters);
       for (const [id, actual] of matched) {
-        const file = id.slice(0, id.lastIndexOf(":"));
+        const file = id.replace(/:\d+$/, "");
         const expected = tasks.get(id);
         if (
           !expected ||
@@ -185,7 +201,7 @@ export const vitest: Adapter = {
       }
       return [...matched.keys()];
     };
-    return { kind: "vitest", tests, listVitestLocations };
+    return { kind: "vitest", tests, listVitestLocations, vitestWholeFiles: wholeFiles, fileCases };
   },
 };
 export const e2e: Adapter = {
@@ -266,7 +282,7 @@ export const jest: Adapter = {
         kind: "jest-files",
         tests: normalize(JSON.stringify(rows)),
         sharedSources,
-        jestCases: tests,
+        fileCases: tests,
       };
     }
     return { kind: "jest", tests: normalize(JSON.stringify(tests)), sharedSources };

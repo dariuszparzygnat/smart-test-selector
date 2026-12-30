@@ -14,13 +14,30 @@ static class SelectorSkips
         return false;
     }
 
+    static bool TUnitSkip(CustomAttributeData attribute)
+    {
+        if (!IsA(attribute.AttributeType, "TUnit.Core.SkipAttribute")) return false;
+        // Derived attributes can implement ShouldSkip in user code.
+        if (attribute.AttributeType.FullName != "TUnit.Core.SkipAttribute" || attribute.NamedArguments.Count != 0)
+            throw new InvalidDataException("Conditional TUnit skip");
+        return true;
+    }
+
+    static bool Fact(CustomAttributeData attribute) =>
+        IsA(attribute.AttributeType, "Xunit.FactAttribute");
+
+    static bool Fixture(CustomAttributeData attribute) =>
+        IsA(attribute.AttributeType, "NUnit.Framework.TestFixtureAttribute") ||
+        IsA(attribute.AttributeType, "NUnit.Framework.TestFixtureSourceAttribute");
+
     static bool Disabled(IEnumerable<CustomAttributeData> attributes)
     {
         foreach (var attribute in attributes)
         {
             var type = attribute.AttributeType;
             var name = type.FullName;
-            if (IsA(type, "Microsoft.VisualStudio.TestTools.UnitTesting.IgnoreAttribute") ||
+            if (TUnitSkip(attribute) ||
+                IsA(type, "Microsoft.VisualStudio.TestTools.UnitTesting.IgnoreAttribute") ||
                 IsA(type, "NUnit.Framework.IgnoreAttribute") || IsA(type, "NUnit.Framework.ExplicitAttribute"))
                 return true;
             if (IsA(type, "NUnit.Framework.PlatformAttribute") || IsA(type, "NUnit.Framework.CultureAttribute") ||
@@ -32,8 +49,7 @@ static class SelectorSkips
                 ((a.MemberName == "Ignore" || a.MemberName == "IgnoreReason") &&
                  a.TypedValue.Value is string reason && reason.Length > 0)))
             {
-                if (attributes.Count(a => IsA(a.AttributeType, "NUnit.Framework.TestFixtureAttribute") ||
-                    IsA(a.AttributeType, "NUnit.Framework.TestFixtureSourceAttribute")) != 1)
+                if (attributes.Count(Fixture) != 1)
                     throw new InvalidDataException("Individual skipped fixture");
                 return true;
             }
@@ -62,6 +78,57 @@ static class SelectorSkips
         return false;
     }
 
+    // NUnit can inherit TestFixture options until a derived class declares
+    // its own fixture. A standalone Ignore on the base does not propagate.
+    static bool InheritedClassSkip(Type type)
+    {
+        bool hasFixture = type.CustomAttributes.Any(Fixture);
+        for (var parent = type.BaseType; parent != null; parent = parent.BaseType)
+        {
+            if (parent.CustomAttributes.Any(TUnitSkip)) return true;
+            if (!hasFixture && parent.CustomAttributes.Any(Fixture))
+            {
+                if (Disabled(parent.CustomAttributes.Where(Fixture))) return true;
+                hasFixture = true;
+            }
+        }
+        return false;
+    }
+
+    static bool InheritedMethodSkip(MethodInfo method)
+    {
+        if (!method.IsVirtual || (method.Attributes & MethodAttributes.NewSlot) != 0) return false;
+        // MetadataLoadContext cannot use GetBaseDefinition. Follow the
+        // virtual slot, stopping when an override replaces the xUnit fact.
+        bool hasFact = method.CustomAttributes.Any(Fact);
+        var parameters = method.GetParameters().Select(p => p.ParameterType).ToArray();
+        for (var parent = method.DeclaringType.BaseType; parent != null; parent = parent.BaseType)
+        {
+            var candidates = parent.GetMethods(BindingFlags.Instance | BindingFlags.Public |
+                    BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
+                .Where(m => m.IsVirtual && m.Name == method.Name &&
+                    m.GetGenericArguments().Length == method.GetGenericArguments().Length &&
+                    m.GetParameters().Length == parameters.Length).ToArray();
+            if (method.IsGenericMethod && candidates.Any(m =>
+                m.CustomAttributes.Any(a => Fact(a) || TUnitSkip(a))))
+                throw new InvalidDataException("Generic inherited test");
+            candidates = candidates.Where(m =>
+                m.GetParameters().Select(p => p.ParameterType).SequenceEqual(parameters)).ToArray();
+            if (candidates.Length == 0) continue;
+            if (candidates.Length != 1)
+                throw new InvalidDataException("Ambiguous inherited method");
+            var inherited = candidates[0];
+            if (inherited.CustomAttributes.Any(TUnitSkip)) return true;
+            if (!hasFact && inherited.CustomAttributes.Any(Fact))
+            {
+                if (Disabled(inherited.CustomAttributes.Where(Fact))) return true;
+                hasFact = true;
+            }
+            if ((inherited.Attributes & MethodAttributes.NewSlot) != 0) break;
+        }
+        return false;
+    }
+
     static void Main(string[] args)
     {
         var framework = Path.GetDirectoryName(typeof(object).Assembly.Location);
@@ -70,9 +137,11 @@ static class SelectorSkips
             .Concat(Directory.GetFiles(Path.GetDirectoryName(args[0]), "*.dll"));
         using var context = new MetadataLoadContext(new PathAssemblyResolver(files));
         var assembly = context.LoadFromAssemblyPath(args[0]);
+        if (assembly.CustomAttributes.Any(TUnitSkip))
+            throw new InvalidDataException("Skipped assembly");
         foreach (var type in assembly.GetTypes().Where(t => t.IsClass && (!t.IsAbstract || t.IsSealed)))
         {
-            if (Disabled(type.CustomAttributes))
+            if (Disabled(type.CustomAttributes) || InheritedClassSkip(type))
             {
                 Console.WriteLine(type.FullName + ".");
                 continue;
@@ -81,7 +150,7 @@ static class SelectorSkips
                                           BindingFlags.Instance | BindingFlags.Static);
             foreach (var method in methods)
             {
-                if (!Disabled(method.CustomAttributes)) continue;
+                if (!Disabled(method.CustomAttributes) && !InheritedMethodSkip(method)) continue;
                 if (methods.Count(m => m.Name == method.Name) != 1)
                     throw new InvalidDataException("Overloaded skipped method");
                 Console.WriteLine(type.FullName + "." + method.Name);

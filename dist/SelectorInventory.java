@@ -1,4 +1,5 @@
 import java.io.File;
+import java.lang.annotation.Annotation;
 import java.lang.reflect.AnnotatedElement;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -22,6 +23,18 @@ import org.junit.platform.launcher.core.LauncherFactory;
 // Run in Java source-file mode. Select whole classes so nested, dynamic and
 // parameterized tests do not depend on invocation IDs generated at run time.
 class SelectorInventory {
+    // Keep source-file discovery compatible with Jupiter versions before
+    // 5.13, which do not ship the class template annotation.
+    private static boolean classTemplate(AnnotatedElement element) {
+        try {
+            var template = Class.forName("org.junit.jupiter.api.ClassTemplate", false,
+                SelectorInventory.class.getClassLoader()).asSubclass(Annotation.class);
+            return AnnotationSupport.isAnnotated(element, template);
+        } catch (ClassNotFoundException unavailable) {
+            return false;
+        }
+    }
+
     // Platform classpath scanning can silently drop classes with missing
     // dependencies. Resolve the bytecode and member types without running
     // static initializers. A linkage failure invalidates the whole inventory.
@@ -72,7 +85,8 @@ class SelectorInventory {
         if (!children.isEmpty())
             return children.stream().anyMatch(child -> runnable(plan, child, jupiter));
         // Templates (including parameterized tests) and factories register
-        // their children at execution time. Check the method itself above.
+        // their children at execution time. The disabled check still applies.
+        if (jupiter && source instanceof ClassSource && classTemplate(element)) return true;
         if (jupiter && source instanceof MethodSource &&
             (AnnotationSupport.isAnnotated(element, TestTemplate.class) ||
              AnnotationSupport.isAnnotated(element, TestFactory.class))) return true;

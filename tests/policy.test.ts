@@ -60,6 +60,20 @@ test("Swift always-include globs keep literal parameter lists after wildcards", 
   });
   assert.deepEqual([...matched.keys()], ["App/Cart/testAdd()", "App/Cart/testItem(_:)"]);
 });
+test("mandatory globs preserve bracketed route names and PHP namespace separators", () => {
+  const cases = [
+    ["app/[slug]/**", "app/[slug]/opens"],
+    ["app/[[...slug]]/*.[jt]s", "app/[[...slug]]/cart.ts"],
+    ["app/[id].[jt]s", "app/[id].js"],
+    [String.raw`App\Tests\*`, String.raw`App\Tests\Login::check`],
+  ] as const;
+  for (const [pattern, id] of cases) {
+    const tests = normalize(JSON.stringify([id, "App/Tests/other", "app/s/opens"]));
+    assert.deepEqual([...matchAlways(tests, [pattern], "custom").ids], [id]);
+  }
+  const plain = normalize(JSON.stringify(["app/s/opens", "app/x/opens"]));
+  assert.deepEqual([...matchAlways(plain, ["app/[st]/**"]).ids], ["app/s/opens"]);
+});
 test("selecting a mandatory serial step includes its prerequisite with the original ID", () => {
   const items = normalize(
     JSON.stringify([

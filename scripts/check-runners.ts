@@ -28,9 +28,10 @@ const plans = [
   ["junit", "gradle", "probe.CartTest", 2],
   ["rust", "rust", "cart::tests::adds_items", 5],
   ["dotnet", "Xunit", "Probe.CartTests.Quantity", 3],
-  ["dotnet", "Nunit", "Probe.CartTests.Quantity(1,2)", 4],
+  ["dotnet", "Nunit", "Probe.CartTests.Quantity(1,2)", 5],
   ["dotnet", "Mstest", "Probe.CartTests.Quantity", 3],
   ["dotnet", "Mtp", "Probe.CartTests.Quantity (1)", 4],
+  ["dotnet", "Tunit", "Probe.CartTests.Opens", 2],
 ] as const;
 const selected = plans.filter(
   ([group]) => !process.argv[2] || process.argv.slice(2).includes(group),
@@ -167,7 +168,8 @@ for (const [group, runner, title, total] of selected) {
     };
     const values = invoke();
     const report = json(values.report);
-    const expected = group === "dotnet" ? (runner === "Mtp" ? "mtp" : "vstest") : profile;
+    const expected =
+      group === "dotnet" ? (runner === "Mtp" || runner === "Tunit" ? "mtp" : "vstest") : profile;
     assert.equal(report.reason, "subset", JSON.stringify(report));
     assert.equal(report.provider, "jev");
     assert.equal(values.runner, expected);
@@ -374,6 +376,45 @@ for (const [group, runner, title, total] of selected) {
         assert.equal(json(results).numPassedTests, 2);
         rmSync(join(cwd, "shared.test.js"));
         rmSync(join(cwd, "vitest.config.mjs"));
+
+        // A shared describe block has no task location in the importing
+        // file. The filter must preserve the located sibling as well.
+        writeFileSync(
+          join(cwd, "suite.js"),
+          [
+            "import { describe, test } from 'vitest';",
+            "export function register() {",
+            "  describe('external', () => { test('from suite', () => {}); });",
+            "}",
+          ].join("\n"),
+        );
+        writeFileSync(
+          join(cwd, "shared.test.js"),
+          [
+            "import { test } from 'vitest';",
+            "import { register } from './suite.js';",
+            "test('local', () => {});",
+            "register();",
+          ].join("\n"),
+        );
+        const whole = invoke({
+          SCORES: JSON.stringify({ "shared.test.js › external > from suite / local": 0.9 }),
+        });
+        assert.equal(whole.reason, "subset", JSON.stringify(json(whole.report)));
+        const wholeArgs = json(whole["runner-args-file"]);
+        assert.deepEqual(wholeArgs, ["shared.test.js"]);
+        js(
+          join(moduleDir, "vitest/vitest.mjs"),
+          "run",
+          "--reporter=json",
+          `--outputFile=${results}`,
+          ...wholeArgs,
+        );
+        assert.equal(json(results).numPassedTests, 2);
+        const lineRule = invoke({ "INPUT_ALWAYS-INCLUDE": "shared.test.js:3" });
+        assert.deepEqual(json(lineRule.report).reasons["shared.test.js"], ["mandatory"]);
+        rmSync(join(cwd, "shared.test.js"));
+        rmSync(join(cwd, "suite.js"));
 
         writeFileSync(
           join(cwd, "ci.test.js"),
@@ -778,6 +819,21 @@ setup("${path}", async () => {
         const shared = expectFull({ INPUT_BASE: sharedBase }, "unsafe-change");
         assert.equal(shared.detail, "shared-test-module");
 
+        // The plugin can change collection without any test importing it.
+        writeFileSync(join(cwd, "conftest.py"), 'pytest_plugins = [\n    "registration",\n]\n');
+        writeFileSync(
+          join(cwd, "registration.py"),
+          "def pytest_collection_modifyitems(items): pass\n",
+        );
+        const pluginBase = commitFiles("registration.py", "conftest.py");
+        writeFileSync(
+          join(cwd, "registration.py"),
+          "def pytest_collection_modifyitems(items): items.reverse()\n",
+        );
+        commitFiles("registration.py");
+        const plugin = expectFull({ INPUT_BASE: pluginBase }, "unsafe-change");
+        assert.equal(plugin.detail, "shared-test-source");
+
         // With no root config to pin, pytest can pick a nested setup.py
         // as the root of a subset and lose the parent's conftest.py.
         rmSync(join(cwd, "pytest.ini"));
@@ -890,6 +946,23 @@ setup("${path}", async () => {
         assert.match(executed, /testOld/);
         assert.match(executed, /4 tests successful/);
         assert.match(executed, /3 tests skipped/);
+        if (exec("jar", ["tf", jar]).includes("org/junit/jupiter/api/ClassTemplate.class")) {
+          compile("MatrixTest");
+          const matrix = invoke({ SCORES: JSON.stringify({ "probe.MatrixTest": 0.9 }) });
+          assert.equal(matrix.reason, "subset", JSON.stringify(json(matrix.report)));
+          assert.equal(json(matrix.report).total, 5);
+          assert.deepEqual(json(matrix.report).proposedIds, ["probe.MatrixTest"]);
+          const rows = exec("java", [
+            "-jar",
+            jar,
+            "execute",
+            "--disable-ansi-colors",
+            "--class-path",
+            classes,
+            ...json(matrix["runner-args-file"]),
+          ]);
+          assert.match(rows, /2 tests successful/);
+        }
         // Overriding DisabledCondition may make the excluded tests runnable.
         const properties = join(cwd, classes, "junit-platform.properties");
         writeFileSync(
@@ -935,6 +1008,7 @@ setup("${path}", async () => {
         assert.doesNotMatch(text, /test (checkout|tests::removes_items) \.\.\. ok/);
         break;
       }
+      case "Tunit":
       case "Mtp": {
         const text = exec("dotnet", [dll, "--no-banner", ...args]);
         assert.match(text, /succeeded:\s*1\b/);
@@ -945,6 +1019,12 @@ setup("${path}", async () => {
           listed.tests.map((t: { uid: string }) => t.uid),
           report.proposedIds,
         );
+        if (runner === "Tunit") {
+          const all = exec("dotnet", [dll, "--no-banner", "--output", "Detailed"]);
+          assert.match(all, /skipped:\s*3\b/);
+          assert.match(all, /succeeded:\s*2\b/);
+          break;
+        }
         // MTP location metadata cannot establish dependents of a test class.
         const cart = join(cwd, "CartTests.cs");
         writeFileSync(
@@ -968,6 +1048,9 @@ setup("${path}", async () => {
         assert.doesNotMatch(text, /Passed .*(Opens|Closes)/);
         assert.match(text, runner === "Nunit" ? /Passed:\s*1\b/ : /Passed:\s*2\b/);
         if (runner === "Nunit") {
+          assert.ok("Probe.ReplacedFixture.Enabled" in report.scores);
+          assert.ok("Probe.CartTests.Opens" in report.scores);
+          assert.ok(!("Probe.InheritedFixture.FromFixture" in report.scores));
           const cart = join(cwd, "CartTests.cs");
           const original = readFileSync(cart, "utf8");
           writeFileSync(
@@ -1004,6 +1087,8 @@ public class NamedCases {
           expectFull({ INPUT_BASE: prior }, "discovery-failed");
         }
         if (runner === "Xunit") {
+          assert.ok("Probe.CartTests.Opens" in report.scores);
+          assert.ok(!("Probe.CartTests.InheritedSkip" in report.scores));
           // A second valid declaration spans two lines in a changed file.
           const cart = join(cwd, "CartTests.cs");
           writeFileSync(

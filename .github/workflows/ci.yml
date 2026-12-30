@@ -85,8 +85,8 @@ jobs:
         shell: pwsh
         run: |
           $jar = Join-Path $env:RUNNER_TEMP junit.jar
-          Invoke-WebRequest 'https://repo.maven.apache.org/maven2/org/junit/platform/junit-platform-console-standalone/1.12.2/junit-platform-console-standalone-1.12.2.jar' -OutFile $jar
-          if ((Get-FileHash $jar).Hash -ne '329bd10288875a74d04c9ca6b7c9889c265ddf87b21a9ea42a7f7392f391472a') { throw 'Unexpected JUnit checksum' }
+          Invoke-WebRequest 'https://repo.maven.apache.org/maven2/org/junit/platform/junit-platform-console-standalone/1.13.4/junit-platform-console-standalone-1.13.4.jar' -OutFile $jar
+          if ((Get-FileHash $jar).Hash -ne '3fdfc37e29744a9a67dd5365e81467e26fbde0b7aa204e6f8bbe79eeaa7ae892') { throw 'Unexpected JUnit checksum' }
           "JUNIT_CONSOLE_JAR=$jar" >> $env:GITHUB_ENV
       - run: rustup default stable
       - run: npm ci --ignore-scripts

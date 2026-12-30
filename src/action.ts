@@ -177,7 +177,7 @@ export async function select(
         return finish("unsafe-filter");
       }
     }
-    const args = filterArgs(kind, proposal.ids, join(dir, "selected.txt"));
+    const args = filterArgs(kind, proposal.ids, join(dir, "selected.txt"), inv.vitestWholeFiles);
     if (kind === "pytest" && inv.pytestConfig) args.unshift("-c", inv.pytestConfig);
     if (
       args.some((arg) => /[\r\n\0]/.test(arg)) ||

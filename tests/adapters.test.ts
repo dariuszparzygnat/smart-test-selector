@@ -883,6 +883,37 @@ test("Vitest verifies file filters in the checkout and under custom test directo
   }
   await assert.rejects(check(["cart.test.ts:4"], ["../other.test.ts:1"]));
 });
+test("Vitest verifies every unlocated helper test before allowing a whole-file filter", async (t) => {
+  const { root, write, temp } = fixture(t);
+  write("package.json", '{"devDependencies":{"vitest":"*"}}');
+  write("node_modules/vitest/package.json", '{"name":"vitest"}');
+  const file = "shared.test.js";
+  const rows = [
+    { file, name: "local", location: { line: 2 } },
+    { file, name: "helper > registered" },
+  ];
+  let filtered = rows;
+  const inv = await inventory(config(), root, temp, temp, async (_node, args) => {
+    if (args.includes("--help"))
+      return args.includes("list") ? "--includeTaskLocation" : "  list [filters]";
+    const output = args.find((arg) => arg.startsWith("--json="))?.slice(7);
+    assert.ok(output);
+    writeFileSync(output, JSON.stringify(args.includes(file) ? filtered : rows));
+    return "";
+  });
+  assert.deepEqual(
+    inv.tests.map((test) => test.id),
+    [file],
+  );
+  assert.deepEqual(filterArgs("vitest", [file], "", inv.vitestWholeFiles), [file]);
+  assert.throws(() => filterArgs("vitest", [file], ""));
+  assert.throws(() => filterArgs("e2e", [file], "", inv.vitestWholeFiles));
+  await checkVitestFiles([file], inv);
+  filtered = rows.slice(1);
+  await assert.rejects(checkVitestFiles([file], inv));
+  filtered = [...rows, { file: "legacy/shared.test.js", name: "collision" }];
+  await assert.rejects(checkVitestFiles([file], inv));
+});
 test("Vitest refuses extra tasks and project-specific lines in a shared file", async (t) => {
   const { root, write, temp } = fixture(t);
   write("package.json", '{"devDependencies":{"vitest":"*"}}');

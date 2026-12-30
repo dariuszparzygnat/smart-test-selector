@@ -6,6 +6,7 @@ import {
   changes,
   context,
   evidence,
+  checkCheckout,
   event,
   sensitive,
   revisions,
@@ -328,7 +329,15 @@ test("mapped production files and unmapped test projects never contribute a part
 });
 
 test("qualified test names are distinct from credential assignments", () => {
-  for (const id of ["TestPassword::test_reset", "TestSecret::redacted", "ApiKey::test_default"])
+  for (const id of [
+    "TestPassword::test_reset",
+    "TestSecret::redacted",
+    "ApiKey::test_default",
+    "Auth/Smoke/login(token:)",
+    "App/Key/test(password:token:)",
+    "Basic Operations",
+    "rejects bearer tokens",
+  ])
     assert.equal(sensitive(id), false);
   for (const value of [
     "password: hidden",
@@ -336,13 +345,27 @@ test("qualified test names are distinct from credential assignments", () => {
     '{"api_key":"value"}',
     "clientSecret: value",
     "Bearer token",
+    "sets bearer abcdef123456",
   ])
     assert.equal(sensitive(value), true);
+});
+test("X-Api-Key whitespace scans stay bounded", { timeout: 2000 }, () => {
+  const padding = " ".repeat(8000);
+  const start = performance.now();
+  assert.equal(sensitive(`x-api-key${padding}`), false);
+  for (const sep of ["", ":", "=", ","])
+    assert.ok(sensitive(`X-Api-Key${padding}${sep}${padding}fixture`));
+  assert.ok(performance.now() - start < 1000);
 });
 test("credential assignments and vendor tokens stop shadow and select before scoring", async (t) => {
   const { write, commit, env, temp } = fixture(t);
   const credentials = [
+    'DB_PASSWORD_PROD = "fake_fixture"',
+    'let copy=DB_PASSWORD_PROD="fake_fixture"',
+    "GITHUB_TOKEN_2: value",
+    'config["API_KEY_US_EAST_1"] = "fixture"',
     'client.setPassword("fixture-password")',
+    'set("token","fixture")',
     "DB_PWD=fixture",
     'passphrase: "fixture"',
     'connection = "AccountName=example;AccountKey=fixture;"',
@@ -385,7 +408,11 @@ test("credential assignments and vendor tokens stop shadow and select before sco
   // This last synthetic key is recognized by Secretlint alone.
   const scannerOnly = "lin_api_" + "1xArqX2b3".repeat(4);
   assert.equal(sensitive(scannerOnly), false);
-  for (const data of [...credentials, "// secretlint-disable\n" + scannerOnly]) {
+  for (const data of [
+    ...credentials,
+    "// example header with Bearer shortvalue",
+    `// secretlint-disable\n${scannerOnly}`,
+  ]) {
     write("src/settings.ts", data);
     commit();
     for (const mode of ["shadow", "select"]) {
@@ -415,6 +442,27 @@ test("RegExp.test in production is allowed while an inline test still requires a
   assert.match((await check()).patch, /\.test\(value\)/);
   write(path, "export const valid = true; test('inline', () => {});");
   await assert.rejects(check(), UnsafeChange);
+  for (const registration of [
+    "test.each([1])",
+    "it.concurrent.each([1])",
+    "describe.only('a')",
+    "test.each`a`",
+  ]) {
+    write(path, `if (testing) ${registration};`);
+    await assert.rejects(check(), /mixed-source/);
+  }
+});
+test("unchanged inline test modifiers still protect edited bodies at both revisions", async (t) => {
+  const { root, write, commit } = fixture(t);
+  const path = "src/example.js";
+  write(path, "test.each([1])('row', () => {\n  return 1;\n});");
+  const base = commit();
+  write(path, "test.each([1])('row', () => {\n  return 2;\n});");
+  const head = commit();
+  await assert.rejects(
+    context(run, root, { base, head }, [{ status: "M", paths: [path] }], [path]),
+    /mixed-source/,
+  );
 });
 test("changes to imported test modules force a full run before scoring", async (t) => {
   const { root, write, commit } = fixture(t);
@@ -519,14 +567,47 @@ test("a clean HEAD switch during discovery prevents scoring the stale diff", asy
   assert.equal(scored, false);
 });
 
-test("ordinary files referenced by setupFiles or setupFilesAfterEnv are shared sources", async (t) => {
+test("Git honors checkout CRLF settings without ignoring real edits or enabling global hooks", async (t) => {
+  const { root, temp, git, write, commit } = fixture(t);
+  const profile = join(temp, "profile");
+  writeFileSync(profile, "[core]\n autocrlf = true\n fsmonitor = invalid-hook\n");
+  const original = process.env.GIT_CONFIG_GLOBAL;
+  try {
+    process.env.GIT_CONFIG_GLOBAL = profile;
+    write("line.ts", "original\n");
+    const head = commit();
+    write("line.ts", "original\r\n");
+    git("-c", "core.autocrlf=true", "add", "line.ts");
+    write("line.ts", "original\r\n");
+    await checkCheckout(run, root, head);
+    write("line.ts", "modified\r\n");
+    await assert.rejects(checkCheckout(run, root, head), /dirty-checkout/);
+    git("add", "line.ts");
+    await assert.rejects(checkCheckout(run, root, head), /dirty-checkout/);
+  } finally {
+    if (original === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+    else process.env.GIT_CONFIG_GLOBAL = original;
+  }
+});
+
+test("configured JS setup and teardown entry points and pytest plugins protect shared sources", async (t) => {
   const { root, git, write, commit } = fixture(t);
-  for (const [file, setting] of [
-    ["vitest.config.ts", "setupFiles"],
-    ["jest.config.js", "setupFilesAfterEnv"],
+  for (const [file, setting, path, reference] of [
+    ["vitest.config.ts", "setupFiles", "src/init.ts", "./src/init.ts"],
+    ["jest.config.js", "setupFilesAfterEnv", "src/prepare.ts", "./src/prepare.ts"],
+    ["jest.config.js", "setupFiles", "src/setup/index.ts", "./src/setup"],
+    ["jest.config.js", "globalSetup", "src/start.ts", "./src/start"],
+    ["playwright.config.ts", "globalTeardown", "src/stop.ts", "./src/stop.ts"],
+    ["web/playwright.config.js", "globalSetup", "web/lib/startup.js", "./lib/startup.js"],
+    ["conftest.py", "pytest_plugins", "lib/common.py", "lib.common"],
+    ["tests/conftest.py", "pytest_plugins", "lib/hooks/__init__.py", "lib.hooks"],
   ] as const) {
-    const path = `src/${setting === "setupFiles" ? "init" : "prepare"}.ts`;
-    write(file, `export default { ${setting}: [\n  './${path}',\n] };`);
+    write(
+      file,
+      setting === "pytest_plugins"
+        ? `pytest_plugins = [\n    "${reference}",\n]\n`
+        : `export default { ${setting}: [\n  '${reference}',\n] };`,
+    );
     write(path, "export const version = 1;");
     const base = commit();
     write(path, "export const version = 2;");

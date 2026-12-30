@@ -1,27 +1,40 @@
 import { Minimatch } from "minimatch";
 
-// Paths and IDs are case-sensitive POSIX strings on every runner. Leading
-// dots, exclamation marks and hashes can all be part of a test name.
-export function glob(pattern: string) {
+function compile(pattern: string) {
   return new Minimatch(pattern, {
     platform: "linux",
     dot: true,
     nonegate: true,
     nocomment: true,
-    windowsPathsNoEscape: true,
   });
 }
 
+const literal = (text: string) => text.replace(/[[\]]/g, "\\$&");
+// Preserve extension classes in patterns like [[...slug]]/[id].[jt]s.
+function escapeRoutes(pattern: string) {
+  return pattern.replace(/(^|\/)\[{1,2}(?:\.\.\.)?[\w-]+\]{1,2}(?=\/|\.|$)/g, literal);
+}
+
+export function routeGlob(pattern: string) {
+  const raw = pattern.replaceAll("\\", "\\\\");
+  const routes = escapeRoutes(raw);
+  return routes === raw ? undefined : compile(routes);
+}
+
+// Repository paths use "/" on all hosts. A backslash in a test ID (such
+// as a PHP namespace) is data, never a path separator or an escape.
+export function glob(pattern: string) {
+  const raw = pattern.replaceAll("\\", "\\\\");
+  const variants = new Set([raw]);
+  if (raw.includes("[")) {
+    variants.add(literal(raw));
+    variants.add(escapeRoutes(raw));
+  }
+  const rules = [...variants].map(compile);
+  return (value: string) => rules.some((rule) => rule.match(value));
+}
+
 export function pathRule(pattern: string) {
-  const normal = glob(pattern);
-  // Keep character classes working while also recognizing route directories
-  // such as [slug] and [...params] inside an otherwise wildcard pattern.
-  if (!pattern.includes("[")) return (path: string) => path === pattern || normal.match(path);
-  const escapeBrackets = (value: string) =>
-    value.replace(/[[\]]/g, (c) => (c === "[" ? "[[]" : "[]]"));
-  const literal = glob(escapeBrackets(pattern));
-  // A file glob can still use a character class under a literal route.
-  const routes = glob(pattern.replace(/\[[^/\]]+\](?=\/)/g, escapeBrackets));
-  return (path: string) =>
-    path === pattern || literal.match(path) || routes.match(path) || normal.match(path);
+  const matches = glob(pattern);
+  return (path: string) => path === pattern || matches(path);
 }
