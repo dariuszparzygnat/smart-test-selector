@@ -823,3 +823,49 @@ test("Vitest guards substring collisions in the checkout and under custom test d
   }
   await assert.rejects(check(["cart.test.ts:4"], ["../other.test.ts:1"]));
 });
+test("Vitest file verification shares the command budget without charging provider latency", async (t) => {
+  const { write, commit, env } = fixture(t);
+  write("package.json", '{"devDependencies":{"vitest":"*"}}');
+  write("node_modules/vitest/package.json", '{"name":"vitest"}');
+  write("src/cart.ts", "export const total = 1;\n");
+  const base = commit();
+  write("src/cart.ts", "export const total = 2;\n");
+  const head = commit();
+  let time = Date.now();
+  t.mock.method(Date, "now", () => time);
+  const budgets: (number | undefined)[] = [];
+  const selected = "pkg/cart.test.js";
+  const { decision } = await select(
+    config({ base, head, mode: "select", "min-tests": "1", "discovery-timeout": "2" }),
+    "offline-key",
+    {
+      env,
+      now: Date.now,
+      run: async (cmd, args, cwd, limit, timeout, options) => {
+        if (cmd === "git") return run(cmd, args, cwd, limit, timeout, options);
+        budgets.push(timeout);
+        time += 100;
+        if (args.includes("--help"))
+          return args.includes("list") ? "--includeTaskLocation --filesOnly" : "  list [filters]";
+        const output = args.find((arg) => arg.startsWith("--json="))?.slice(7);
+        assert.ok(output);
+        const rows = args.includes("--filesOnly")
+          ? [{ file: selected }]
+          : [selected, "legacy/cart.test.js"].map((file) => ({
+              file,
+              name: "cart",
+              location: { line: 3 },
+            }));
+        writeFileSync(output, JSON.stringify(rows));
+        return "";
+      },
+      score: async ({ tests }) => {
+        time += 2200;
+        return new Map(tests.map(({ id }) => [id, id === selected + ":3" ? 0.9 : 0.1]));
+      },
+    },
+  );
+  assert.equal(decision.reason, "subset");
+  assert.deepEqual(decision.args, ["pkg/cart.test.js:3"]);
+  assert.deepEqual(budgets, [2000, 1900, 1800, 1700]);
+});

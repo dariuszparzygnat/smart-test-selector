@@ -113,15 +113,21 @@ export async function inventory(
   }
   const adapter = await adapterFor(config, cwd);
   if (incompatibleOptions(adapter.id, env, config.extraEnv)) throw new IncompatibleEnvironment();
-  const deadline = Date.now() + config.timeoutMs;
-  const run: Run = (program, args, path, limit) => {
-    const left = deadline - Date.now();
-    if (left <= 0) throw new Error("Discovery deadline expired");
-    return execute(program, args, path, limit, left, {
-      profile: adapter.id,
-      dir,
-      extra: config.extraEnv,
-    });
+  // Vitest can verify a filter after scoring. All discovery commands draw
+  // from one budget, excluding the time spent waiting for the provider.
+  let remaining = config.timeoutMs;
+  const run: Run = async (program, args, path, limit) => {
+    if (remaining <= 0) throw new Error("Discovery deadline expired");
+    const start = Date.now();
+    try {
+      return await execute(program, args, path, limit, remaining, {
+        profile: adapter.id,
+        dir,
+        extra: config.extraEnv,
+      });
+    } finally {
+      remaining -= Math.max(0, Date.now() - start);
+    }
   };
   return adapter.list({ config, cwd, dir, root, run });
 }
