@@ -43,3 +43,32 @@ test("literal bracketed IDs take precedence over glob character classes", () => 
   });
   assert.deepEqual([...matches.keys()], ["[webkit] › checkout", "test.py::test[abc]"]);
 });
+test("Swift always-include globs keep literal parameter lists after wildcards", () => {
+  const tests = normalize(
+    '["App/Cart/testAdd()","App/Cart/testItem(_:)","App/Cart/other()","App/Other/testAdd()","App/Cart/test"]',
+  );
+  const matched = required(tests, new Set(), {
+    ...rules,
+    always: ["App/Cart/test*()", "App/Cart/test*(_:)"],
+  });
+  assert.deepEqual([...matched.keys()], ["App/Cart/testAdd()", "App/Cart/testItem(_:)"]);
+});
+test("selecting a mandatory serial step includes its prerequisite with the original ID", () => {
+  const items = normalize(
+    JSON.stringify([
+      { id: "setup", group: "serial" },
+      { id: "verify", group: "serial" },
+      "unrelated",
+      "baseline",
+    ]),
+  );
+  const rules = { min: 1, threshold: 0.8, always: ["verify"] };
+  const chosen = propose(
+    items,
+    required(items, new Set(), rules),
+    new Map(items.map((t) => [t.id, t.id === "baseline" ? 0.9 : 0.1])),
+    rules,
+  );
+  assert.deepEqual(chosen?.ids, ["baseline", "verify", "setup"]);
+  assert.deepEqual(chosen?.reasons.setup, ["run-together"]);
+});

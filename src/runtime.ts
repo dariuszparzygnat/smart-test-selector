@@ -23,6 +23,10 @@ export async function workingDir(root: string, dir: string) {
 }
 
 export async function readBounded(path: string, limit: number, roots: string[]) {
+  return decode(await readBytes(path, limit, roots));
+}
+
+export async function readBytes(path: string, limit: number, roots: string[]) {
   const file = await realpath(path);
   if (!roots.some((root) => inside(root, file))) throw new Error("Outside allowed directories");
   const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -37,7 +41,7 @@ export async function readBounded(path: string, limit: number, roots: string[]) 
       offset += bytesRead;
     }
     if (offset !== info.size) throw new Error("File changed during read");
-    return decode(data.subarray(0, offset));
+    return data.subarray(0, offset);
   } finally {
     await handle.close();
   }

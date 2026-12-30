@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 
 import pytest
+from _pytest.skipping import evaluate_skip_marks
 
 
 class Inventory:
@@ -16,6 +17,12 @@ class Inventory:
         if session.config.rootpath.resolve() != root:
             raise pytest.UsageError("Run from the pytest and repository root")
         for item in session.items:
+            # Use pytest's own marker evaluator, including inherited skipif
+            # marks. unittest skips are attached to the class or method.
+            if (evaluate_skip_marks(item) is not None
+                    or getattr(getattr(item, "obj", None), "__unittest_skip__", False) is True
+                    or getattr(getattr(item, "cls", None), "__unittest_skip__", False) is True):
+                continue
             self.rows.append({
                 "id": item.nodeid,
                 "sourcePath": item.path.resolve().relative_to(root).as_posix(),

@@ -193,6 +193,10 @@ test("no executable subset for full proposals, zero signal, failed discovery, ba
     ["git-unavailable", { INPUT_BASE: "absent" }],
     ["empty-diff", { INPUT_BASE: head }],
     ["unsafe-change", { "INPUT_FORCE-FULL-PATHS": "src/**" }],
+    ["unsafe-change", { "INPUT_FORCE-FULL-PATHS": "./src/**" }],
+    ["unsafe-change", { "INPUT_FORCE-FULL-PATHS": "src/" }],
+    ["invalid-force-full-paths", { "INPUT_FORCE-FULL-PATHS": "../infra/**" }],
+    ["invalid-force-full-paths", { "INPUT_FORCE-FULL-PATHS": "/src/**" }],
     [
       "discovery-failed",
       { "INPUT_TESTS-FILE": "", "INPUT_LIST-COMMAND": "echo PRIVATE_COMMAND_OUTPUT >&2\nexit 1" },

@@ -61,8 +61,29 @@ export const rust: Adapter = {
       const file = posixRelative(root, resolve(field(row.target?.src_path)));
       if (!validPath(file)) invalid();
       const executable = field(row.executable);
+      const procMacro = row.target.kind?.includes("proc-macro");
+      const cargoArgs: string[] = [];
+      if (procMacro) {
+        // Listing one package in isolation can lose features enabled by
+        // another workspace member. Reuse the built harness's feature set.
+        if (!Array.isArray(row.features)) invalid();
+        cargoArgs.push(
+          "test",
+          ...options,
+          "--package",
+          field(row.package_id),
+          "--lib",
+          "--no-default-features",
+        );
+        if (row.features.length) cargoArgs.push(`--features=${row.features.map(field).join(",")}`);
+      }
       const list = async (...extra: string[]) => {
-        const output = await run(executable, ["--list", "--format", "terse", ...extra], cwd);
+        const args = ["--list", "--format", "terse", ...extra];
+        // Proc-macro harnesses can depend on the toolchain's shared libstd.
+        // Cargo supplies the dynamic loader paths for the selected package.
+        const output = procMacro
+          ? await run("cargo", [...cargoArgs, "--", ...args], cwd)
+          : await run(executable, args, cwd);
         bytes += Buffer.byteLength(output);
         if (bytes > maxInventory) invalid();
         return parseListing(output);

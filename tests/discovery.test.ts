@@ -98,6 +98,8 @@ test("records and line IDs preserve exact identity without accepting arbitrary l
     '[{"id":"a","sourcePath":"../a"}]',
     '[{"id":"z","name":"a"},"z"]',
     '[{"id":"a","body":"x"}]',
+    '[{"id":"a","group":"x"},{"id":"a","group":"y"}]',
+    '[{"id":"a","group":123}]',
     "a/".repeat(4096),
     "x".repeat(maxInventory + 1),
   ])

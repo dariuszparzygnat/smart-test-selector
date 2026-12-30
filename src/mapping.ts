@@ -92,9 +92,13 @@ export async function mapSources(
     if (!key?.startsWith(`${head}:`) || !key.toLowerCase().endsWith(ext) || !token) continue;
     const path = key.slice(head.length + 1);
     if (types.has(token)) {
-      counts.set(token, (counts.get(token) ?? 0) + 1);
+      // The single-declaration check below already excludes other suites in
+      // this file. Its filename header and constructors are not inheritance.
+      if (!paths.includes(path) || typeName(path) !== token)
+        counts.set(token, (counts.get(token) ?? 0) + 1);
       continue;
     }
+    if (swift && /^class\s+(?:func|var|subscript)$/.test(token)) continue;
     const parts = token.split(/\s+/);
     const name = parts.at(-1);
     if (parts.length < 2 || !name) {

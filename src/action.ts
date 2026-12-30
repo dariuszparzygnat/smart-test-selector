@@ -32,6 +32,8 @@ export const outcomes = {
   "missing-key": "No scoring provider key supplied.",
   "git-unavailable":
     "Check the tested revision, event and fetch-depth: 0. Supply base outside PRs.",
+  "invalid-force-full-paths":
+    "Check force-full-paths for absolute paths, parent directories or backslashes. Use repository-relative globs with forward slashes.",
   "empty-diff": "No changed paths.",
   "unsafe-change":
     "Broad, sensitive, oversized or unmapped change. Check test source mappings and path rules.",
@@ -102,6 +104,7 @@ export async function select(
       throw new ConfigurationError("Do not put the API key in discovery variables");
     if (config.command.includes(key))
       throw new ConfigurationError("Do not put the API key in list-command");
+    if (config.fullPaths.includes("")) return finish("invalid-force-full-paths");
     const rev = await revisions(run, root, config, pr);
     data.revisions = rev;
     const changed = await changes(run, root, rev, config.fullPaths);

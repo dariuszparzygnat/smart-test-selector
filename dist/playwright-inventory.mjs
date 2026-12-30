@@ -6,6 +6,7 @@ const posix = (file) => file.split(sep).join("/");
 // Use the native --test-list grammar, without parsing human-facing logs.
 export default class Inventory {
   onBegin(config, suite) {
+    const groups = new Map();
     this.rows = suite
       .allTests()
       .filter((test) => test.expectedStatus !== "skipped")
@@ -23,8 +24,20 @@ export default class Inventory {
         ) {
           throw new Error("Ambiguous --test-list component");
         }
+        const id = parts.join(" › ");
+        // A nested test can rely on every preceding step in the outermost
+        // serial suite. Keep full test IDs for --test-list and always-include.
+        let serial;
+        for (let parent = test.parent; parent; parent = parent.parent) {
+          if (parent.type !== "describe" && parent.type !== "file") continue;
+          if (!["none", "default", "parallel", "serial"].includes(parent._parallelMode))
+            throw new Error("Cannot determine Playwright suite mode");
+          if (parent._parallelMode === "serial") serial = parent;
+        }
+        if (serial && !groups.has(serial)) groups.set(serial, id);
         return {
-          id: parts.join(" › "),
+          id,
+          group: groups.get(serial),
           sourcePath: posix(relative(process.cwd(), join(config.rootDir, spec))),
         };
       });

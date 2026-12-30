@@ -2,3 +2,10 @@
 name = "cart"
 version = "0.1.0"
 edition = "2021"
+
+[workspace]
+members = ["macros"]
+default-members = [".", "macros"]
+
+[dependencies]
+cart_macros = { path = "macros", features = ["extra"] }

@@ -146,9 +146,17 @@ test("unique declarations map changed XCTest, Swift Testing and VSTest groups, d
   const swift = "ios/Tests/CartTests.swift",
     modern = "ios/Tests/ModernTests.swift",
     cs = "dotnet/CartTests.cs";
-  write(swift, "final class CartTests: XCTestCase {}");
+  write(
+    swift,
+    "//  CartTests.swift\nfinal class CartTests: XCTestCase { override class func setUp() {} }",
+  );
   write(modern, "@Suite struct ModernTests {}");
-  write(cs, "namespace Probe; public class CartTests { [Fact] public void Opens() {} }");
+  // An unscoped declaration scan would exhaust the 2 MiB Git output cap.
+  write("unrelated/src/GeneratedTypeDefinitions.ts", "class Unrelated {}\n".repeat(30000));
+  write(
+    cs,
+    "namespace Probe; public class CartTests { public CartTests() {} [Fact] public void Opens() {} }",
+  );
   const head = commit();
   const x: Inventory = {
     kind: "xcode",
@@ -278,6 +286,12 @@ test("Go groups names across packages and rejects partial listing or runner outp
       .join("\n");
   const output = `${listing("b")}\n${listing("a")}`;
   assert.equal(goInventory(output)[0]?.name, "a, b › TestAdd");
+  const info = (Output: string) =>
+    output.replace(/\n/, `\n${JSON.stringify({ Action: "output", Package: "b", Output })}\n`);
+  assert.deepEqual(goInventory(info("initializing storage\n")), goInventory(output));
+  assert.deepEqual(goInventory(info("Testing\n")), goInventory(output));
+  assert.throws(() => goInventory(info("partial")));
+  assert.throws(() => goInventory(info("init\nTestHidden\n")));
   assert.throws(() => goInventory(output.slice(0, output.lastIndexOf("\n"))));
   assert.throws(() => goInventory(output.replace("TestAdd", "RUN TestAdd")));
   assert.throws(() => filterArgs("go", ["TestAdd|.*"], ""));
@@ -630,7 +644,7 @@ test("inherited VSTest cases in linked sources outside the project prevent a par
   await mapSources(inv, changed, run, root, "App.Tests", commit());
   assert.throws(() => evidence(changed, inv.tests), /unmapped-test/);
   write("Common/Linked.CS", "");
-  write("Common/Reusable.cs", Buffer.from("\uFEFF" + derived, "utf16le"));
+  write("Common/Reusable.cs", Buffer.from(`\uFEFF${derived}`, "utf16le"));
   await mapSources(inv, changed, run, root, "App.Tests", commit());
   assert.throws(() => evidence(changed, inv.tests), /unmapped-test/);
 });
@@ -704,4 +718,41 @@ test("empty Rust flags still override Cargo configuration for native and custom 
       );
     }
   }
+});
+test("Vitest enables dynamic parsing only when advertised and normalizes display titles", async (t) => {
+  const { root, write, temp } = fixture(t);
+  write("package.json", '{"devDependencies":{"vitest":"*"}}');
+  write("node_modules/vitest/package.json", '{"name":"vitest"}');
+  for (const flags of ["", "--staticParse", "--static-parse"]) {
+    const inv = await inventory(config(), root, temp, temp, async (_node, args) => {
+      if (args.includes("--help"))
+        return args.includes("list") ? `--includeTaskLocation ${flags}` : "  list [filters]";
+      assert.equal(args.includes("--no-static-parse"), Boolean(flags));
+      assert.ok(args.includes("--includeTaskLocation"));
+      writeFileSync(
+        join(temp, "vitest.json"),
+        JSON.stringify([
+          { file: "cart.test.ts", location: { line: 4 }, name: "checkout\nline\titem" },
+        ]),
+      );
+      return "";
+    });
+    assert.equal(inv.tests[0]?.id, "cart.test.ts:4");
+    assert.equal(inv.tests[0]?.name, "cart.test.ts › checkout line item");
+  }
+});
+
+test("MTP removes known skipped methods and classes, and refuses an ambiguous skip mapping", () => {
+  const tests = ["Checked", "Omitted"].map((methodName) => ({
+    type: { namespace: "Probe", typeName: "Cart", methodName },
+    uid: methodName,
+    displayName: methodName,
+  }));
+  const payload = JSON.stringify({ schemaVersion: 1, tests });
+  assert.deepEqual(
+    parseMtp(payload, ".", new Set(["Probe.Cart.Omitted"])).map((t) => t.id),
+    ["Checked"],
+  );
+  assert.throws(() => parseMtp(payload, ".", new Set(["Probe.Cart."])));
+  assert.throws(() => parseMtp(payload, ".", new Set(["Probe.Cart.Missing"])));
 });

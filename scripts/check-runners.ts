@@ -171,13 +171,15 @@ for (const [group, runner, title] of selected) {
       report.total,
       runner === "vitest"
         ? 4
-        : group === "dotnet"
-          ? runner === "Mtp" || runner === "Nunit"
-            ? 4
-            : 3
-          : runner === "rust"
-            ? 3
-            : 2,
+        : runner === "playwright"
+          ? 4
+          : group === "dotnet"
+            ? runner === "Mtp" || runner === "Nunit"
+              ? 4
+              : 3
+            : runner === "rust"
+              ? 5
+              : 2,
     );
     const args: string[] = json(values["runner-args-file"]);
     const results = join(temp, "results.json");
@@ -225,6 +227,13 @@ for (const [group, runner, title] of selected) {
           { CI: "true" },
         );
         assert.equal(json(results).numPassedTests, 5);
+
+        writeFileSync(join(cwd, "Session.ts"), 'const SECRET_KEY = "fixture-only";\n');
+        commitFiles("Session.ts");
+        for (const INPUT_MODE of ["shadow", "select"]) {
+          const guarded = expectFull({ INPUT_MODE }, "unsafe-change");
+          assert.equal(guarded.detail, "unsafe-patch");
+        }
         break;
       }
       case "jest": {
@@ -240,7 +249,14 @@ for (const [group, runner, title] of selected) {
         // A --listTests inventory uses paths even on Jest versions that also
         // support individual test-name selection.
         const cli = join(moduleDir, "jest/bin/jest.js");
-        writeFileSync(join(cwd, "other.test.cjs"), "test('other', () => {});");
+        writeFileSync(join(cwd, "other.test.cjs"), "test('checkout cart.1', () => {});");
+        const duplicates = invoke({ SCORES: JSON.stringify({ "other.test.cjs": 0.9 }) });
+        assert.equal(duplicates.runner, "jest-files");
+        const duplicateArgs = json(duplicates["runner-args-file"]);
+        assert.deepEqual(duplicateArgs, ["--runTestsByPath", "other.test.cjs"]);
+        js(cli, "--runInBand", "--json", `--outputFile=${results}`, ...duplicateArgs);
+        assert.equal(json(results).numPassedTests, 1);
+        assert.equal(basename(json(results).testResults[0].name), "other.test.cjs");
         const exported = join(temp, "jest-files.json");
         writeFileSync(exported, js(cli, "--listTests", "--runInBand", "--json"));
         const files = invoke({
@@ -310,6 +326,20 @@ for (const [group, runner, title] of selected) {
         );
         assert.equal(result.stats.expected, 1);
         assert.equal(result.suites[0].specs[0].title, "adds > 0");
+        const step = "cart.spec.js › order › nested › use cart";
+        const group = invoke({ SCORES: JSON.stringify({ [step]: 0.9 }) });
+        const included = json(group.report);
+        assert.equal(included.reason, "subset");
+        assert.deepEqual(included.reasons["cart.spec.js › order › setup"], ["run-together"]);
+        const serial = JSON.parse(
+          js(
+            join(moduleDir, "@playwright/test/cli.js"),
+            "test",
+            "--reporter=json",
+            ...json(group["runner-args-file"]),
+          ),
+        );
+        assert.equal(serial.stats.expected, 2);
         break;
       }
       case "pytest": {
@@ -344,6 +374,15 @@ for (const [group, runner, title] of selected) {
           settings,
         );
         assert.match(filtered, /test_feature PASSED/);
+
+        // A different file imports the test. Its own node ID would otherwise
+        // be scored independently and could disappear from the subset.
+        writeFileSync(join(cwd, "test_consumer.py"), "from test_optional import test_always\n");
+        const sharedBase = commitFiles("test_consumer.py");
+        writeFileSync(join(cwd, "test_optional.py"), "def test_always(): assert True\n");
+        commitFiles("test_optional.py");
+        const shared = expectFull({ INPUT_BASE: sharedBase }, "unsafe-change");
+        assert.equal(shared.detail, "shared-test-module");
         break;
       }
       case "go": {
@@ -382,6 +421,18 @@ for (const [group, runner, title] of selected) {
         expectFull({ CARGO_ENCODED_RUSTFLAGS: "" }, "discovery-environment");
         const text = exec("cargo", ["test", "--offline", "--locked", "--tests", ...args]);
         assert.match(text, /test tests::adds_items \.\.\. ok/);
+        const proc = invoke({
+          SCORES: JSON.stringify({ "cart_macros::checks_activated_feature": 0.9 }),
+        });
+        assert.deepEqual(json(proc.report).proposedIds, ["checks_activated_feature"]);
+        const macro = exec("cargo", [
+          "test",
+          "--offline",
+          "--locked",
+          "--tests",
+          ...json(proc["runner-args-file"]),
+        ]);
+        assert.match(macro, /test checks_activated_feature \.\.\. ok/);
         assert.doesNotMatch(text, /test (checkout|tests::removes_items) \.\.\. ok/);
         break;
       }
@@ -420,7 +471,7 @@ for (const [group, runner, title] of selected) {
           for (const [linked, contents] of [
             ["Common/Reusable.cs", derived],
             ["Common/Upper.CS", derived],
-            ["Common/Unicode.cs", Buffer.from("\uFEFF" + derived, "utf16le")],
+            ["Common/Unicode.cs", Buffer.from(`\uFEFF${derived}`, "utf16le")],
           ] as const) {
             writeFileSync(
               join(cwd, project),

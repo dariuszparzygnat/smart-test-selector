@@ -68,11 +68,13 @@ async function body(response: Response) {
   const chunks: Uint8Array[] = [];
   let size = 0;
   for (;;) {
-    const { done, value } = await reader.read();
+    const { done, value } = await reader.read().catch(() => {
+      throw new ScoringError("transient");
+    });
     if (done) break;
     size += value.byteLength;
     if (size > 256 * 1024) {
-      await reader.cancel();
+      await reader.cancel().catch(() => {});
       throw new ScoringError("invalid-response");
     }
     chunks.push(value);
@@ -158,8 +160,15 @@ export async function score(input: ScoreInput, clock: Runtime = runtime) {
         text = await body(response);
       } catch (error) {
         input.signal?.throwIfAborted();
-        if (response && !signal.aborted) throw error;
-        response = undefined;
+        if (
+          response &&
+          !(error instanceof ScoringError && error.kind === "transient") &&
+          !signal.aborted
+        )
+          throw error;
+        // A broken 200 stream is a transport failure. Keep error statuses
+        // so an interrupted 401 still stops and 429 still honors Retry-After.
+        if (response?.status === 200) response = undefined;
       }
       if (remaining() <= 0) throw new ScoringError("transient");
       if (response?.status === 200) {

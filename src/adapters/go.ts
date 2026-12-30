@@ -2,7 +2,7 @@ import { field, invalid, normalize } from "../inventory.ts";
 import { record } from "../runtime.ts";
 import type { Adapter } from "./types.ts";
 
-export const goName = /^(Test|Example|Fuzz)[\p{L}\p{N}_]*$/u;
+export const goName = /^(Test|Example|Fuzz)(?!\p{Ll})[\p{L}\p{N}_]*$/u;
 
 export function goInventory(raw: string) {
   const pending = new Set<string>();
@@ -21,9 +21,12 @@ export function goInventory(raw: string) {
       continue;
     }
     if (event.Action !== "output" || typeof event.Output !== "string") invalid();
+    // Package init output is interleaved with -list. Never parse fragments,
+    // combined lines, or an accidental real test run as a complete list.
+    if (!/^[^\r\n]*\r?\n$/.test(event.Output)) invalid();
     const name = event.Output.replace(/\r?\n$/, "");
-    if (/^(?:ok|\?)\s+/.test(name)) continue;
-    if (!goName.test(name)) invalid();
+    if (/^(?:=== RUN|--- (?:PASS|FAIL|SKIP)|RUN)\s/.test(name)) invalid();
+    if (!goName.test(name)) continue;
     const packages = groups.get(name) ?? new Set<string>();
     packages.add(pkg);
     groups.set(name, packages);

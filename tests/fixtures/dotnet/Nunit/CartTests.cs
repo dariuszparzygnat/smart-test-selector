@@ -5,4 +5,5 @@ public class CartTests
     [Test] public void Opens() { }
     [Test] public void Closes() { }
     [TestCase(1,2), TestCase(2,3)] public void Quantity(int amount, int other) { if (amount >= other) throw new System.Exception(); }
+    [Test, Ignore("disabled")] public void Omitted() { throw new System.Exception(); }
 }

@@ -126,10 +126,10 @@ function broad(path: string) {
     !/\.(?:swift|m|mm|h|c|cc|cpp|hpp|py|[cm]?js|jsx|[cm]?ts|tsx|css|scss|vue|svelte|razor|java|kt|kts|cs|go|rb|php|scala|dart|rs)$/i.test(
       path,
     ) ||
-    /(^|\/)(?:\.|__?(?:mocks|snapshots|fixtures)__?|node_modules|pods|vendor|build|dist|generated|coverage|scripts?|ci|fastlane|support|sharedtests?|test(?:helpers?|support|utils?|data|resources)|fixtures?|snapshots?|mocks?)(?:\/|$)/i.test(
+    /(^|\/)(?:\.|__?(?:mocks|snapshots|fixtures)__?|node_modules|pods|vendor|build|buildSrc|build-logic|dist|generated|coverage|scripts?|ci|fastlane|support|sharedtests?|test(?:helpers?|support|utils?|data|resources)|fixtures?|snapshots?|mocks?)(?:\/|$)/i.test(
       path,
     ) ||
-    /(?:^|\/)(?:build\.rs|settings\.gradle\.kts|.*\.csproj|assemblyinfo\.cs|.*\.d\.ts|(?:vitest\.workspace|jest\.preset|karma\.conf|gulpfile)(?:\.babel)?\.[cm]?[jt]s|noxfile\.py)$/i.test(
+    /(?:^|\/)(?:build\.rs|settings\.gradle\.kts|.*\.csproj|assemblyinfo\.cs|.*\.d\.ts|(?:vitest\.workspace|jest\.preset|karma\.conf|gulpfile|gruntfile|webpack\.mix)(?:\.babel)?\.[cm]?[jt]s|noxfile\.py)$/i.test(
       path,
     ) ||
     /(?:^|\/)\./.test(path) ||
@@ -189,9 +189,73 @@ export function evidence(changed: Change[], tests: TestCase[], testPaths: string
 }
 
 export function sensitive(text: string) {
-  return /-----BEGIN [\w ]*PRIVATE KEY|(?:password|passwd|secret|api[_-]?key|access[_-]?token|authorization|client[_-]?key)\s*['"]?\s*(?:=|:(?!:))\s*['"]?\S|bearer\s+[a-z0-9._-]+|gh[pousr]_[\w]{15,}|github_pat_|AKIA[A-Z0-9]{16}|sk-[a-z0-9_-]{16,}/i.test(
-    text,
+  // Match assignment suffixes in snake_case, camelCase and quoted keys.
+  // A double colon qualifies a test name rather than assigning a value.
+  return (
+    /-----BEGIN [\w ]*PRIVATE KEY|bearer\s+[a-z0-9._-]+/i.test(text) ||
+    /(?:password|passwd|secret(?:[_-]?(?:access[_-]?)?key)?|api[_-]?key|token|authorization|client[_-]?key|private[_-]?key)['"]?\s*(?:=|:(?!:))\s*\S/i.test(
+      text,
+    ) ||
+    /gh[pousr]_\w{15,}|github_pat_|(?:AKIA|ASIA)[A-Z0-9]{16}|\bsk-[a-z0-9_-]{16,}|(?:sk|rk)_(?:live|test)_[a-z0-9]{16,}|glpat-[\w-]{16,}|xox[baprs]-[\w-]{10,}|AIza[\w-]{35}|npm_\w{30,}|pypi-[\w-]{20,}/i.test(
+      text,
+    )
   );
+}
+
+// An imported test module can also supply fixtures, registrations or helpers
+// to other suites. Ask Git only for filenames, never for the matching lines.
+async function checkTestReferences(run: Run, root: string, head: string, paths: string[]) {
+  const groups = [
+    { extension: /\.py$/i, sources: ["*.py"], syntax: "python" },
+    {
+      extension: /\.[cm]?[jt]sx?$/i,
+      sources: ["*.[jt]s", "*.[jt]sx", "*.[cm][jt]s", "*.[cm][jt]sx"],
+      syntax: "js",
+    },
+    { extension: /\.rs$/i, sources: ["*.rs"], syntax: "rust" },
+  ];
+  for (const { extension, sources, syntax } of groups) {
+    const modules = paths.filter((p) => extension.test(p));
+    if (!modules.length) continue;
+    const names = modules.map((p) => p.slice(p.lastIndexOf("/") + 1).replace(extension, ""));
+    if (names.some((name) => !name || name === "__init__" || name === "index" || name === "mod"))
+      throw new UnsafeChange("shared-test-module");
+    const pattern = names.map((name) => name.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&")).join("|");
+    const quoted = `["'\x60/](${pattern})([.][cm]?[jt]sx?|[.]py|[.]rs)?["'\x60]`;
+    const reference =
+      syntax === "python"
+        ? `${quoted}|(^|[[:space:]])(import|from)[[:space:]](.*[.[:space:],(])?(${pattern})([^[:alnum:]_]|$)|^[[:space:]]*(${pattern})([,[:space:]]|$)`
+        : syntax === "rust"
+          ? `${quoted}|mod[[:space:]]+(${pattern})[[:space:]]*;`
+          : quoted;
+    const hits = await run(
+      "git",
+      [
+        "--no-literal-pathspecs",
+        "grep",
+        "--no-textconv",
+        "-a",
+        "-l",
+        "-z",
+        "-E",
+        "-e",
+        reference,
+        head,
+        "--",
+        ...sources.map((p) => `:(icase)${p}`),
+      ],
+      root,
+      128 * 1024,
+      10_000,
+      { allowNoMatch: true },
+    );
+    if (
+      hits
+        .split("\0")
+        .some((hit) => hit && (modules.length > 1 || !modules.includes(hit.slice(head.length + 1))))
+    )
+      throw new UnsafeChange("shared-test-module");
+  }
 }
 
 export async function context(
@@ -202,6 +266,13 @@ export async function context(
   production: string[],
 ): Promise<ChangeContext> {
   const paths = changed.flatMap((c) => c.paths);
+  const sources = new Set(production);
+  await checkTestReferences(
+    run,
+    root,
+    rev.head,
+    paths.filter((p) => !sources.has(p)),
+  );
   if (!production.length) return { paths, patch: "" };
   // Check for embedded tests and generated sources even when the changed
   // hunk only contains an assertion or a string literal.
@@ -242,7 +313,7 @@ export async function context(
   const patch = await run("git", args, root, 24_000, 10_000);
   if (
     !patch ||
-    /Binary files |GIT binary patch|\0|^[-+].*(?:@generated|auto-generated|do not edit|code generated|XCTestCase|@Test\b|\bdef test_|\b(?:describe|test|it)\s*\()/im.test(
+    /Binary files |GIT binary patch|\0|^[-+].*(?:@generated|auto-generated|do not edit|code generated|XCTestCase|@Test\b|\bdef test_|\b(?:describe|(?<!\.)test|it)\s*\()/im.test(
       patch,
     ) ||
     sensitive(patch)

@@ -14,7 +14,12 @@ const result = await build({
   },
 });
 const assets = new Map([["index.js", result.outputFiles[0].contents]]);
-for (const name of ["list_pytest.py", "playwright-inventory.mjs", "SelectorInventory.java"])
+for (const name of [
+  "list_pytest.py",
+  "playwright-inventory.mjs",
+  "SelectorInventory.java",
+  "SelectorSkips.cs",
+])
   assets.set(name, await readFile(`examples/${name}`));
 const names = new Set(
   Object.keys(result.metafile.inputs)

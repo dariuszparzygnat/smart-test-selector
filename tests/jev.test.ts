@@ -201,3 +201,36 @@ test("batch workers respect the concurrency bound and discard all partial scores
   );
   assert.equal(broken.metrics.requests, 2);
 });
+test("a broken response stream retries without accepting partial scores or retrying authentication", async () => {
+  const dropped = (status: number) =>
+    new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"answers":'));
+        },
+        pull(controller) {
+          controller.error(new TypeError("disconnected"));
+        },
+      }),
+      { status },
+    );
+  const data = input();
+  const values = await score(
+    data,
+    fake(async (_, init) => (data.metrics.requests === 1 ? dropped(200) : success(init))),
+  );
+  assert.equal(values.get("opaque-0"), 0.3);
+  assert.equal(data.metrics.requests, 2);
+  assert.equal(data.metrics.elapsedMs, 250);
+  for (const status of [200, 401]) {
+    const failed = input();
+    await assert.rejects(
+      score(
+        failed,
+        fake(async () => dropped(status)),
+      ),
+      status === 401 ? /authentication/ : /transient/,
+    );
+    assert.equal(failed.metrics.requests, status === 401 ? 1 : 3);
+  }
+});

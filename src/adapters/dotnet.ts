@@ -1,7 +1,8 @@
-import { readdir, realpath } from "node:fs/promises";
+import { copyFile, readdir, realpath } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { normalize, invalid, field, noErrors, validPath } from "../inventory.ts";
-import { inside, maxInventory, readBounded, record } from "../runtime.ts";
+import { asset } from "../assets.ts";
+import { inside, maxInventory, readBounded, readBytes, record } from "../runtime.ts";
 import { Ambiguous, Unsupported, type Adapter, type Context, posixRelative } from "./types.ts";
 
 async function assembly(ctx: Context) {
@@ -45,14 +46,101 @@ async function assembly(ctx: Context) {
   return { dll, kind };
 }
 
-export function parseMtp(raw: string, root: string) {
+// VSTest's FQN list and MTP's JSON both include disabled tests without a
+// reliable skip bit. Only ask the SDK to inspect assemblies with skip markers.
+async function skippedMethods(ctx: Context, dll: string) {
+  const image = await readBytes(dll, 64 * 1024 * 1024, [ctx.cwd]);
+  if (
+    ![
+      "IgnoreAttribute",
+      "ExplicitAttribute",
+      "Skip",
+      "IgnoreMessage",
+      "\x06Ignore",
+      "\x08Explicit",
+    ].some((part) => image.includes(part))
+  )
+    return new Set<string>();
+
+  // Compile only the bundled metadata reader in the private temp directory.
+  // No project evaluation, restore, test assembly execution or NuGet access.
+  const dotnet = (...args: string[]) => ctx.run("dotnet", args, ctx.dir);
+  const sdks = await dotnet("--list-sdks");
+  const sdk = [...sdks.matchAll(/^(\d+\.\d+\.\d+) \[(.+)\]\r?$/gm)].at(-1);
+  if (!sdk?.[1] || !sdk[2] || parseInt(sdk[1], 10) < 8) throw new Unsupported();
+  const version = sdk[1].split(".").slice(0, 2).join(".");
+  const runtimes = await dotnet("--list-runtimes");
+  const runtime = [...runtimes.matchAll(/^Microsoft\.NETCore\.App (\d+\.\d+\.\d+) \[(.+)\]\r?$/gm)]
+    .filter((entry) => entry[1]?.startsWith(`${version}.`))
+    .at(-1);
+  if (!runtime?.[1] || !runtime[2]) throw new Unsupported();
+  const sdkDir = join(sdk[2], sdk[1]);
+  const compiler = join(sdkDir, "Roslyn", "bincore", "csc");
+  const support = "System.Reflection.MetadataLoadContext.dll";
+  await copyFile(join(sdkDir, support), join(ctx.dir, support));
+  const libraries = [
+    "System.Private.CoreLib",
+    "System.Runtime",
+    "System.Console",
+    "System.Linq",
+    "System.Collections",
+  ];
+  const shared = join(runtime[2], runtime[1]);
+  await dotnet(
+    `${compiler}.dll`,
+    "-nologo",
+    "-noconfig",
+    "-nostdlib",
+    "-out:SelectorSkips.dll",
+    `-r:${support}`,
+    ...libraries.map((lib) => `-r:${join(shared, `${lib}.dll`)}`),
+    asset("SelectorSkips.cs"),
+  );
+  const text = await dotnet(
+    "exec",
+    "--runtimeconfig",
+    `${compiler}.runtimeconfig.json`,
+    "SelectorSkips.dll",
+    dll,
+  );
+  const lines = text.trimEnd().split(/\r?\n/);
+  if (lines.pop() !== "complete") invalid();
+  return new Set(lines.map(field));
+}
+
+function skipFilter(disabled: Set<string>) {
+  const unmatched = new Set(disabled);
+  return {
+    include(method: string) {
+      const suite = method.slice(0, method.lastIndexOf(".") + 1);
+      const key = disabled.has(suite) ? suite : method;
+      if (!disabled.has(key)) return true;
+      unmatched.delete(key);
+      return false;
+    },
+    verify() {
+      if (unmatched.size) invalid();
+    },
+  };
+}
+
+export function parseMtp(raw: string, root: string, disabled = new Set<string>()) {
   const data: unknown = JSON.parse(raw);
   if (!record(data) || data.schemaVersion !== 1 || !Array.isArray(data.tests)) invalid();
   noErrors(data);
-  const tests = data.tests.map((row: unknown) => {
+  const filter = skipFilter(disabled);
+  const tests = data.tests.flatMap((row: unknown) => {
     if (!record(row)) invalid();
     const id = field(row.uid);
     if (/^[-@]/.test(id)) invalid();
+    if (disabled.size) {
+      if (!record(row.type)) invalid();
+      const method = [row.type.namespace, field(row.type.typeName), field(row.type.methodName)]
+        .filter(Boolean)
+        .map(field)
+        .join(".");
+      if (!filter.include(method)) return [];
+    }
     const name = [
       ...(record(row.type)
         ? [row.type.namespace, row.type.typeName].filter(Boolean).map(field)
@@ -65,6 +153,7 @@ export function parseMtp(raw: string, root: string) {
         : undefined;
     return { id, name, sourcePath: sourcePath && validPath(sourcePath) ? sourcePath : undefined };
   });
+  filter.verify();
   return normalize(JSON.stringify(tests));
 }
 export const dotnet: Adapter = {
@@ -72,9 +161,10 @@ export const dotnet: Adapter = {
   detect: ({ files }) => files.some((p) => p.endsWith(".csproj")),
   async list(ctx) {
     const { dll, kind } = await assembly(ctx);
+    const disabled = await skippedMethods(ctx, dll);
     if (kind === "mtp") {
       const raw = await ctx.run("dotnet", [dll, "--list-tests", "json", "--no-banner"], ctx.cwd);
-      return { kind: "mtp", tests: parseMtp(raw, ctx.root) };
+      return { kind: "mtp", tests: parseMtp(raw, ctx.root, disabled) };
     }
     const output = join(ctx.dir, "fully-qualified.txt");
     const log = await ctx.run(
@@ -88,7 +178,11 @@ export const dotnet: Adapter = {
       .replace(/\n$/, "")
       .split("\n");
     if (ids.some((id) => !id.includes("."))) invalid();
-    const tests = normalize(JSON.stringify(ids));
+    const filter = skipFilter(disabled);
+    const tests = normalize(
+      JSON.stringify(ids.filter((id) => filter.include(id.split("(")[0] ?? ""))),
+    );
+    filter.verify();
     if (new Set(tests.map((t) => t.id.toLowerCase())).size !== tests.length) invalid();
     return { kind: "vstest", tests };
   },

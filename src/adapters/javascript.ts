@@ -66,7 +66,12 @@ function fromLines(ctx: Context, rows: unknown[], kind: "vitest" | "e2e") {
       )
         invalid();
       title = `${row.titlePath.map(field).join(" › ")} [${field(row.target)}]`;
-    } else title = field(row.name);
+    } else {
+      // Only the display title is normalized. File and line remain exact.
+      title = field(
+        typeof row.name === "string" ? row.name.replace(/[\p{Cc}\u2028\u2029]+/gu, " ") : row.name,
+      );
+    }
     const id = `${local}:${location.line}`;
     const group = groups.get(id) ?? { id, names: new Set<string>(), sourcePath: path };
     group.names.add(title);
@@ -90,9 +95,13 @@ export const vitest: Adapter = {
     const bin = cli(ctx.cwd, "vitest", "vitest.mjs");
     const help = await ctx.run(projectNode(), [bin, "--help"], ctx.cwd);
     if (!/^\s*list\s/m.test(help)) throw new Unsupported();
+    const options = await ctx.run(projectNode(), [bin, "list", "--help"], ctx.cwd);
+    if (!/--includeTaskLocation\b/.test(options)) throw new Unsupported();
+    // Vitest 3 and 4.0 always collect dynamically and reject this newer flag.
+    const dynamic = /--(?:staticParse|static-parse)\b/.test(options) ? ["--no-static-parse"] : [];
     await ctx.run(
       projectNode(),
-      [bin, "list", "--no-static-parse", "--includeTaskLocation", `--json=${path}`],
+      [bin, "list", ...dynamic, "--includeTaskLocation", `--json=${path}`],
       ctx.cwd,
     );
     const rows: unknown = JSON.parse(await readBounded(path, maxInventory, [ctx.dir]));
@@ -155,12 +164,13 @@ export const jest: Adapter = {
     )
       invalid();
     const tests = [];
+    const files = new Map<string, string>();
     const seen = new Set<string>();
     let count = 0;
     for (const suite of data.testResults) {
       if (!record(suite) || !Array.isArray(suite.assertionResults) || suite.status === "failed")
         invalid();
-      const { path } = source(ctx, suite.name);
+      const { path, local } = source(ctx, suite.name);
       for (const row of suite.assertionResults) {
         count++;
         if (!record(row)) invalid();
@@ -171,12 +181,19 @@ export const jest: Adapter = {
         }
         if (row.wouldRun !== true) invalid();
         const id = field(row.fullName);
-        if (seen.has(id.toLowerCase())) invalid();
+        files.set(local, path);
         seen.add(id.toLowerCase());
         tests.push({ id, name: `${path} › ${id}`, sourcePath: path });
       }
     }
     if (count !== data.numTotalTests) invalid();
+    if (seen.size !== tests.length) {
+      // The name filter is case-insensitive across suites. Reuse the
+      // validated collection, including only files with runnable tests.
+      if (!/--runTestsByPath\b/.test(help)) throw new Unsupported();
+      const rows = [...files].map(([id, path]) => ({ id, name: path, sourcePath: path }));
+      return { kind: "jest-files", tests: normalize(JSON.stringify(rows)) };
+    }
     return { kind: "jest", tests: normalize(JSON.stringify(tests)) };
   },
 };

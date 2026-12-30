@@ -1,6 +1,6 @@
 import { isAbsolute } from "node:path";
 import { maxInventory, record } from "./runtime.ts";
-export type TestCase = { id: string; name: string; sourcePath?: string };
+export type TestCase = { id: string; name: string; sourcePath?: string; group?: string };
 
 export function invalid(): never {
   throw new Error("Invalid or incomplete inventory");
@@ -73,15 +73,20 @@ export function normalize(raw: string, native = false): TestCase[] {
   if (!rows.length || rows.length > 50_000) invalid();
   for (const row of rows) {
     const item = typeof row === "string" ? { id: row } : row;
-    if (!record(item) || Object.keys(item).some((k) => !["id", "name", "sourcePath"].includes(k)))
+    if (
+      !record(item) ||
+      Object.keys(item).some((k) => !["id", "name", "sourcePath", "group"].includes(k))
+    )
       invalid();
     const id = field(item.id);
     const name = item.name === undefined ? id : field(item.name);
     const sourcePath = item.sourcePath === undefined ? undefined : field(item.sourcePath);
     if (sourcePath && !validPath(sourcePath)) invalid();
+    const group = item.group === undefined ? undefined : field(item.group);
     const old = byId.get(id);
-    if (old && (old.name !== name || old.sourcePath !== sourcePath)) invalid();
-    byId.set(id, { id, name, sourcePath });
+    if (old && (old.name !== name || old.sourcePath !== sourcePath || old.group !== group))
+      invalid();
+    byId.set(id, { id, name, sourcePath, ...(group && { group }) });
   }
   return [...byId.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }

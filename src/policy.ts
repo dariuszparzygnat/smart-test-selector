@@ -13,9 +13,12 @@ export function matchAlways(tests: TestCase[], patterns: string[]) {
       ids.add(pattern);
       continue;
     }
+    // A wildcard immediately followed by '(' starts an extglob in Node.
+    // Swift function identifiers also use literal argument lists.
+    const glob = pattern.replace(/\(([^()/]*:|)\)$/, "[(]$1[)]");
     let matched = false;
     for (const id of known) {
-      if (!matchesGlob(id, pattern)) continue;
+      if (!matchesGlob(id, glob)) continue;
       ids.add(id);
       matched = true;
     }
@@ -71,5 +74,10 @@ export function propose(
     if (reasons.length) chosen.set(id, reasons);
   }
   if (!chosen.size) return;
+  const groups = new Set<string>();
+  for (const { id, group } of tests) if (group && chosen.has(id)) groups.add(group);
+  for (const { id, group } of tests) {
+    if (group && groups.has(group) && !chosen.has(id)) chosen.set(id, ["run-together"]);
+  }
   return { ids: [...chosen.keys()], reasons: Object.fromEntries(chosen) };
 }

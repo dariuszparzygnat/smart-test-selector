@@ -125,6 +125,10 @@ test("conservative broad, sensitive and unrecognized defaults", async () => {
     "jest.preset.js",
     "web/karma.conf.js",
     "gulpfile.js",
+    "mobile/buildSrc/src/main/kotlin/Tasks.kt",
+    "build-logic/Config.kt",
+    "Gruntfile.js",
+    "web/webpack.mix.js",
     "scripts/noxfile.py",
     "noxfile.py",
     "release.mobileprovision",
@@ -331,4 +335,84 @@ test("qualified test names are distinct from credential assignments", () => {
     "Bearer token",
   ])
     assert.equal(sensitive(value), true);
+});
+test("credential assignments and vendor tokens stop shadow and select before scoring", async (t) => {
+  const { write, commit, env, temp } = fixture(t);
+  const credentials = [
+    'SECRET_KEY = "fixture-value"',
+    "AWS_SECRET_ACCESS_KEY=fixture",
+    'token: "fixture"',
+    '{"refresh_token":"fixture"}',
+    'clientSecretKey: "fixture"',
+    `sk-${"a".repeat(22)}`,
+    `sk_live_${"Z".repeat(24)}`,
+    `glpat-${"A".repeat(20)}`,
+    `xoxb-${"1".repeat(23)}`,
+    `AIza${"b".repeat(35)}`,
+    `npm_${"x".repeat(36)}`,
+    `ASIA${"2".repeat(16)}`,
+  ];
+  for (const value of credentials) assert.equal(sensitive(value), true, value);
+  for (const name of [
+    "task-scheduler-service-integration",
+    "TestToken::test_refresh",
+    "task-scheduler-service",
+  ])
+    assert.equal(sensitive(name), false, name);
+  const file = join(temp, "names.json");
+  writeFileSync(file, '["a","b"]');
+  write("src/settings.ts", "const n = 1;");
+  const base = commit();
+  for (const data of credentials.slice(0, 3)) {
+    write("src/settings.ts", data);
+    commit();
+    for (const mode of ["shadow", "select"]) {
+      const { decision } = await select(
+        config({ base, mode, "tests-file": file, "min-tests": "1" }),
+        "synthetic-key",
+        {
+          env,
+          run,
+          now: Date.now,
+          score: async () => assert.fail("Credentials reached scoring"),
+        },
+      );
+      assert.equal(decision.reason, "unsafe-change");
+      assert.equal(decision.metrics.requests, 0);
+    }
+  }
+});
+test("RegExp.test in production is allowed while an inline test still requires a full run", async (t) => {
+  const { root, write, commit } = fixture(t);
+  const path = "src/check.ts";
+  write(path, "export const valid = false;");
+  const base = commit();
+  write(path, "export const valid = /ok/.test(value);");
+  const check = () =>
+    context(run, root, { base, head: commit() }, [{ paths: [path], status: "M" }], [path]);
+  assert.match((await check()).patch, /\.test\(value\)/);
+  write(path, "export const valid = true; test('inline', () => {});");
+  await assert.rejects(check(), UnsafeChange);
+});
+test("changes to imported test modules force a full run before scoring", async (t) => {
+  const { root, write, commit } = fixture(t);
+  for (const [module, other, reference] of [
+    ["tests/test_shared.py", "tests/test_other.py", "from test_shared import fixture"],
+    ["tests/test_mix.py", "tests/test_client.py", "import tests.test_mix as mix"],
+    ["tests/user.test.ts", "tests/store.spec.ts", "import { register } from './user.test';"],
+    ["tests/flow.spec.js", "tests/login.test.js", "require('../tests/flow.spec.js');"],
+    ["tests/setup_flow.rs", "tests/check.rs", "mod setup_flow;"],
+  ] as const) {
+    write(module, "old");
+    const base = commit();
+    write(module, "updated");
+    const changed = [{ paths: [module], status: "M" }];
+    const state = await context(run, root, { base, head: commit() }, changed, []);
+    assert.equal(state.patch, "");
+    write(other, reference);
+    await assert.rejects(
+      context(run, root, { base, head: commit() }, changed, []),
+      /shared-test-module/,
+    );
+  }
 });

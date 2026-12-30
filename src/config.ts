@@ -10,6 +10,14 @@ function requireInput(valid: boolean, message: string): asserts valid {
   if (!valid) throw new ConfigurationError(message);
 }
 
+function repositoryGlob(rule: string) {
+  // Repository paths are always relative and slash-separated.
+  if (/^(?:\/|[a-z]:)|[\\\p{Cc}]/iu.test(rule) || rule.split("/").includes("..")) return "";
+  const parts = rule.split("/").filter((part) => part && part !== ".");
+  if (rule.endsWith("/") || !parts.length) parts.push("**");
+  return parts.join("/");
+}
+
 export function parseInputs(read: (key: string) => string) {
   const input = (key: string, fallback = "") => read(key).trim() || fallback;
   const patterns = (key: string) =>
@@ -169,7 +177,7 @@ export function parseInputs(read: (key: string) => string) {
     head,
     xcode,
     always: patterns("always-include"),
-    fullPaths: patterns("force-full-paths"),
+    fullPaths: patterns("force-full-paths").map(repositoryGlob),
   };
 }
 export type Config = ReturnType<typeof parseInputs>;

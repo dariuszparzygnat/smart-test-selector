@@ -19725,6 +19725,9 @@ async function workingDir(root, dir) {
   return cwd;
 }
 async function readBounded(path, limit, roots) {
+  return decode(await readBytes(path, limit, roots));
+}
+async function readBytes(path, limit, roots) {
   const file = await realpath(path);
   if (!roots.some((root) => inside(root, file))) throw new Error("Outside allowed directories");
   const handle = await open2(file, constants3.O_RDONLY | constants3.O_NOFOLLOW | constants3.O_NONBLOCK);
@@ -19739,7 +19742,7 @@ async function readBounded(path, limit, roots) {
       offset += bytesRead;
     }
     if (offset !== info.size) throw new Error("File changed during read");
-    return decode(data.subarray(0, offset));
+    return data.subarray(0, offset);
   } finally {
     await handle.close();
   }
@@ -19990,11 +19993,14 @@ async function body(response) {
   const chunks = [];
   let size = 0;
   for (; ; ) {
-    const { done, value } = await reader.read();
+    const { done, value } = await reader.read().catch(() => {
+      throw new ScoringError("transient");
+    });
     if (done) break;
     size += value.byteLength;
     if (size > 256 * 1024) {
-      await reader.cancel();
+      await reader.cancel().catch(() => {
+      });
       throw new ScoringError("invalid-response");
     }
     chunks.push(value);
@@ -20059,8 +20065,9 @@ async function score(input, clock = runtime) {
         text = await body(response);
       } catch (error2) {
         input.signal?.throwIfAborted();
-        if (response && !signal.aborted) throw error2;
-        response = void 0;
+        if (response && !(error2 instanceof ScoringError && error2.kind === "transient") && !signal.aborted)
+          throw error2;
+        if (response?.status === 200) response = void 0;
       }
       if (remaining() <= 0) throw new ScoringError("transient");
       if (response?.status === 200) {
@@ -20187,15 +20194,17 @@ function normalize(raw, native = false) {
   if (!rows.length || rows.length > 5e4) invalid();
   for (const row of rows) {
     const item = typeof row === "string" ? { id: row } : row;
-    if (!record(item) || Object.keys(item).some((k) => !["id", "name", "sourcePath"].includes(k)))
+    if (!record(item) || Object.keys(item).some((k) => !["id", "name", "sourcePath", "group"].includes(k)))
       invalid();
     const id = field(item.id);
     const name = item.name === void 0 ? id : field(item.name);
     const sourcePath = item.sourcePath === void 0 ? void 0 : field(item.sourcePath);
     if (sourcePath && !validPath(sourcePath)) invalid();
+    const group = item.group === void 0 ? void 0 : field(item.group);
     const old = byId.get(id);
-    if (old && (old.name !== name || old.sourcePath !== sourcePath)) invalid();
-    byId.set(id, { id, name, sourcePath });
+    if (old && (old.name !== name || old.sourcePath !== sourcePath || old.group !== group))
+      invalid();
+    byId.set(id, { id, name, sourcePath, ...group && { group } });
   }
   return [...byId.values()].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
@@ -20271,8 +20280,17 @@ var xcode = {
 };
 
 // src/adapters/dotnet.ts
-import { readdir as readdir3, realpath as realpath2 } from "node:fs/promises";
+import { copyFile as copyFile2, readdir as readdir3, realpath as realpath2 } from "node:fs/promises";
 import { join as join3, resolve as resolve2 } from "node:path";
+
+// src/assets.ts
+import { fileURLToPath } from "node:url";
+function asset(name) {
+  const base = import.meta.url.endsWith(".ts") ? "../examples/" : "./";
+  return fileURLToPath(new URL(base + name, import.meta.url));
+}
+
+// src/adapters/dotnet.ts
 async function assembly(ctx) {
   const { cwd, config } = ctx;
   const matches = [];
@@ -20310,14 +20328,87 @@ async function assembly(ctx) {
   if (kind === "mtp" ? !mtp : !vstest) throw new Unsupported();
   return { dll, kind };
 }
-function parseMtp(raw, root) {
+async function skippedMethods(ctx, dll) {
+  const image = await readBytes(dll, 64 * 1024 * 1024, [ctx.cwd]);
+  if (![
+    "IgnoreAttribute",
+    "ExplicitAttribute",
+    "Skip",
+    "IgnoreMessage",
+    "Ignore",
+    "\bExplicit"
+  ].some((part) => image.includes(part)))
+    return /* @__PURE__ */ new Set();
+  const dotnet2 = (...args) => ctx.run("dotnet", args, ctx.dir);
+  const sdks = await dotnet2("--list-sdks");
+  const sdk = [...sdks.matchAll(/^(\d+\.\d+\.\d+) \[(.+)\]\r?$/gm)].at(-1);
+  if (!sdk?.[1] || !sdk[2] || parseInt(sdk[1], 10) < 8) throw new Unsupported();
+  const version = sdk[1].split(".").slice(0, 2).join(".");
+  const runtimes = await dotnet2("--list-runtimes");
+  const runtime2 = [...runtimes.matchAll(/^Microsoft\.NETCore\.App (\d+\.\d+\.\d+) \[(.+)\]\r?$/gm)].filter((entry) => entry[1]?.startsWith(`${version}.`)).at(-1);
+  if (!runtime2?.[1] || !runtime2[2]) throw new Unsupported();
+  const sdkDir = join3(sdk[2], sdk[1]);
+  const compiler = join3(sdkDir, "Roslyn", "bincore", "csc");
+  const support = "System.Reflection.MetadataLoadContext.dll";
+  await copyFile2(join3(sdkDir, support), join3(ctx.dir, support));
+  const libraries = [
+    "System.Private.CoreLib",
+    "System.Runtime",
+    "System.Console",
+    "System.Linq",
+    "System.Collections"
+  ];
+  const shared = join3(runtime2[2], runtime2[1]);
+  await dotnet2(
+    `${compiler}.dll`,
+    "-nologo",
+    "-noconfig",
+    "-nostdlib",
+    "-out:SelectorSkips.dll",
+    `-r:${support}`,
+    ...libraries.map((lib) => `-r:${join3(shared, `${lib}.dll`)}`),
+    asset("SelectorSkips.cs")
+  );
+  const text = await dotnet2(
+    "exec",
+    "--runtimeconfig",
+    `${compiler}.runtimeconfig.json`,
+    "SelectorSkips.dll",
+    dll
+  );
+  const lines = text.trimEnd().split(/\r?\n/);
+  if (lines.pop() !== "complete") invalid();
+  return new Set(lines.map(field));
+}
+function skipFilter(disabled) {
+  const unmatched = new Set(disabled);
+  return {
+    include(method) {
+      const suite = method.slice(0, method.lastIndexOf(".") + 1);
+      const key = disabled.has(suite) ? suite : method;
+      if (!disabled.has(key)) return true;
+      unmatched.delete(key);
+      return false;
+    },
+    verify() {
+      if (unmatched.size) invalid();
+    }
+  };
+}
+function parseMtp(raw, root, disabled = /* @__PURE__ */ new Set()) {
   const data = JSON.parse(raw);
   if (!record(data) || data.schemaVersion !== 1 || !Array.isArray(data.tests)) invalid();
   noErrors(data);
-  const tests = data.tests.map((row) => {
+  const filter = skipFilter(disabled);
+  const tests = data.tests.flatMap((row) => {
     if (!record(row)) invalid();
     const id = field(row.uid);
     if (/^[-@]/.test(id)) invalid();
+    if (disabled.size) {
+      if (!record(row.type)) invalid();
+      const method = [row.type.namespace, field(row.type.typeName), field(row.type.methodName)].filter(Boolean).map(field).join(".");
+      if (!filter.include(method)) return [];
+    }
     const name = [
       ...record(row.type) ? [row.type.namespace, row.type.typeName].filter(Boolean).map(field) : [],
       field(row.displayName)
@@ -20325,6 +20416,7 @@ function parseMtp(raw, root) {
     const sourcePath = record(row.location) && row.location.file ? posixRelative(root, resolve2(root, field(row.location.file))) : void 0;
     return { id, name, sourcePath: sourcePath && validPath(sourcePath) ? sourcePath : void 0 };
   });
+  filter.verify();
   return normalize(JSON.stringify(tests));
 }
 var dotnet = {
@@ -20332,9 +20424,10 @@ var dotnet = {
   detect: ({ files }) => files.some((p) => p.endsWith(".csproj")),
   async list(ctx) {
     const { dll, kind } = await assembly(ctx);
+    const disabled = await skippedMethods(ctx, dll);
     if (kind === "mtp") {
       const raw = await ctx.run("dotnet", [dll, "--list-tests", "json", "--no-banner"], ctx.cwd);
-      return { kind: "mtp", tests: parseMtp(raw, ctx.root) };
+      return { kind: "mtp", tests: parseMtp(raw, ctx.root, disabled) };
     }
     const output = join3(ctx.dir, "fully-qualified.txt");
     const log = await ctx.run(
@@ -20345,7 +20438,11 @@ var dotnet = {
     if (/error|exception|skipped|warning|failed|unable to/i.test(log)) invalid();
     const ids = (await readBounded(output, maxInventory, [ctx.dir])).replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n");
     if (ids.some((id) => !id.includes("."))) invalid();
-    const tests = normalize(JSON.stringify(ids));
+    const filter = skipFilter(disabled);
+    const tests = normalize(
+      JSON.stringify(ids.filter((id) => filter.include(id.split("(")[0] ?? "")))
+    );
+    filter.verify();
     if (new Set(tests.map((t) => t.id.toLowerCase())).size !== tests.length) invalid();
     return { kind: "vstest", tests };
   }
@@ -20354,15 +20451,6 @@ var dotnet = {
 // src/adapters/pytest.ts
 import { existsSync as existsSync2 } from "node:fs";
 import { join as join4, resolve as resolve3 } from "node:path";
-
-// src/assets.ts
-import { fileURLToPath } from "node:url";
-function asset(name) {
-  const base = import.meta.url.endsWith(".ts") ? "../examples/" : "./";
-  return fileURLToPath(new URL(base + name, import.meta.url));
-}
-
-// src/adapters/pytest.ts
 var pytest = {
   id: "pytest",
   detect: (markers) => markers.pytest,
@@ -20431,7 +20519,11 @@ function fromLines(ctx, rows, kind) {
       if (row.disposition !== "run" || row.filter !== void 0 || source(ctx, location.file).path !== path || !Array.isArray(row.titlePath) || !row.titlePath.length)
         invalid();
       title = `${row.titlePath.map(field).join(" \u203A ")} [${field(row.target)}]`;
-    } else title = field(row.name);
+    } else {
+      title = field(
+        typeof row.name === "string" ? row.name.replace(/[\p{Cc}\u2028\u2029]+/gu, " ") : row.name
+      );
+    }
     const id = `${local}:${location.line}`;
     const group = groups.get(id) ?? { id, names: /* @__PURE__ */ new Set(), sourcePath: path };
     group.names.add(title);
@@ -20455,9 +20547,12 @@ var vitest = {
     const bin = cli(ctx.cwd, "vitest", "vitest.mjs");
     const help = await ctx.run(projectNode(), [bin, "--help"], ctx.cwd);
     if (!/^\s*list\s/m.test(help)) throw new Unsupported();
+    const options = await ctx.run(projectNode(), [bin, "list", "--help"], ctx.cwd);
+    if (!/--includeTaskLocation\b/.test(options)) throw new Unsupported();
+    const dynamic = /--(?:staticParse|static-parse)\b/.test(options) ? ["--no-static-parse"] : [];
     await ctx.run(
       projectNode(),
-      [bin, "list", "--no-static-parse", "--includeTaskLocation", `--json=${path}`],
+      [bin, "list", ...dynamic, "--includeTaskLocation", `--json=${path}`],
       ctx.cwd
     );
     const rows = JSON.parse(await readBounded(path, maxInventory, [ctx.dir]));
@@ -20490,15 +20585,15 @@ var jest = {
     const help = await ctx.run(projectNode(), [bin, "--help"], ctx.cwd);
     if (!/--collectTests\b/.test(help)) {
       if (!/--listTests\b/.test(help) || !/--runTestsByPath\b/.test(help)) throw new Unsupported();
-      const files = JSON.parse(
+      const files2 = JSON.parse(
         await ctx.run(
           projectNode(),
           [bin, "--listTests", "--json", "--runInBand", "--watch=false"],
           ctx.cwd
         )
       );
-      if (!Array.isArray(files)) invalid();
-      const rows = files.map((file) => {
+      if (!Array.isArray(files2)) invalid();
+      const rows = files2.map((file) => {
         const { path: path2, local } = source(ctx, file);
         return { id: local, name: path2, sourcePath: path2 };
       });
@@ -20513,12 +20608,13 @@ var jest = {
     if (!record(data) || !Array.isArray(data.testResults) || data.success !== true || data.wasInterrupted !== false || data.numFailedTestSuites !== 0)
       invalid();
     const tests = [];
+    const files = /* @__PURE__ */ new Map();
     const seen = /* @__PURE__ */ new Set();
     let count = 0;
     for (const suite of data.testResults) {
       if (!record(suite) || !Array.isArray(suite.assertionResults) || suite.status === "failed")
         invalid();
-      const { path: path2 } = source(ctx, suite.name);
+      const { path: path2, local } = source(ctx, suite.name);
       for (const row of suite.assertionResults) {
         count++;
         if (!record(row)) invalid();
@@ -20528,12 +20624,17 @@ var jest = {
         }
         if (row.wouldRun !== true) invalid();
         const id = field(row.fullName);
-        if (seen.has(id.toLowerCase())) invalid();
+        files.set(local, path2);
         seen.add(id.toLowerCase());
         tests.push({ id, name: `${path2} \u203A ${id}`, sourcePath: path2 });
       }
     }
     if (count !== data.numTotalTests) invalid();
+    if (seen.size !== tests.length) {
+      if (!/--runTestsByPath\b/.test(help)) throw new Unsupported();
+      const rows = [...files].map(([id, path2]) => ({ id, name: path2, sourcePath: path2 }));
+      return { kind: "jest-files", tests: normalize(JSON.stringify(rows)) };
+    }
     return { kind: "jest", tests: normalize(JSON.stringify(tests)) };
   }
 };
@@ -20558,7 +20659,7 @@ var playwright = {
 };
 
 // src/adapters/go.ts
-var goName = /^(Test|Example|Fuzz)[\p{L}\p{N}_]*$/u;
+var goName = new RegExp("^(Test|Example|Fuzz)(?!\\p{Ll})[\\p{L}\\p{N}_]*$", "u");
 function goInventory(raw) {
   const pending = /* @__PURE__ */ new Set();
   const groups = /* @__PURE__ */ new Map();
@@ -20576,9 +20677,10 @@ function goInventory(raw) {
       continue;
     }
     if (event2.Action !== "output" || typeof event2.Output !== "string") invalid();
+    if (!/^[^\r\n]*\r?\n$/.test(event2.Output)) invalid();
     const name = event2.Output.replace(/\r?\n$/, "");
-    if (/^(?:ok|\?)\s+/.test(name)) continue;
-    if (!goName.test(name)) invalid();
+    if (/^(?:=== RUN|--- (?:PASS|FAIL|SKIP)|RUN)\s/.test(name)) invalid();
+    if (!goName.test(name)) continue;
     const packages = groups.get(name) ?? /* @__PURE__ */ new Set();
     packages.add(pkg);
     groups.set(name, packages);
@@ -20703,8 +20805,23 @@ var rust = {
       const file = posixRelative(root, resolve6(field(row.target?.src_path)));
       if (!validPath(file)) invalid();
       const executable = field(row.executable);
+      const procMacro = row.target.kind?.includes("proc-macro");
+      const cargoArgs = [];
+      if (procMacro) {
+        if (!Array.isArray(row.features)) invalid();
+        cargoArgs.push(
+          "test",
+          ...options,
+          "--package",
+          field(row.package_id),
+          "--lib",
+          "--no-default-features"
+        );
+        if (row.features.length) cargoArgs.push(`--features=${row.features.map(field).join(",")}`);
+      }
       const list = async (...extra) => {
-        const output = await run2(executable, ["--list", "--format", "terse", ...extra], cwd);
+        const args = ["--list", "--format", "terse", ...extra];
+        const output = procMacro ? await run2("cargo", [...cargoArgs, "--", ...args], cwd) : await run2(executable, args, cwd);
         bytes += Buffer.byteLength(output);
         if (bytes > maxInventory) invalid();
         return parseListing(output);
@@ -20774,6 +20891,12 @@ async function adapterFor(config, cwd) {
 import { isAbsolute as isAbsolute4 } from "node:path";
 function requireInput(valid, message) {
   if (!valid) throw new ConfigurationError(message);
+}
+function repositoryGlob(rule) {
+  if (/^(?:\/|[a-z]:)|[\\\p{Cc}]/iu.test(rule) || rule.split("/").includes("..")) return "";
+  const parts = rule.split("/").filter((part) => part && part !== ".");
+  if (rule.endsWith("/") || !parts.length) parts.push("**");
+  return parts.join("/");
 }
 function parseInputs(read) {
   const input = (key, fallback = "") => read(key).trim() || fallback;
@@ -20911,7 +21034,7 @@ function parseInputs(read) {
     head,
     xcode: xcode2,
     always: patterns("always-include"),
-    fullPaths: patterns("force-full-paths")
+    fullPaths: patterns("force-full-paths").map(repositoryGlob)
   };
 }
 
@@ -21093,9 +21216,9 @@ async function changes(run2, root, rev, globs) {
 function broad(path) {
   return !/\.(?:swift|m|mm|h|c|cc|cpp|hpp|py|[cm]?js|jsx|[cm]?ts|tsx|css|scss|vue|svelte|razor|java|kt|kts|cs|go|rb|php|scala|dart|rs)$/i.test(
     path
-  ) || /(^|\/)(?:\.|__?(?:mocks|snapshots|fixtures)__?|node_modules|pods|vendor|build|dist|generated|coverage|scripts?|ci|fastlane|support|sharedtests?|test(?:helpers?|support|utils?|data|resources)|fixtures?|snapshots?|mocks?)(?:\/|$)/i.test(
+  ) || /(^|\/)(?:\.|__?(?:mocks|snapshots|fixtures)__?|node_modules|pods|vendor|build|buildSrc|build-logic|dist|generated|coverage|scripts?|ci|fastlane|support|sharedtests?|test(?:helpers?|support|utils?|data|resources)|fixtures?|snapshots?|mocks?)(?:\/|$)/i.test(
     path
-  ) || /(?:^|\/)(?:build\.rs|settings\.gradle\.kts|.*\.csproj|assemblyinfo\.cs|.*\.d\.ts|(?:vitest\.workspace|jest\.preset|karma\.conf|gulpfile)(?:\.babel)?\.[cm]?[jt]s|noxfile\.py)$/i.test(
+  ) || /(?:^|\/)(?:build\.rs|settings\.gradle\.kts|.*\.csproj|assemblyinfo\.cs|.*\.d\.ts|(?:vitest\.workspace|jest\.preset|karma\.conf|gulpfile|gruntfile|webpack\.mix)(?:\.babel)?\.[cm]?[jt]s|noxfile\.py)$/i.test(
     path
   ) || /(?:^|\/)\./.test(path) || /(?:secret|credential|private[-_]?key|api[-_]?key|password|provision|entitlement|snapshot|fixture|generated|\.g\.|\.gen\.|\.pb\.|\.min\.|\.designer\.|\.config\.|buildsettings|base[-_]?test|test[-_]?(?:base|setup|helper|support|utils|environment)|global[-_]?(?:setup|teardown)|(?:setup|teardown)[-_]?tests)/i.test(
     path
@@ -21138,12 +21261,65 @@ function evidence(changed, tests, testPaths = []) {
   return { mandatory, production };
 }
 function sensitive(text) {
-  return /-----BEGIN [\w ]*PRIVATE KEY|(?:password|passwd|secret|api[_-]?key|access[_-]?token|authorization|client[_-]?key)\s*['"]?\s*(?:=|:(?!:))\s*['"]?\S|bearer\s+[a-z0-9._-]+|gh[pousr]_[\w]{15,}|github_pat_|AKIA[A-Z0-9]{16}|sk-[a-z0-9_-]{16,}/i.test(
+  return /-----BEGIN [\w ]*PRIVATE KEY|bearer\s+[a-z0-9._-]+/i.test(text) || /(?:password|passwd|secret(?:[_-]?(?:access[_-]?)?key)?|api[_-]?key|token|authorization|client[_-]?key|private[_-]?key)['"]?\s*(?:=|:(?!:))\s*\S/i.test(
+    text
+  ) || /gh[pousr]_\w{15,}|github_pat_|(?:AKIA|ASIA)[A-Z0-9]{16}|\bsk-[a-z0-9_-]{16,}|(?:sk|rk)_(?:live|test)_[a-z0-9]{16,}|glpat-[\w-]{16,}|xox[baprs]-[\w-]{10,}|AIza[\w-]{35}|npm_\w{30,}|pypi-[\w-]{20,}/i.test(
     text
   );
 }
+async function checkTestReferences(run2, root, head, paths) {
+  const groups = [
+    { extension: /\.py$/i, sources: ["*.py"], syntax: "python" },
+    {
+      extension: /\.[cm]?[jt]sx?$/i,
+      sources: ["*.[jt]s", "*.[jt]sx", "*.[cm][jt]s", "*.[cm][jt]sx"],
+      syntax: "js"
+    },
+    { extension: /\.rs$/i, sources: ["*.rs"], syntax: "rust" }
+  ];
+  for (const { extension, sources, syntax } of groups) {
+    const modules = paths.filter((p) => extension.test(p));
+    if (!modules.length) continue;
+    const names = modules.map((p) => p.slice(p.lastIndexOf("/") + 1).replace(extension, ""));
+    if (names.some((name) => !name || name === "__init__" || name === "index" || name === "mod"))
+      throw new UnsafeChange("shared-test-module");
+    const pattern = names.map((name) => name.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&")).join("|");
+    const quoted = `["'\`/](${pattern})([.][cm]?[jt]sx?|[.]py|[.]rs)?["'\`]`;
+    const reference = syntax === "python" ? `${quoted}|(^|[[:space:]])(import|from)[[:space:]](.*[.[:space:],(])?(${pattern})([^[:alnum:]_]|$)|^[[:space:]]*(${pattern})([,[:space:]]|$)` : syntax === "rust" ? `${quoted}|mod[[:space:]]+(${pattern})[[:space:]]*;` : quoted;
+    const hits = await run2(
+      "git",
+      [
+        "--no-literal-pathspecs",
+        "grep",
+        "--no-textconv",
+        "-a",
+        "-l",
+        "-z",
+        "-E",
+        "-e",
+        reference,
+        head,
+        "--",
+        ...sources.map((p) => `:(icase)${p}`)
+      ],
+      root,
+      128 * 1024,
+      1e4,
+      { allowNoMatch: true }
+    );
+    if (hits.split("\0").some((hit) => hit && (modules.length > 1 || !modules.includes(hit.slice(head.length + 1)))))
+      throw new UnsafeChange("shared-test-module");
+  }
+}
 async function context(run2, root, rev, changed, production) {
   const paths = changed.flatMap((c) => c.paths);
+  const sources = new Set(production);
+  await checkTestReferences(
+    run2,
+    root,
+    rev.head,
+    paths.filter((p) => !sources.has(p))
+  );
   if (!production.length) return { paths, patch: "" };
   const markers = "^[[:space:]]*(#\\[.*(test|bench)|mod tests[[:space:]]*\\{|@(Test|Suite|ParameterizedTest|RepeatedTest|Theory|RunWith|org[.]junit[.])|(async[[:space:]]+)?def test_|(describe|it|test)\\(|\\[(Fact|Test|Theory))|^[[:space:]]*>>>[[:space:]]|import[.]meta[.]vitest|XCTestCase|@generated|auto-generated|Code generated .* DO NOT EDIT";
   const mixed = await run2(
@@ -21179,7 +21355,7 @@ async function context(run2, root, rev, changed, production) {
     ...production
   ];
   const patch = await run2("git", args, root, 24e3, 1e4);
-  if (!patch || /Binary files |GIT binary patch|\0|^[-+].*(?:@generated|auto-generated|do not edit|code generated|XCTestCase|@Test\b|\bdef test_|\b(?:describe|test|it)\s*\()/im.test(
+  if (!patch || /Binary files |GIT binary patch|\0|^[-+].*(?:@generated|auto-generated|do not edit|code generated|XCTestCase|@Test\b|\bdef test_|\b(?:describe|(?<!\.)test|it)\s*\()/im.test(
     patch
   ) || sensitive(patch))
     throw new UnsafeChange("unsafe-patch");
@@ -21291,9 +21467,11 @@ async function mapSources(inv, changed, run2, root, scope, head, testPaths = [])
     if (!key?.startsWith(`${head}:`) || !key.toLowerCase().endsWith(ext) || !token) continue;
     const path = key.slice(head.length + 1);
     if (types.has(token)) {
-      counts.set(token, (counts.get(token) ?? 0) + 1);
+      if (!paths.includes(path) || typeName(path) !== token)
+        counts.set(token, (counts.get(token) ?? 0) + 1);
       continue;
     }
+    if (swift && /^class\s+(?:func|var|subscript)$/.test(token)) continue;
     const parts = token.split(/\s+/);
     const name = parts.at(-1);
     if (parts.length < 2 || !name) {
@@ -21336,9 +21514,10 @@ function matchAlways(tests, patterns) {
       ids.add(pattern);
       continue;
     }
+    const glob = pattern.replace(/\(([^()/]*:|)\)$/, "[(]$1[)]");
     let matched = false;
     for (const id of known) {
-      if (!matchesGlob3(id, pattern)) continue;
+      if (!matchesGlob3(id, glob)) continue;
       ids.add(id);
       matched = true;
     }
@@ -21377,6 +21556,11 @@ function propose(tests, mandatory, scores, rules) {
     if (reasons.length) chosen.set(id, reasons);
   }
   if (!chosen.size) return;
+  const groups = /* @__PURE__ */ new Set();
+  for (const { id, group } of tests) if (group && chosen.has(id)) groups.add(group);
+  for (const { id, group } of tests) {
+    if (group && groups.has(group) && !chosen.has(id)) chosen.set(id, ["run-together"]);
+  }
   return { ids: [...chosen.keys()], reasons: Object.fromEntries(chosen) };
 }
 
@@ -21386,6 +21570,7 @@ var outcomes = {
   "untrusted-pr": "Cross-repository PR or unsupported event. Selection disabled.",
   "missing-key": "No scoring provider key supplied.",
   "git-unavailable": "Check the tested revision, event and fetch-depth: 0. Supply base outside PRs.",
+  "invalid-force-full-paths": "Check force-full-paths for absolute paths, parent directories or backslashes. Use repository-relative globs with forward slashes.",
   "empty-diff": "No changed paths.",
   "unsafe-change": "Broad, sensitive, oversized or unmapped change. Check test source mappings and path rules.",
   "ambiguous-framework": "Several runners or build products match. Choose framework, working-directory or dotnet-assembly.",
@@ -21432,6 +21617,7 @@ async function select(config, key, deps = { run, now: Date.now, env: process.env
       throw new ConfigurationError("Do not put the API key in discovery variables");
     if (config.command.includes(key))
       throw new ConfigurationError("Do not put the API key in list-command");
+    if (config.fullPaths.includes("")) return finish("invalid-force-full-paths");
     const rev = await revisions(run2, root, config, pr);
     data.revisions = rev;
     const changed = await changes(run2, root, rev, config.fullPaths);
