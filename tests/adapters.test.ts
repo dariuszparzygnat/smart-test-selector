@@ -257,7 +257,7 @@ test("Go groups names across packages and rejects partial listing or runner outp
     assert.throws(() => goInventory(output, baseline.replaceAll('"b"', '"c"')));
     for (const log of ["TestEnvironment", "FuzzConfig", "ExampleInit"]) {
       assert.throws(() =>
-        goInventory(info(log + "\n"), baseline.replace("initializing storage", log)),
+        goInventory(info(`${log}\n`), baseline.replace("initializing storage", log)),
       );
     }
   });
@@ -328,6 +328,16 @@ test("e2e excludes setup, preserves serial groups and rejects ambiguous rows", a
     assert.equal(inv.tests[0]?.id, "tests/a.ts:4");
     assert.ok(inv.sharedSources?.has("tests/a.ts"));
   });
+  await t.test(
+    "imported setup protects both the spec and the source of the declaration",
+    async () => {
+      const setup = { ...row, kind: "setup", source: { file: "sessions.ts", line: 2 } };
+      const inv = await listed([setup, row]);
+      assert.deepEqual(inv.sharedSources, new Set(["tests/a.ts", "sessions.ts"]));
+      for (const source of [null, { line: 2 }, { file: "../outside.ts", line: 2 }])
+        await assert.rejects(listed([{ ...setup, source }, row]));
+    },
+  );
   await t.test("serial groups span lines and reject conflicting membership", async () => {
     const step = { ...row, serialId: "serial::tests/a.ts::sequence" };
     const serial = await listed([step, { ...step, source: { ...row.source, line: 5 } }]);

@@ -58,15 +58,7 @@ function fromLines(
   for (const row of rows) {
     if (!record(row)) invalid();
     noErrors(row);
-    // The runner adds session setup to its consumers. Setup on its own
-    // cannot satisfy a test selection or count towards min-tests.
-    if (kind === "e2e" && row.kind === "setup") {
-      // Consumers can be declared in other files, even when this file
-      // also has ordinary tests with exact line mappings.
-      runner.sharedSources.add(source(ctx, row.file).path);
-      continue;
-    }
-    if (kind === "e2e" && row.disposition === "skip") continue;
+    if (kind === "e2e" && row.kind !== "setup" && row.disposition === "skip") continue;
     const location = kind === "vitest" ? row.location : row.source;
     if (
       !record(location) ||
@@ -80,11 +72,19 @@ function fromLines(
     let title: string;
     let serial: string | undefined;
     if (kind === "e2e") {
+      const declaration = source(ctx, location.file).path;
+      if (row.kind === "setup") {
+        // The runner adds setup to its consumers. Keep both the importing
+        // spec and the declaration out of scoring, even if they differ.
+        runner.sharedSources.add(path);
+        runner.sharedSources.add(declaration);
+        continue;
+      }
       if (
         row.kind !== "test" ||
         row.disposition !== "run" ||
         row.filter !== undefined ||
-        source(ctx, location.file).path !== path ||
+        declaration !== path ||
         !Array.isArray(row.titlePath) ||
         !row.titlePath.length
       )

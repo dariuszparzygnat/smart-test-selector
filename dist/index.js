@@ -23223,11 +23223,7 @@ function fromLines(ctx, rows, runner) {
   for (const row of rows) {
     if (!record(row)) invalid();
     noErrors(row);
-    if (kind === "e2e" && row.kind === "setup") {
-      runner.sharedSources.add(source(ctx, row.file).path);
-      continue;
-    }
-    if (kind === "e2e" && row.disposition === "skip") continue;
+    if (kind === "e2e" && row.kind !== "setup" && row.disposition === "skip") continue;
     const location = kind === "vitest" ? row.location : row.source;
     if (!record(location) || typeof location.line !== "number" || !Number.isSafeInteger(location.line) || location.line < 1)
       invalid();
@@ -23236,7 +23232,13 @@ function fromLines(ctx, rows, runner) {
     let title;
     let serial;
     if (kind === "e2e") {
-      if (row.kind !== "test" || row.disposition !== "run" || row.filter !== void 0 || source(ctx, location.file).path !== path || !Array.isArray(row.titlePath) || !row.titlePath.length)
+      const declaration = source(ctx, location.file).path;
+      if (row.kind === "setup") {
+        runner.sharedSources.add(path);
+        runner.sharedSources.add(declaration);
+        continue;
+      }
+      if (row.kind !== "test" || row.disposition !== "run" || row.filter !== void 0 || declaration !== path || !Array.isArray(row.titlePath) || !row.titlePath.length)
         invalid();
       if (row.serialId !== void 0) serial = field(row.serialId);
       title = `${row.titlePath.map(field).join(" \u203A ")} [${field(row.target)}]`;

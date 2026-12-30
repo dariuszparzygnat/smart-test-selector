@@ -424,7 +424,7 @@ for (const [group, runner, title, total] of selected) {
         });
         const chosen = json(consumer.report);
         assert.equal(chosen.total, 6, JSON.stringify(chosen));
-        assert.deepEqual(chosen.proposedIds, [`${file}:5`]);
+        assert.deepEqual(chosen.proposedIds, [`${file}:3`]);
         assert.equal(chosen.scores[`${file}:2`], undefined);
         // Only the consumer is selected. The runner adds setup for each target.
         const { run: session } = JSON.parse(
@@ -446,19 +446,32 @@ for (const [group, runner, title, total] of selected) {
         const group = invoke({ SCORES: JSON.stringify({ [question("sequence › middle")]: 0.9 }) });
         const included = json(group.report);
         assert.equal(included.reason, "subset");
-        assert.deepEqual(included.proposedIds.toSorted(), [`${file}:7`, `${file}:8`, `${file}:9`]);
-        for (const line of [7, 9])
+        assert.deepEqual(included.proposedIds.toSorted(), [`${file}:5`, `${file}:6`, `${file}:7`]);
+        for (const line of [5, 7])
           assert.deepEqual(included.reasons[`${file}:${line}`], ["run-together"]);
         const serial = JSON.parse(
           js(cli, "run", "--reporter", "json", ...json(group["runner-args-file"])),
         );
         assert.equal(serial.run.summary.passed, 6);
+        // The setup is imported from a file outside the test directory.
+        // Neither the declaration nor the importing spec may enter scoring.
+        const before = readFileSync(trace, "utf8");
+        const helper = join(cwd, "sessions.ts");
+        writeFileSync(helper, readFileSync(helper, "utf8").replace("sign in", "log in"));
+        const afterSetup = commitFiles("sessions.ts");
+        for (const INPUT_MODE of ["select", "shadow"]) {
+          assert.equal(expectFull({ INPUT_MODE }, "unsafe-change").detail, "shared-test-source");
+        }
         writeFileSync(
           join(cwd, file),
-          readFileSync(join(cwd, file), "utf8").replace("sign in", "log in"),
+          readFileSync(join(cwd, file), "utf8").replace("checkout", "order"),
         );
         commitFiles(file);
-        assert.equal(expectFull({}, "unsafe-change").detail, "shared-test-source");
+        assert.equal(
+          expectFull({ INPUT_BASE: afterSetup }, "unsafe-change").detail,
+          "shared-test-source",
+        );
+        assert.equal(readFileSync(trace, "utf8"), before);
         break;
       }
       case "playwright": {
