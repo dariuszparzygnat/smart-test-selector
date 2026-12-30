@@ -23,7 +23,9 @@ function titleGlob(value: string, plainTitle: boolean) {
   const project = value.match(projectPrefix)?.[0].length ?? 0;
   const rest = value.slice(project);
   const separator = rest.search(/::| › /);
-  const marker = separator >= 0 ? separator : rest.search(/[([\s]/);
+  // A bracketed directory such as [slug]/ is part of the path, even
+  // when a rule ends with a wildcard and has no explicit title separator.
+  const marker = separator >= 0 ? separator : rest.search(/[(\s]|\[(?!\[?[\w.-]+\]{1,2}\/)/);
   if (marker === -1) return value;
   const start = project + marker;
   return value.slice(0, start) + value.slice(start).replaceAll("/", "\0");
@@ -59,8 +61,6 @@ export function matchAlways(tests: TestCase[], patterns: string[], kind?: Filter
     const collect = (compile: typeof compileGlob | typeof routeGlob) => {
       const rawPattern = compile(glob);
       if (!rawPattern) return false;
-      // A file wildcard such as app/[slug]/* has no title delimiter.
-      // Keep its route intact when matching an ID with a normalized title.
       const titlePattern = title === glob ? rawPattern : (compile(title) ?? rawPattern);
       let matched = false;
       for (const id of known) {

@@ -11,8 +11,10 @@ function compile(pattern: string) {
 
 const literal = (text: string) => text.replace(/[[\]]/g, "\\$&");
 // Preserve extension classes in patterns like [[...slug]]/[id].[jt]s.
+// In normalized test titles NUL represents a slash. It still delimits
+// a literal route segment even though wildcards can match across it.
 function escapeRoutes(pattern: string) {
-  return pattern.replace(/(^|\/)\[{1,2}(?:\.\.\.)?[\w-]+\]{1,2}(?=\/|\.|$)/g, literal);
+  return pattern.replace(/(^|[/\0])\[{1,2}(?:\.\.\.)?[\w-]+\]{1,2}(?=[/\0.]|$)/g, literal);
 }
 
 export function routeGlob(pattern: string) {

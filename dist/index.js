@@ -25582,7 +25582,7 @@ function compile(pattern) {
 }
 var literal = (text) => text.replace(/[[\]]/g, "\\$&");
 function escapeRoutes(pattern) {
-  return pattern.replace(/(^|\/)\[{1,2}(?:\.\.\.)?[\w-]+\]{1,2}(?=\/|\.|$)/g, literal);
+  return pattern.replace(/(^|[/\0])\[{1,2}(?:\.\.\.)?[\w-]+\]{1,2}(?=[/\0.]|$)/g, literal);
 }
 function routeGlob(pattern) {
   const raw = pattern.replaceAll("\\", "\\\\");
@@ -32334,7 +32334,7 @@ function titleGlob(value, plainTitle) {
   const project = value.match(projectPrefix)?.[0].length ?? 0;
   const rest = value.slice(project);
   const separator = rest.search(/::| › /);
-  const marker = separator >= 0 ? separator : rest.search(/[([\s]/);
+  const marker = separator >= 0 ? separator : rest.search(/[(\s]|\[(?!\[?[\w.-]+\]{1,2}\/)/);
   if (marker === -1) return value;
   const start = project + marker;
   return value.slice(0, start) + value.slice(start).replaceAll("/", "\0");

@@ -113,6 +113,23 @@ test("literal routes retain slash-containing titles even when a sibling matches 
     }
   }
 });
+test("literal route segments in a title survive normalization and low scores", () => {
+  for (const prefix of ["", "[web] › "]) {
+    const path = `${prefix}app/[slug]/cart.spec.ts › loads /api/`;
+    const literal = `${path}[id]/a/b`;
+    const incidental = `${path}i/a`;
+    const items = normalize(JSON.stringify([literal, incidental, "baseline"]));
+    const rules = { min: 1, threshold: 0.8, always: [`${path}[id]/*`] };
+    const scores = new Map(items.map(({ id }) => [id, id === "baseline" ? 1 : 0]));
+    for (const kind of ["playwright", "custom"] as const) {
+      const { ids, unmatched } = matchAlways(items, rules.always, kind);
+      assert.deepEqual(unmatched, []);
+      const result = propose(items, required(items, new Set(), rules, ids), scores, rules);
+      assert.deepEqual(result?.ids, ["baseline", literal]);
+      assert.deepEqual(result?.reasons[literal], ["mandatory"]);
+    }
+  }
+});
 test("selecting a mandatory serial step includes its prerequisite with the original ID", () => {
   const items = normalize(
     JSON.stringify([
