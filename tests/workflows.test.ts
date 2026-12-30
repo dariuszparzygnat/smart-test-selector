@@ -206,3 +206,33 @@ test("Playwright refuses configured shards and leaves dependency projects to the
   assert.match(filtered, /cart\.spec/);
   assert.doesNotMatch(filtered, /other\.spec/);
 });
+
+test("Playwright support files can be outside the project but must stay in the checkout", async (t) => {
+  const { write, temp, root } = fixture(t);
+  const directory = "apps/web";
+  write("apps/web/cart.spec.js", "");
+  const file = join(temp, "playwright-tests.json");
+  const load = (sharedSources: string[], sourcePath = "cart.spec.js") => {
+    writeFileSync(
+      file,
+      JSON.stringify({
+        format: "playwright-v1",
+        directory,
+        tests: [{ id: "cart.spec.js › cart", sourcePath }],
+        sharedSources,
+      }),
+    );
+    return discoverInventory(
+      config({ "tests-file": file, "working-directory": directory, framework: "playwright" }),
+      root,
+      temp,
+      temp,
+      async () => assert.fail("file inventory must stay offline"),
+    );
+  };
+  const inv = await load(["../auth.js", "../../helpers/cleanup.js"]);
+  assert.deepEqual(inv.sharedSources, new Set(["apps/auth.js", "helpers/cleanup.js"]));
+  assert.equal(inv.tests[0]?.sourcePath, "apps/web/cart.spec.js");
+  await assert.rejects(load(["../../../outside.js"]));
+  await assert.rejects(load(["../auth.js"], "../cart.spec.js"));
+});

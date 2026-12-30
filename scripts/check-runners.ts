@@ -49,9 +49,9 @@ for (const [group, runner, title, total] of selected) {
     GITHUB_EVENT_NAME: "push",
     TMPDIR: tmpdir(),
   };
-  const exec = (cmd: string, args: string[], overrides: NodeJS.ProcessEnv = {}) =>
+  const exec = (cmd: string, args: string[], overrides: NodeJS.ProcessEnv = {}, directory = cwd) =>
     execFileSync(cmd, args, {
-      cwd,
+      cwd: directory,
       env: { ...env, ...overrides },
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
@@ -562,17 +562,22 @@ for (const [group, runner, title, total] of selected) {
           "import {test} from '@playwright/test'; test('open', async()=>{}); test.describe('opening', ()=>test('item', async()=>{}));",
         );
         assert.equal(invoke().reason, "subset");
-        // Custom project matches identify test code even without spec/test filenames.
+        // The setup project is outside the working directory but in the checkout.
+        const directory = "apps/web";
+        const web = join(cwd, directory);
+        mkdirSync(web, { recursive: true });
+        for (const spec of ["cart.spec.js", "extra.spec.js"])
+          cpSync(join(cwd, spec), join(web, spec));
         writeFileSync(
-          join(cwd, "playwright.config.js"),
+          join(web, "playwright.config.js"),
           `export default { projects: [
-          {name:"prepare",testMatch:"**/auth.js",teardown:"cleanup"},
+          {name:"prepare",testDir:"..",testMatch:"**/auth.js",teardown:"cleanup"},
           {name:"cleanup",testMatch:"**/logout.js"},
           {name:"web",testMatch:"**/cart.spec.js",dependencies:["prepare"]},
           {name:"api",testMatch:"**/extra.spec.js"},
         ] };`,
         );
-        const support = ["auth.js", "logout.js"];
+        const support = ["apps/auth.js", "apps/web/logout.js"];
         for (const path of support) {
           writeFileSync(
             join(cwd, path),
@@ -583,31 +588,53 @@ setup("${path}", async () => {
 `,
           );
         }
-        let previous = commitFiles("playwright.config.js", "extra.spec.js", ...support);
+        const configBase = commitFiles("apps");
+        writeFileSync(join(cwd, "lib.js"), "export const ttl = 200;\n");
+        let previous = commitFiles("lib.js");
+        const inputs = {
+          "INPUT_WORKING-DIRECTORY": directory,
+          SCORES: JSON.stringify({ "[api] › extra.spec.js › open": 0.9 }),
+        };
+        const cli = join(moduleDir, "@playwright/test/cli.js");
+        const inventory = join(temp, "playwright-tests.json");
+        const exportInventory = () =>
+          exec(
+            process.execPath,
+            [cli, "test", "--list", `--reporter=${resolve("examples/playwright-inventory.mjs")}`],
+            { RUNNER_TEMP: temp, GITHUB_WORKSPACE: cwd },
+            web,
+          );
+        exportInventory();
+        for (const fileOnly of [false, true]) {
+          const api = invoke({
+            ...inputs,
+            INPUT_BASE: configBase,
+            ...(fileOnly && { "INPUT_TESTS-FILE": inventory }),
+          });
+          assert.equal(api.reason, "subset", JSON.stringify(json(api.report)));
+          assert.deepEqual(json(api.report).proposedIds, ["[api] › extra.spec.js › open"]);
+          const filtered = JSON.parse(
+            exec(
+              process.execPath,
+              [cli, "test", "--reporter=json", "--test-list", api["selected-tests-file"]],
+              {},
+              web,
+            ),
+          );
+          assert.equal(filtered.stats.expected, 1);
+        }
+        rmSync(inventory);
         const before = readFileSync(trace, "utf8");
         for (const path of support) {
           const file = join(cwd, path);
           writeFileSync(file, readFileSync(file, "utf8").replace("version = 1", "version = 2"));
           const head = commitFiles(path);
-          const inputs = {
-            INPUT_BASE: previous,
-            SCORES: JSON.stringify({ "[api] › extra.spec.js › open": 0.9 }),
-          };
-          assert.equal(expectFull(inputs, "unsafe-change").detail, "shared-test-source");
-          const inventory = join(temp, "playwright-tests.json");
-          exec(
-            process.execPath,
-            [
-              join(moduleDir, "@playwright/test/cli.js"),
-              "test",
-              "--list",
-              `--reporter=${resolve("examples/playwright-inventory.mjs")}`,
-            ],
-            { RUNNER_TEMP: temp },
-          );
+          const edit = { ...inputs, INPUT_BASE: previous };
+          assert.equal(expectFull(edit, "unsafe-change").detail, "shared-test-source");
+          exportInventory();
           assert.equal(
             expectFull(
-              { ...inputs, INPUT_MODE: "shadow", "INPUT_TESTS-FILE": inventory },
+              { ...edit, INPUT_MODE: "shadow", "INPUT_TESTS-FILE": inventory },
               "unsafe-change",
             ).detail,
             "shared-test-source",

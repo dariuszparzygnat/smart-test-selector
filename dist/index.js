@@ -23417,7 +23417,12 @@ function playwrightExport(raw, root, cwd) {
   if (!Array.isArray(data.tests) || !Array.isArray(data.sharedSources)) invalid();
   const tests = normalize(JSON.stringify(data.tests));
   for (const test of tests) test.sourcePath = source({ root, cwd }, test.sourcePath).path;
-  const sharedSources = new Set(data.sharedSources.map((file) => source({ root, cwd }, file).path));
+  const sharedSources = /* @__PURE__ */ new Set();
+  for (const file of data.sharedSources) {
+    const path = posixRelative(root, resolve4(cwd, field(file)));
+    if (!validPath(path)) invalid();
+    sharedSources.add(path);
+  }
   return { tests, sharedSources };
 }
 var playwright = {
