@@ -22,7 +22,8 @@
   },
   "dependencies": {
     "@actions/core": "3.0.1",
-    "@secretlint/core": "15.5.0"
+    "@secretlint/core": "15.5.0",
+    "minimatch": "11.0.31"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",

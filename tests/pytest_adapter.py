@@ -51,6 +51,11 @@ def test_other():
                             capture_output=True, text=True)
     rows = json.loads(result.stdout)
     assert len(rows) == 5
+    result = subprocess.run([sys.executable, str(adapter), "--selector"], cwd=root,
+                            check=True, capture_output=True, text=True)
+    assert json.loads(result.stdout) == {
+        "config": None, "tests": rows, "skippedSources": [file.name],
+    }
     assert [row["id"] for row in rows[:2]] == [
         "test_demo.py::test_condition_false", "test_demo.py::test_known_failure"]
     rows = rows[2:]

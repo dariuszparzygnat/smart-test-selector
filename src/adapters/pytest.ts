@@ -28,7 +28,8 @@ export function checkPytestRoots(tests: TestCase[], cwd: string) {
       const directory = parts.join("/");
       if (visited.has(directory)) break;
       visited.add(directory);
-      if (configs.some((name) => existsSync(join(cwd, directory, name)))) invalid();
+      if ([...configs, "setup.py"].some((name) => existsSync(join(cwd, directory, name))))
+        invalid();
     }
   }
 }
@@ -51,8 +52,15 @@ export const pytest: Adapter = {
     if (config !== null && (typeof config !== "string" || !configs.includes(config))) invalid();
     const rows = normalize(JSON.stringify(data.tests), false, "collection");
     if (!config) checkPytestRoots(rows, cwd);
+    if (!Array.isArray(data.skippedSources)) invalid();
+    const sharedSources = new Set<string>();
+    for (const file of data.skippedSources) {
+      if (typeof file !== "string" || !validPath(file)) invalid();
+      sharedSources.add(posixRelative(root, resolve(cwd, file)));
+    }
     return {
       kind: "pytest",
+      sharedSources,
       pytestConfig: config ?? undefined,
       tests: rows.map((t) => {
         if (!t.sourcePath || !t.id.startsWith(`${t.sourcePath}::`)) invalid();

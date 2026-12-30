@@ -1,5 +1,9 @@
 using NUnit.Framework;
 namespace Probe;
+public static class StaticTests
+{
+    [Test, Ignore("disabled")] public static void StaticOmitted() { throw new System.Exception(); }
+}
 public class CartTests
 {
     [Test] public void Opens() { }

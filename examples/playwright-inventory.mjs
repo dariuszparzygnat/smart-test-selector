@@ -25,11 +25,14 @@ export default class Inventory {
       ),
     );
     this.sharedSources = new Set();
+    const required = new Set();
     const groups = new Map();
     this.rows = suite
       .allTests()
       .filter((test) => {
-        if (!support.has(test.parent.project().name)) return test.expectedStatus !== "skipped";
+        const name = test.parent.project().name;
+        if (!support.has(name) && test.expectedStatus !== "skipped") return true;
+        if (test.expectedStatus !== "skipped") required.add(name);
         // A custom testMatch can point at an ordinary-looking source file.
         // Keep both the loaded spec and any helper declaring the hook.
         const [, , spec] = test.titlePath();
@@ -68,6 +71,25 @@ export default class Inventory {
           sourcePath: posix(relative(process.cwd(), join(config.rootDir, spec))),
         };
       });
+    // A project filter only triggers dependencies reachable from a selected
+    // primary project. Record which primaries can cover each support project.
+    const byName = new Map(config.projects.map((p) => [p.name, p]));
+    if (required.size && byName.size !== config.projects.length) {
+      this.rows = undefined;
+      return;
+    }
+    const consumers = new Map([...required].map((name) => [name, []]));
+    for (const project of config.projects) {
+      if (support.has(project.name)) continue;
+      const reachable = new Set([project.name]);
+      for (const name of reachable) {
+        const current = byName.get(name);
+        for (const dep of current.dependencies) reachable.add(dep);
+        if (current.teardown) reachable.add(current.teardown);
+        consumers.get(name)?.push(project.name);
+      }
+    }
+    this.requiredProjects = [...consumers.values()];
   }
   onEnd(result) {
     if (result.status !== "passed" || !this.rows?.length) return { status: "failed" };
@@ -90,6 +112,7 @@ export default class Inventory {
             : undefined,
           tests: this.rows,
           sharedSources: [...this.sharedSources],
+          requiredProjects: this.requiredProjects,
         }
       : this.rows;
     writeFileSync(

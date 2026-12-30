@@ -247,6 +247,7 @@ export const jest: Adapter = {
       invalid();
     const tests = [];
     const files = new Map<string, string>();
+    const sharedSources = new Set<string>();
     const seen = new Set<string>();
     let count = 0;
     for (const suite of data.testResults) {
@@ -259,6 +260,7 @@ export const jest: Adapter = {
         // Jest counts these rows but leaves wouldRun undefined in JSON.
         if (row.status === "pending" || row.status === "todo") {
           if (row.wouldRun !== undefined && row.wouldRun !== false) invalid();
+          sharedSources.add(path);
           continue;
         }
         if (row.wouldRun !== true) invalid();
@@ -274,9 +276,9 @@ export const jest: Adapter = {
       // validated collection, including only files with runnable tests.
       if (!/--runTestsByPath\b/.test(help)) throw new Unsupported();
       const rows = [...files].map(([id, path]) => ({ id, name: path, sourcePath: path }));
-      return { kind: "jest-files", tests: normalize(JSON.stringify(rows)) };
+      return { kind: "jest-files", tests: normalize(JSON.stringify(rows)), sharedSources };
     }
-    return { kind: "jest", tests: normalize(JSON.stringify(tests)) };
+    return { kind: "jest", tests: normalize(JSON.stringify(tests)), sharedSources };
   },
 };
 // The reporter uses a tagged object when it needs to retain source paths
@@ -298,7 +300,17 @@ export function playwrightExport(raw: string, root: string, cwd: string) {
     if (!validPath(path)) invalid();
     sharedSources.add(path);
   }
-  return { tests, sharedSources };
+  // Older exports with support sources lack the graph needed to prove
+  // that selecting a subset still schedules those dependencies.
+  const requiredProjects = data.requiredProjects ?? [[]];
+  if (
+    !Array.isArray(requiredProjects) ||
+    requiredProjects.some(
+      (names) => !Array.isArray(names) || names.some((name) => typeof name !== "string"),
+    )
+  )
+    invalid();
+  return { tests, sharedSources, requiredProjects };
 }
 export const playwright: Adapter = {
   id: "playwright",

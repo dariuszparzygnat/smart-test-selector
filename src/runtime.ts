@@ -57,16 +57,14 @@ export type Run = (
 ) => Promise<string>;
 
 export const nonPrEvents = ["push", "workflow_dispatch", "schedule", "merge_group"];
-export const extraVariables = [
+export const discoveryVariables = [
   "CI",
   "TZ",
   "NODE_ENV",
   "DOTNET_ENVIRONMENT",
   "ASPNETCORE_ENVIRONMENT",
-  "RUST_BACKTRACE",
-  "PYTHONPATH",
-  "GOWORK",
 ];
+export const extraVariables = [...discoveryVariables, "RUST_BACKTRACE", "PYTHONPATH", "GOWORK"];
 type ChildOptions = {
   extra?: string[];
   allowNoMatch?: boolean;
@@ -123,7 +121,7 @@ export function childEnvironment(
   // Keep conditional registration aligned with the validated event without
   // exposing the event payload, command files, tokens or other job variables.
   if (profile) {
-    if (env.CI !== undefined) result.CI = env.CI;
+    for (const key of discoveryVariables) if (env[key] !== undefined) result[key] = env[key];
     if (env.GITHUB_ACTIONS === "true") result.GITHUB_ACTIONS = "true";
     const event = env.GITHUB_EVENT_NAME;
     if (event && (event === "pull_request" || nonPrEvents.includes(event)))
@@ -131,7 +129,10 @@ export function childEnvironment(
   }
   if (profile === "go")
     Object.assign(result, { GOPROXY: "off", GOTOOLCHAIN: "local", GOENV: "off" });
-  if (profile === "custom") result.GOENV = "off";
+  if (profile === "custom") {
+    result.GOENV = "off";
+    if (env.GOTOOLCHAIN === "local") result.GOTOOLCHAIN = "local";
+  }
   if (profile === "dotnet")
     Object.assign(result, {
       DOTNET_CLI_TELEMETRY_OPTOUT: "1",
@@ -174,9 +175,35 @@ function savedGoOptions(env: NodeJS.ProcessEnv) {
 // These switches can change the inventory or even override list mode. Don't
 // run a different configuration or pass opaque user options to discovery.
 export function incompatibleOptions(profile: string, env: NodeJS.ProcessEnv, extra: string[]) {
-  if ((profile === "go" || profile === "custom") && savedGoOptions(env)) return true;
+  if (profile === "go" || profile === "custom") {
+    if (savedGoOptions(env)) return true;
+    if (env.GOTOOLCHAIN && env.GOTOOLCHAIN !== "local") return true;
+  }
   const flags: Record<string, string[]> = {
-    go: ["GOFLAGS", "GOOS", "GOARCH", "CGO_ENABLED", "GOWORK"],
+    go: [
+      "GOFLAGS",
+      "GOOS",
+      "GOARCH",
+      "CGO_ENABLED",
+      "GOWORK",
+      "GOEXPERIMENT",
+      "GO386",
+      "GOAMD64",
+      "GOARM",
+      "GOARM64",
+      "GOMIPS",
+      "GOMIPS64",
+      "GOPPC64",
+      "GORISCV64",
+      "GOWASM",
+      "GOFIPS140",
+      "GO111MODULE",
+      "CGO_CFLAGS",
+      "CGO_CPPFLAGS",
+      "CGO_CXXFLAGS",
+      "CGO_FFLAGS",
+      "CGO_LDFLAGS",
+    ],
     pytest: ["PYTEST_ADDOPTS", "PYTEST_PLUGINS", "PYTEST_DISABLE_PLUGIN_AUTOLOAD", "PYTHONPATH"],
   };
   if (profile === "rust" || profile === "custom") {

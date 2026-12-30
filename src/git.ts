@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { matchesGlob } from "node:path/posix";
+import { pathRule } from "./globs.ts";
 import type { Config } from "./config.ts";
 import { type TestCase, validPath } from "./inventory.ts";
 import { type Run, nonPrEvents } from "./runtime.ts";
@@ -84,6 +84,43 @@ const diff = [
   "--find-renames",
   "--ignore-submodules=none",
 ];
+export async function checkTrackedFiles(run: Run, root: string) {
+  const status = await run(
+    "git",
+    [
+      "--no-optional-locks",
+      "status",
+      "--porcelain=v1",
+      "-z",
+      "--untracked-files=no",
+      "--ignore-submodules=none",
+    ],
+    root,
+    128 * 1024,
+    10_000,
+  );
+  if (status) throw new UnsafeChange("dirty-checkout");
+}
+
+// A rule need not match this particular diff. Warn only when neither a
+// tracked path nor a removed/renamed path matches it.
+export async function unmatchedPaths(run: Run, root: string, changed: Change[], config: Config) {
+  const paths = changed.flatMap((change) => change.paths);
+  const missing = (rules: string[]) =>
+    rules
+      .map((rule, index) => ({ index: index + 1, match: pathRule(rule) }))
+      .filter(({ match }) => !paths.some(match));
+  const tests = missing(config.testPaths);
+  const full = missing(config.fullPaths);
+  if (!tests.length && !full.length) return;
+  const tracked = (
+    await run("git", ["ls-files", "--cached", "-z"], root, 8 * 1024 * 1024, 10_000)
+  ).split("\0");
+  tracked.pop();
+  const unmatched = (rules: typeof tests) =>
+    rules.filter(({ match }) => !tracked.some(match)).map(({ index }) => index);
+  return { "test-paths": unmatched(tests), "force-full-paths": unmatched(full) };
+}
 export async function changes(
   run: Run,
   root: string,
@@ -101,6 +138,7 @@ export async function changes(
   const tokens = raw.split("\0");
   if (tokens.pop() !== "") throw new UnsafeChange();
   const result: Change[] = [];
+  const rules = globs.map(pathRule);
   for (let i = 0; i < tokens.length; ) {
     const header = tokens[i++] ?? "";
     const match =
@@ -114,7 +152,7 @@ export async function changes(
     if (paths.length !== (status === "R" ? 2 : 1)) throw new UnsafeChange();
     for (const path of paths) {
       if (!validPath(path)) throw new UnsafeChange("unsafe-path");
-      if (globs.some((g) => matchesGlob(path, g))) throw new UnsafeChange("force-full-path");
+      if (rules.some((match) => match(path))) throw new UnsafeChange("force-full-path");
       if (broad(path)) throw new UnsafeChange("protected-path");
     }
     result.push({ paths, status });
@@ -159,8 +197,8 @@ export function looksLikeTest(path: string) {
 }
 
 export function evidence(changed: Change[], tests: TestCase[], testPaths: string[] = []) {
-  const testFile = (p: string) =>
-    looksLikeTest(p) || testPaths.some((glob) => matchesGlob(p, glob));
+  const rules = testPaths.map(pathRule);
+  const testFile = (p: string) => looksLikeTest(p) || rules.some((match) => match(p));
   const index = new Map<string, string[]>();
   for (const t of tests) {
     if (t.sourcePath) {
@@ -178,7 +216,7 @@ export function evidence(changed: Change[], tests: TestCase[], testPaths: string
     if (paths.some(testFile)) {
       // Helpers, inherited cases and assembly hooks can affect tests in
       // other files, even when the runner reports exact case locations.
-      if (paths.some((path) => /\.(swift|cs)$/i.test(path)))
+      if (paths.some((path) => /\.(swift|cs|java|kts?|go|rb|php)$/i.test(path)))
         throw new UnsafeChange("shared-test-source");
       const ids = index.get(paths.at(-1) ?? "");
       if (status === "D" || !ids || (status === "R" && !testFile(paths[0] ?? "")))
@@ -209,6 +247,32 @@ async function checkTestReferences(run: Run, root: string, head: string, paths: 
   for (const { extension, sources, syntax } of groups) {
     const modules = paths.filter((p) => extension.test(p));
     if (!modules.length) continue;
+    // Some CLIs (notably Vitest) omit skipped registrations entirely.
+    // An edit to a file containing a conditional registration cannot be
+    // represented safely by just its currently visible tests.
+    if (syntax === "js" || syntax === "python") {
+      const skipped = await run(
+        "git",
+        [
+          "grep",
+          "--no-textconv",
+          "-l",
+          "-z",
+          "-i",
+          "-E",
+          "-e",
+          "(^|[^[:alnum:]_])(skip|skipif|skipunless|runif|fixme|todo|xfail|xit|xtest|xdescribe)([^[:alnum:]_]|$)",
+          head,
+          "--",
+          ...modules,
+        ],
+        root,
+        128 * 1024,
+        10_000,
+        { allowNoMatch: true },
+      );
+      if (skipped) throw new UnsafeChange("conditional-tests");
+    }
     const names = modules.map((p) => p.slice(p.lastIndexOf("/") + 1).replace(extension, ""));
     if (names.some((name) => !name || name === "__init__" || name === "index" || name === "mod"))
       throw new UnsafeChange("shared-test-module");
@@ -216,7 +280,7 @@ async function checkTestReferences(run: Run, root: string, head: string, paths: 
     const quoted = `["'\x60/](${pattern})([.][cm]?[jt]sx?|[.]py|[.]rs)?["'\x60]`;
     const reference =
       syntax === "python"
-        ? `${quoted}|[.](${pattern})["']|(^|[[:space:]])(import|from)[[:space:]](.*[.[:space:],(])?(${pattern})([^[:alnum:]_]|$)|^[[:space:]]*(${pattern})([,[:space:]]|$)`
+        ? `(^|[^[:alnum:]_])(${pattern})([^[:alnum:]_]|$)`
         : syntax === "rust"
           ? `${quoted}|mod[[:space:]]+(${pattern})[[:space:]]*;`
           : quoted;
@@ -258,6 +322,44 @@ export async function context(
   production: string[],
 ): Promise<ChangeContext> {
   const paths = changed.flatMap((c) => c.paths);
+  // Catch ordinary filenames referenced by setupFiles or setupFilesAfterEnv.
+  // Looking for both terms in the same config also covers multiline arrays.
+  const setupNames = paths
+    .filter((p) => /\.[cm]?[jt]sx?$/i.test(p))
+    .map((p) => p.slice(p.lastIndexOf("/") + 1).replace(/\.[^.]+$/, ""))
+    .map((name) => name.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&"));
+  if (setupNames.length) {
+    const setup = await run(
+      "git",
+      [
+        "--no-literal-pathspecs",
+        "grep",
+        "--no-textconv",
+        "-l",
+        "-z",
+        "-E",
+        "--all-match",
+        "-e",
+        "setupFiles(AfterEnv)?",
+        "-e",
+        `(^|[^[:alnum:]_])(${setupNames.join("|")})([^[:alnum:]_]|$)`,
+        rev.head,
+        "--",
+        "package.json",
+        "*/package.json",
+        "*jest.config.*",
+        "*jest.preset.*",
+        "*vite.config.*",
+        "*vitest.config.*",
+        "*vitest.workspace.*",
+      ],
+      root,
+      128 * 1024,
+      10_000,
+      { allowNoMatch: true },
+    );
+    if (setup) throw new UnsafeChange("shared-test-source");
+  }
   const sources = new Set(production);
   await checkTestReferences(
     run,

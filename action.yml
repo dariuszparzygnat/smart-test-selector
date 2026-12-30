@@ -64,7 +64,7 @@ inputs:
   always-include:
     description: One mandatory exact test ID or glob per line
   test-paths:
-    description: Additional test paths, one repository-relative glob per line. Swift and C# test edits request all tests.
+    description: Additional test paths, one repository-relative glob per line. Swift, C#, Java, Kotlin, Go, Ruby and PHP test edits request all tests.
   force-full-paths:
     description: One additional repository path glob per line requiring all tests
   base:

@@ -226,8 +226,22 @@ test("discovery settings cannot forward arbitrary environment names", () => {
   );
   assert.equal(env.CI, "true");
   assert.equal(env.TZ, "UTC");
-  assert.equal(env.NODE_ENV, undefined);
+  assert.equal(env.NODE_ENV, "test");
   assert.equal(env.GITHUB_TOKEN, undefined);
+});
+test("discovery preserves runtime environments, including empty settings, and isolates Git", () => {
+  const vars = {
+    NODE_ENV: "staging",
+    TZ: "UTC",
+    ASPNETCORE_ENVIRONMENT: "Preview",
+    DOTNET_ENVIRONMENT: "",
+  };
+  for (const profile of ["custom", "pytest", "vitest", "jest", "playwright", "dotnet"]) {
+    const child = childEnvironment(vars, { profile });
+    for (const [name, value] of Object.entries(vars)) assert.equal(child[name], value);
+  }
+  for (const name of Object.keys(vars))
+    assert.equal(childEnvironment(vars, { gitRoot: "/repo" })[name], undefined);
 });
 test("Go groups names across packages and rejects partial listing or runner output", async (t) => {
   const listing = (pkg: string) =>
@@ -243,6 +257,17 @@ test("Go groups names across packages and rejects partial listing or runner outp
   const output = `${listing("b")}\n${listing("a")}`;
   const baseline = output.replaceAll("TestAdd", "initializing storage");
   const parse = (raw: string) => goInventory(raw, baseline);
+  await t.test(
+    "a passing package with no listed tests is different from a package with no test files",
+    () => {
+      for (const action of ["pass", "skip"]) {
+        const empty = listing("zero").replace("TestAdd", "initializing").replace("pass", action);
+        const read = () => goInventory(`${output}\n${empty}`, `${baseline}\n${empty}`);
+        if (action === "pass") assert.throws(read);
+        else assert.equal(read().length, 1);
+      }
+    },
+  );
   assert.equal(parse(output)[0]?.name, "a, b › TestAdd");
   const info = (Output: string) =>
     output.replace(/\n/, `\n${JSON.stringify({ Action: "output", Package: "b", Output })}\n`);
@@ -911,6 +936,10 @@ test("persistent Go settings and Cargo profile overrides block native and custom
   for (const [framework, env] of [
     ["go", { HOME: root, APPDATA: root }],
     ["go", { GOENV: join(root, local) }],
+    ["go", { GOEXPERIMENT: "none" }],
+    ["go", { GOTOOLCHAIN: "go1.25.0" }],
+    ["go", { GOAMD64: "v3" }],
+    ["go", { CGO_CFLAGS: "-DTEST" }],
     ["rust", { CARGO_PROFILE_TEST_DEBUG_ASSERTIONS: "false" }],
     ["rust", { CARGO_PROFILE_DEV_DEBUG_ASSERTIONS: "true" }],
     ["rust", { CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_DEBUG_ASSERTIONS: "" }],
@@ -942,4 +971,20 @@ test("pytest file inventories preserve order and decline unverified nested confi
   );
   write("sub/pytest.ini", "[pytest]\n");
   await assert.rejects(read(), /Invalid or incomplete inventory/);
+});
+test("nested setup.py cannot silently become the pytest root", async (t) => {
+  const { root, temp, write, env } = fixture(t);
+  write("sub/setup.py", "");
+  write("cases.json", '["sub/test_cart.py::test_order"]');
+  await assert.rejects(
+    inventory(
+      config({ framework: "pytest", "tests-file": "cases.json" }),
+      root,
+      temp,
+      temp,
+      async () => assert.fail(),
+      env,
+    ),
+    /Invalid or incomplete inventory/,
+  );
 });

@@ -280,6 +280,47 @@ test("the bundle emits native argument data only for a safe effective subset", (
   assert.equal(unsafe.get("reason"), "unsafe-filter");
   assert.equal(unsafe.get("runner-args-file"), "");
 });
+test("bracketed repository paths match exact and wildcard rules without disclosing test bodies", (t) => {
+  const path = "app/[slug]/cart.ts";
+  const { invoke, inventory } = setup(t, path);
+  for (const rule of [
+    path,
+    "./app/[slug]/**",
+    "app/[slug]/",
+    "**/[slug]/*.ts",
+    "app/[slug]/[a-z]*.ts",
+  ]) {
+    const full = invoke({ "INPUT_FORCE-FULL-PATHS": rule });
+    assert.equal(full.report.detail, "force-full-path");
+    assert.equal(full.trace, "");
+    const mapped = invoke({ "INPUT_TEST-PATHS": rule });
+    assert.ok(mapped.report.reasons[C].includes("changed-test"));
+  }
+  writeFileSync(inventory, JSON.stringify(ids));
+  const blocked = invoke({ "INPUT_TEST-PATHS": "app/[slug]/**" });
+  assert.equal(blocked.report.detail, "unmapped-test");
+  assert.equal(blocked.trace, "");
+});
+test("supplied source mappings cannot exclude cross-file test dependents", (t) => {
+  for (const ext of ["java", "kt", "kts", "go", "rb", "php"]) {
+    const { invoke } = setup(t, `tests/Reusable.${ext}`);
+    const { report, trace } = invoke();
+    assert.equal(report.detail, "shared-test-source", ext);
+    assert.equal(report.runAll, true);
+    assert.equal(trace, "");
+  }
+});
+test("unmatched path rules warn by number and never expose the paths", (t) => {
+  const { invoke } = setup(t);
+  const { logs, report } = invoke({
+    "INPUT_FORCE-FULL-PATHS": "PRIVATE_MISSING/**",
+    "INPUT_TEST-PATHS": "Tests/**\nPRIVATE_OTHER/**",
+  });
+  assert.deepEqual(report.unmatchedPaths, { "test-paths": [2], "force-full-paths": [1] });
+  assert.match(logs, /::warning::.*test-paths/);
+  assert.match(logs, /::warning::.*force-full-paths/);
+  assert.doesNotMatch(logs, /PRIVATE_MISSING|PRIVATE_OTHER/);
+});
 test("unmatched mandatory rules warn without printing names or patterns", (t) => {
   const { invoke } = setup(t);
   const { logs, report } = invoke({ "INPUT_ALWAYS-INCLUDE": `${C}\nPRIVATE_UNMATCHED_RULE` });

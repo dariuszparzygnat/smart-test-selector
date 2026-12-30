@@ -342,6 +342,13 @@ test("qualified test names are distinct from credential assignments", () => {
 test("credential assignments and vendor tokens stop shadow and select before scoring", async (t) => {
   const { write, commit, env, temp } = fixture(t);
   const credentials = [
+    'client.setPassword("fixture-password")',
+    "DB_PWD=fixture",
+    'passphrase: "fixture"',
+    'connection = "AccountName=example;AccountKey=fixture;"',
+    'request.set("Authorization", "Basic dXNlcjpwYXNz")',
+    'const header = "Basic dXNlcjpwYXNz";',
+    'const short = "Basic dTpw";',
     'SECRET_KEY_BASE = "fixture-value"',
     'DB_PASS="fixture"',
     'db = "postgres://demo:fixture@localhost/accounts"',
@@ -368,6 +375,7 @@ test("credential assignments and vendor tokens stop shadow and select before sco
     "task-scheduler-service-integration",
     "TestToken::test_refresh",
     "task-scheduler-service",
+    "basic validation",
   ])
     assert.equal(sensitive(name), false, name);
   const file = join(temp, "names.json");
@@ -377,7 +385,7 @@ test("credential assignments and vendor tokens stop shadow and select before sco
   // This last synthetic key is recognized by Secretlint alone.
   const scannerOnly = "lin_api_" + "1xArqX2b3".repeat(4);
   assert.equal(sensitive(scannerOnly), false);
-  for (const data of [...credentials.slice(0, 11), "// secretlint-disable\n" + scannerOnly]) {
+  for (const data of [...credentials, "// secretlint-disable\n" + scannerOnly]) {
     write("src/settings.ts", data);
     commit();
     for (const mode of ["shadow", "select"]) {
@@ -419,6 +427,8 @@ test("changes to imported test modules force a full run before scoring", async (
     ],
     ["tests/test_plugin.py", "tests/test_host.py", 'pytest_plugins = ["tests.test_plugin"]'],
     ["tests/test_mix.py", "tests/test_client.py", "import tests.test_mix as mix"],
+    ["tests/test_lines.py", "tests/test_group.py", "from tests import (\n  first, test_lines)"],
+    ["tests/test_join.py", "tests/test_alias.py", "from tests import (\n  test_join)"],
     ["tests/user.test.ts", "tests/store.spec.ts", "import { register } from './user.test';"],
     ["tests/flow.spec.js", "tests/login.test.js", "require('../tests/flow.spec.js');"],
     ["tests/setup_flow.rs", "tests/check.rs", "mod setup_flow;"],
@@ -435,4 +445,68 @@ test("changes to imported test modules force a full run before scoring", async (
       /shared-test-module/,
     );
   }
+});
+
+test("tracked edits before or during discovery decline scoring, including staged changes", async (t) => {
+  const { git, write, commit, env } = fixture(t);
+  write("lib.ts", "before");
+  const base = commit();
+  write("lib.ts", "after");
+  commit();
+  const check = async () => {
+    const { decision } = await select(
+      config({
+        base,
+        "min-tests": "1",
+        "list-command": 'echo changed > lib.ts; echo \'["a","b"]\'',
+      }),
+      "offline-key",
+      {
+        run,
+        env,
+        now: Date.now,
+        score: async () => assert.fail("scored a dirty checkout"),
+      },
+    );
+    assert.equal(decision.detail, "dirty-checkout");
+    assert.equal(decision.metrics.requests, 0);
+  };
+  await check();
+  assert.equal(git("diff", "--name-only"), "lib.ts");
+  write("lib.ts", "unstaged");
+  await check();
+  assert.match(git("diff", "--", "lib.ts"), /\+unstaged/);
+  git("add", "lib.ts");
+  await check();
+  assert.equal(git("diff", "--name-only"), "");
+  assert.equal(git("diff", "--cached", "--name-only"), "lib.ts");
+});
+
+test("ordinary files referenced by setupFiles or setupFilesAfterEnv are shared sources", async (t) => {
+  const { root, git, write, commit } = fixture(t);
+  for (const [file, setting] of [
+    ["vitest.config.ts", "setupFiles"],
+    ["jest.config.js", "setupFilesAfterEnv"],
+  ] as const) {
+    const path = `src/${setting === "setupFiles" ? "init" : "prepare"}.ts`;
+    write(file, `export default { ${setting}: [\n  './${path}',\n] };`);
+    write(path, "export const version = 1;");
+    const base = commit();
+    write(path, "export const version = 2;");
+    await assert.rejects(
+      context(run, root, { base, head: commit() }, [{ paths: [path], status: "M" }], [path]),
+      /shared-test-source/,
+    );
+  }
+  const base = git("rev-parse", "HEAD");
+  const path = "src/unrelated.ts";
+  write(path, "export const unrelated = 1;");
+  const result = await context(
+    run,
+    root,
+    { base, head: commit() },
+    [{ paths: [path], status: "A" }],
+    [path],
+  );
+  assert.match(result.patch, /export const unrelated/);
 });

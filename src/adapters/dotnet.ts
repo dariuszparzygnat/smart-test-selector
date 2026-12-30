@@ -1,8 +1,8 @@
-import { copyFile, readdir, realpath } from "node:fs/promises";
+import { copyFile, readdir, realpath, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { normalize, invalid, field, noErrors, validPath } from "../inventory.ts";
 import { asset } from "../assets.ts";
-import { inside, maxInventory, readBounded, readBytes, record } from "../runtime.ts";
+import { inside, maxInventory, readBounded, record } from "../runtime.ts";
 import { Ambiguous, Unsupported, type Adapter, type Context, posixRelative } from "./types.ts";
 
 async function assembly(ctx: Context) {
@@ -47,26 +47,10 @@ async function assembly(ctx: Context) {
 }
 
 // VSTest's FQN list and MTP's JSON both include disabled tests without a
-// reliable skip bit. Only ask the SDK to inspect assemblies with skip markers.
+// reliable skip bit. Derived attributes can come from referenced assemblies,
+// so searching the test DLL for known strings cannot exclude them.
 async function skippedMethods(ctx: Context, dll: string) {
-  const image = await readBytes(dll, 64 * 1024 * 1024, [ctx.cwd]);
-  if (
-    ![
-      "IgnoreAttribute",
-      "ExplicitAttribute",
-      "Skip",
-      "IgnoreMessage",
-      "IgnoreReason",
-      "ConditionAttribute",
-      "PlatformAttribute",
-      "CultureAttribute",
-      "IncludePlatform",
-      "ExcludePlatform",
-      "\x06Ignore",
-      "\x08Explicit",
-    ].some((part) => image.includes(part))
-  )
-    return new Set<string>();
+  if ((await stat(dll)).size > 64 * 1024 * 1024) invalid();
 
   // Compile only the bundled metadata reader in the private temp directory.
   // No project evaluation, restore, test assembly execution or NuGet access.
@@ -80,6 +64,21 @@ async function skippedMethods(ctx: Context, dll: string) {
     .filter((entry) => entry[1]?.startsWith(`${version}.`))
     .at(-1);
   if (!runtime?.[1] || !runtime[2]) throw new Unsupported();
+  // Prefer the newest patch of each installed shared framework for the
+  // test target. Its major version can differ from the compiler SDK.
+  const runtimeConfig: unknown = JSON.parse(
+    await readBounded(`${dll.slice(0, -4)}.runtimeconfig.json`, maxInventory, [ctx.cwd]),
+  );
+  if (!record(runtimeConfig) || !record(runtimeConfig.runtimeOptions)) invalid();
+  const target = field(runtimeConfig.runtimeOptions.tfm).match(/^net(\d+\.\d+)/)?.[1];
+  if (!target) invalid();
+  const frameworks = new Map<string, string>();
+  for (const [, name, release, directory] of runtimes.matchAll(
+    /^(\S+) (\d+\.\d+\.\d+) \[(.+)\]\r?$/gm,
+  )) {
+    if (name && name !== "Microsoft.NETCore.App" && directory && release?.startsWith(`${target}.`))
+      frameworks.set(name, join(directory, release));
+  }
   const sdkDir = join(sdk[2], sdk[1]);
   const compiler = join(sdkDir, "Roslyn", "bincore", "csc");
   const support = "System.Reflection.MetadataLoadContext.dll";
@@ -108,6 +107,7 @@ async function skippedMethods(ctx: Context, dll: string) {
     `${compiler}.runtimeconfig.json`,
     "SelectorSkips.dll",
     dll,
+    ...frameworks.values(),
   );
   const lines = text.trimEnd().split(/\r?\n/);
   if (lines.pop() !== "complete") invalid();

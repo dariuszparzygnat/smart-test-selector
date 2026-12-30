@@ -7,7 +7,7 @@ jobs:
     runs-on: windows-latest
     # Set these to match your prebuilt project and runner.
     env:
-      PLATFORM: vstest
+      TEST_RUNNER: vstest
       DLL: bin/Release/net8.0/Example.Tests.dll
     steps:
       - uses: actions/checkout@v6
@@ -26,7 +26,7 @@ jobs:
           mode: shadow
           discovery-timeout: '180'
           dotnet-assembly: ${{ env.DLL }}
-          dotnet-runner: ${{ env.PLATFORM }}
+          dotnet-runner: ${{ env.TEST_RUNNER }}
       - name: Run tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
@@ -36,7 +36,7 @@ jobs:
         shell: pwsh
         run: |
           $filters = @()
-          if ($env:RUN_ALL -eq 'false' -and $env:RUNNER -eq $env:PLATFORM -and $env:ARGS_FILE) {
+          if ($env:RUN_ALL -eq 'false' -and $env:RUNNER -eq $env:TEST_RUNNER -and $env:ARGS_FILE) {
             try {
               $data = Get-Content -Raw -LiteralPath $env:ARGS_FILE -ErrorAction Stop | ConvertFrom-Json -NoEnumerate -ErrorAction Stop
               if ($data -is [array] -and $data.Count -gt 0 -and
@@ -45,9 +45,9 @@ jobs:
               }
             } catch { Write-Warning 'Filter unavailable. Running all tests.' }
           }
-          switch ($env:PLATFORM) {
+          switch ($env:TEST_RUNNER) {
             'vstest' { dotnet vstest $env:DLL @filters }
             'mtp' { dotnet $env:DLL @filters }
-            default { throw 'Set PLATFORM to vstest or mtp' }
+            default { throw 'Set TEST_RUNNER to vstest or mtp' }
           }
           exit $LASTEXITCODE

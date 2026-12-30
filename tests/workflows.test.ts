@@ -39,6 +39,12 @@ test("action contract matches the runtime defaults and consumer workflows", () =
     const steps = doc.jobs.tests.steps;
     assert.equal(steps[0].with["fetch-depth"], 0);
     const selection = steps.find((s: { id: string }) => s.id === "selector");
+    if (name === "dotnet") {
+      assert.equal(doc.jobs.tests.env.PLATFORM, undefined);
+      assert.equal(doc.jobs.tests.env.TEST_RUNNER, "vstest");
+      assert.match(selection.with["dotnet-runner"], /env\.TEST_RUNNER/);
+      assert.match(steps.at(-1).run, /switch \(\$env:TEST_RUNNER\)/);
+    }
     assert.equal(selection.id, "selector");
     assert.equal(selection.with.mode, "shadow");
     for (const input in selection.with) assert.ok(keys.has(input));
@@ -47,7 +53,7 @@ test("action contract matches the runtime defaults and consumer workflows", () =
         key === "framework" && framework
           ? framework
           : key === "dotnet-runner"
-            ? (doc.jobs.tests.env?.PLATFORM ?? "")
+            ? (doc.jobs.tests.env?.TEST_RUNNER ?? "")
             : key === "dotnet-assembly"
               ? (doc.jobs.tests.env?.DLL ?? "")
               : (selection.with[key] ?? ""),
@@ -62,7 +68,7 @@ test("action contract matches the runtime defaults and consumer workflows", () =
   }
 });
 
-test("Playwright reporter round-trips one exact test in one project without a browser", (t) => {
+test("Playwright reporter round-trips one exact test in one project without a browser", async (t) => {
   const { write, temp, root, env } = fixture(t);
   const pkg = resolve("node_modules/@playwright/test");
   write(
@@ -80,7 +86,15 @@ test("Playwright reporter round-trips one exact test in one project without a br
       encoding: "utf8",
     });
   list(`--reporter=${resolve("examples/playwright-inventory.mjs")}`);
-  const rows = normalize(readFileSync(join(temp, "playwright-tests.json"), "utf8"));
+  const exported = await discoverInventory(
+    config({ "tests-file": join(temp, "playwright-tests.json") }),
+    root,
+    temp,
+    temp,
+    async () => assert.fail(),
+  );
+  assert.ok(exported.sharedSources?.has("tests/first.spec.js"));
+  const rows = exported.tests;
   assert.equal(rows.length, 4);
   assert.equal(rows[0]?.sourcePath, "tests/first.spec.js");
   const selected = join(temp, "selected.txt");
@@ -193,6 +207,7 @@ test("Playwright refuses configured shards and leaves dependency projects to the
       exported.sharedSources,
       new Set(["prepare.spec.js", "auth.js", "clean.spec.js"]),
     );
+    assert.deepEqual(exported.requiredProjects, [["web"], ["web"]]);
     write("nested/marker.js", "");
     await assert.rejects(load("nested"), /Invalid or incomplete inventory/);
   });

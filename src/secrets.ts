@@ -9,12 +9,22 @@ const config = {
     .map((rule) => ({ id: rule.meta.id, rule })),
 };
 
+// Basic credentials encode user:password, including the separator even
+// when either field is empty. Avoid matching titles like "basic validation".
+function basicCredentials(text: string) {
+  for (const [, token] of text.matchAll(/\bbasic[ \t]+([a-z0-9+/]{2,}={0,2})/gi)) {
+    if (token && Buffer.from(token, "base64").includes(0x3a)) return true;
+  }
+  return false;
+}
+
 // Additional local policy covers short values, placeholders and credentials
 // without a vendor-specific format. A double colon qualifies a test name.
 export function sensitive(text: string) {
   return (
     /-----BEGIN [\w ]*PRIVATE KEY|bearer\s+[a-z0-9._-]+/i.test(text) ||
-    /(?:password|passwd|(?:\b|[_-])pass|secret(?:[_-]?(?:access[_-]?)?key(?:[_-]?base)?)?|api[_-]?key|token|authorization|client[_-]?key|private[_-]?key)['"]?\s*(?:\]\s*)?(?:=|:(?!:))\s*\S/i.test(
+    basicCredentials(text) ||
+    /(?:password|passwd|passphrase|(?:\b|[_-])(?:pass|pwd)|secret(?:[_-]?(?:access[_-]?)?key(?:[_-]?base)?)?|(?:api|account|client|private)[_-]?key|token|authorization)['"]?\s*(?:\]\s*)?(?:(?:=|:(?!:))\s*\S|[(,]\s*['"\x60][^'"\x60\r\n])/i.test(
       text,
     ) ||
     /\bx-api-key\b['"]?\s*(?:[:,=]|\s+)\s*\S/i.test(text) ||

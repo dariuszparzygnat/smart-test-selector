@@ -1,4 +1,4 @@
-import { matchesGlob } from "node:path/posix";
+import { glob as compileGlob } from "./globs.ts";
 import type { Config } from "./config.ts";
 import type { TestCase } from "./inventory.ts";
 import type { FilterKind } from "./adapters/types.ts";
@@ -38,8 +38,10 @@ export function matchAlways(tests: TestCase[], patterns: string[], kind?: Filter
       .replace(/^\[([^\]]+)\] › /, "[[]$1[]] › ")
       .replace(/\[\*\]$/, "[[]*[]]");
     let matched = false;
+    const rawPattern = compileGlob(glob);
+    const titlePattern = compileGlob(title);
     for (const id of known) {
-      if (!matchesGlob(id, glob) && !matchesGlob(titleGlob(id, plainTitle), title)) continue;
+      if (!rawPattern.match(id) && !titlePattern.match(titleGlob(id, plainTitle))) continue;
       ids.add(id);
       matched = true;
     }

@@ -177,6 +177,39 @@ for (const [group, runner, title, total] of selected) {
     assert.equal(report.total, total);
     const args: string[] = json(values["runner-args-file"]);
     const results = join(temp, "results.json");
+    // A listing may omit a conditionally skipped test from an otherwise
+    // runnable file. Editing it must not yield a subset of its siblings.
+    const conditional: Record<string, [string, string]> = {
+      vitest: [
+        "conditional.test.js",
+        "import {test} from 'vitest'; test('active',()=>{}); test.skipIf(!process.env.FEATURE)('gated',()=>{});",
+      ],
+      jest: [
+        "conditional.test.cjs",
+        "test('active',()=>{}); (process.env.FEATURE ? test : test.skip)('gated',()=>{});",
+      ],
+      playwright: [
+        "conditional.spec.js",
+        "import {test} from '@playwright/test'; test('active',async()=>{}); (process.env.FEATURE ? test : test.skip)('gated',async()=>{});",
+      ],
+      pytest: [
+        "test_conditional.py",
+        "import os, pytest\ndef test_active(): pass\n@pytest.mark.skipif(not os.getenv('FEATURE'), reason='optional')\ndef test_gated(): pass\n",
+      ],
+    };
+    const example = conditional[runner];
+    if (example) {
+      const [path, content] = example;
+      writeFileSync(join(cwd, path), content);
+      commitFiles(path);
+      const guarded = expectFull({}, "unsafe-change");
+      assert.ok(
+        ["conditional-tests", "shared-test-source"].includes(guarded.detail),
+        JSON.stringify(guarded),
+      );
+      rmSync(join(cwd, path));
+      commitFiles(path);
+    }
     switch (runner) {
       case "vitest": {
         js(
@@ -611,17 +644,26 @@ setup("${path}", async () => {
             INPUT_BASE: configBase,
             ...(fileOnly && { "INPUT_TESTS-FILE": inventory }),
           });
-          assert.equal(api.reason, "subset", JSON.stringify(json(api.report)));
+          assert.equal(api.reason, "unsafe-filter", JSON.stringify(json(api.report)));
+          assert.equal(json(api.report).detail, "missing-support-project");
+          assert.equal(api["run-all"], "true");
           assert.deepEqual(json(api.report).proposedIds, ["[api] › extra.spec.js › open"]);
+          const covered = invoke({
+            ...inputs,
+            INPUT_BASE: configBase,
+            SCORES: JSON.stringify({ "[web] › cart.spec.js › adds > 0": 0.9 }),
+            ...(fileOnly && { "INPUT_TESTS-FILE": inventory }),
+          });
+          assert.equal(covered.reason, "subset", JSON.stringify(json(covered.report)));
           const filtered = JSON.parse(
             exec(
               process.execPath,
-              [cli, "test", "--reporter=json", "--test-list", api["selected-tests-file"]],
+              [cli, "test", "--reporter=json", "--test-list", covered["selected-tests-file"]],
               {},
               web,
             ),
           );
-          assert.equal(filtered.stats.expected, 1);
+          assert.equal(filtered.stats.expected, 3);
         }
         rmSync(inventory);
         const before = readFileSync(trace, "utf8");
@@ -718,6 +760,29 @@ setup("${path}", async () => {
         commitFiles("test_optional.py");
         const shared = expectFull({ INPUT_BASE: sharedBase }, "unsafe-change");
         assert.equal(shared.detail, "shared-test-module");
+
+        // With no root config to pin, pytest can pick a nested setup.py
+        // as the root of a subset and lose the parent's conftest.py.
+        rmSync(join(cwd, "pytest.ini"));
+        mkdirSync(join(cwd, "nested"));
+        writeFileSync(join(cwd, "nested/setup.py"), "");
+        writeFileSync(
+          join(cwd, "conftest.py"),
+          "import pytest\n@pytest.fixture\ndef parent(): return 42\n",
+        );
+        writeFileSync(
+          join(cwd, "nested/test_root.py"),
+          "def test_root(parent): assert parent == 42\n",
+        );
+        const noConfig = commitFiles(
+          "pytest.ini",
+          "conftest.py",
+          "nested/setup.py",
+          "nested/test_root.py",
+        );
+        writeFileSync(join(cwd, "Session.ts"), "const ttl=300\n");
+        commitFiles("Session.ts");
+        expectFull({ INPUT_BASE: noConfig }, "discovery-failed");
         break;
       }
       case "go": {
@@ -727,6 +792,19 @@ setup("${path}", async () => {
         const GOENV = join(temp, "saved-go-env");
         exec("go", ["env", "-w", "GOFLAGS=-tags=integration"], { GOENV });
         expectFull({ GOENV }, "discovery-environment");
+        expectFull({ GOEXPERIMENT: "none" }, "discovery-environment");
+        mkdirSync(join(cwd, "early"));
+        writeFileSync(
+          join(cwd, "early/hidden_test.go"),
+          [
+            "package early",
+            'import ("testing"; "os")',
+            "func TestMain(m *testing.M) { os.Exit(0) }",
+            "func TestHidden(t *testing.T) {}",
+          ].join("\n"),
+        );
+        expectFull({}, "discovery-failed");
+        rmSync(join(cwd, "early"), { recursive: true, force: true });
         writeFileSync(
           join(cwd, "startup_test.go"),
           'package cart\nfunc init() { println("TestEnvironment") }\n',
@@ -886,21 +964,23 @@ public class NamedCases {
 }
 `,
           );
+          const namedBase = commitFiles("CartTests.cs");
+          writeFileSync(join(cwd, "Session.ts"), "const ttl=250\n");
+          commitFiles("Session.ts");
           exec("dotnet", ["build", "--no-restore", "-v:q"]);
           for (const name of ["A&B", "With space", "A|B", "A=B", "A!B", "A~B"]) {
             const id = "Probe.NamedCases." + name;
-            const unsafe = invoke({ SCORES: JSON.stringify({ [id]: 0.9 }) });
+            const unsafe = invoke({ INPUT_BASE: namedBase, SCORES: JSON.stringify({ [id]: 0.9 }) });
             assert.equal(unsafe.reason, "unsafe-filter", JSON.stringify(json(unsafe.report)));
             assert.equal(unsafe["run-all"], "true");
             assert.equal(unsafe["runner-args-file"], "");
           }
-          commitFiles("CartTests.cs");
           assert.equal(expectFull({}, "unsafe-change").detail, "shared-test-source");
-          const prior = git("rev-parse", "HEAD");
           writeFileSync(
             cart,
             original.replace("TestCase(1,2)", 'TestCase(1,2, IgnoreReason = "disabled")'),
           );
+          const prior = commitFiles("CartTests.cs");
           exec("dotnet", ["build", "--no-restore", "-v:q"]);
           writeFileSync(join(cwd, "Session.ts"), "const ttl=300\n");
           commitFiles("Session.ts");
@@ -919,6 +999,25 @@ public class NamedCases {
           const split = expectFull({}, "unsafe-change");
           assert.equal(split.total, 4);
           assert.equal(split.detail, "shared-test-source");
+          // A derived attribute can assign Skip in its constructor. The
+          // metadata reader must not execute it or count this as runnable.
+          writeFileSync(
+            cart,
+            readFileSync(cart, "utf8") +
+              `
+public sealed class ConditionalFactAttribute : FactAttribute {
+    public ConditionalFactAttribute() { Skip = "disabled"; }
+}
+public class ConditionalTests {
+    [ConditionalFact] public void Conditional() { throw new System.Exception(); }
+}
+`,
+          );
+          const customBase = commitFiles("CartTests.cs");
+          writeFileSync(join(cwd, "Session.ts"), "const ttl=300\n");
+          commitFiles("Session.ts");
+          exec("dotnet", ["build", "--no-restore", "-v:q"]);
+          expectFull({ INPUT_BASE: customBase }, "discovery-failed");
           const project = "App.Tests/Probe.Tests.csproj";
           const source = "App.Tests/BasketTests.cs";
           mkdirSync(join(cwd, "App.Tests"));

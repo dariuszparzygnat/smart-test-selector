@@ -13,6 +13,8 @@ import {
   event,
   revisions,
   changes,
+  checkTrackedFiles,
+  unmatchedPaths,
   evidence,
   context,
   type Revisions,
@@ -23,7 +25,7 @@ import { Ambiguous, Unsupported, type FilterKind } from "./adapters/types.ts";
 import { checkVitestFiles, filterArgs } from "./adapters/filters.ts";
 import { containsSecret, sensitive } from "./secrets.ts";
 import { matchAlways, propose, required, type Proposal } from "./policy.ts";
-import { inside, run, type Run } from "./runtime.ts";
+import { discoveryVariables, inside, run, type Run } from "./runtime.ts";
 
 export const outcomes = {
   "force-full": "Full suite explicitly requested.",
@@ -65,6 +67,7 @@ export type Decision = {
   args?: string[];
   detail?: string;
   unmatchedAlways?: number[];
+  unmatchedPaths?: Record<string, number[]>;
   proposal?: Proposal;
   scores?: Map<string, number>;
   revisions?: Revisions;
@@ -101,7 +104,7 @@ export async function select(
   let failure: Reason = "git-unavailable";
   try {
     const pr = await event(env);
-    if (["CI", ...config.extraEnv].some((name) => env[name]?.includes(key)))
+    if ([...discoveryVariables, ...config.extraEnv].some((name) => env[name]?.includes(key)))
       throw new ConfigurationError("Do not put the API key in discovery variables");
     if (config.command.includes(key))
       throw new ConfigurationError("Do not put the API key in list-command");
@@ -109,8 +112,10 @@ export async function select(
     if (config.fullPaths.includes("")) return finish("invalid-force-full-paths");
     const rev = await revisions(run, root, config, pr);
     data.revisions = rev;
+    await checkTrackedFiles(run, root);
     const changed = await changes(run, root, rev, config.fullPaths);
     if (!changed.length) return finish("empty-diff");
+    data.unmatchedPaths = await unmatchedPaths(run, root, changed, config);
     failure = "discovery-failed";
     const inv = await inventory(config, root, temp, dir, run, env);
     const { tests, kind } = inv;
@@ -132,6 +137,7 @@ export async function select(
     const must = required(tests, mandatory, config, always.ids);
     if (must.size === tests.length) return finish("mandatory-all");
     const state = await context(run, root, rev, changed, production);
+    await checkTrackedFiles(run, root);
     if (
       state.patch.includes(key) ||
       state.paths.some((path) => path.includes(key)) ||
@@ -164,6 +170,13 @@ export async function select(
     data.scores = scores;
     if (proposal.ids.length === tests.length) return finish("all-selected");
     failure = "unsafe-filter";
+    if (inv.requiredProjects?.length) {
+      const projects = new Set(proposal.ids.map((id) => id.match(/^\[([^\]]+)\] › /)?.[1] ?? ""));
+      if (inv.requiredProjects.some((names) => !names.some((name) => projects.has(name)))) {
+        data.detail = "missing-support-project";
+        return finish("unsafe-filter");
+      }
+    }
     const args = filterArgs(kind, proposal.ids, join(dir, "selected.txt"));
     if (kind === "pytest" && inv.pytestConfig) args.unshift("-c", inv.pytestConfig);
     if (
@@ -171,7 +184,10 @@ export async function select(
       Buffer.byteLength(JSON.stringify(args)) > (process.platform === "win32" ? 20000 : 96000)
     )
       return finish("unsafe-filter");
-    if (kind === "vitest") await checkVitestFiles(args, inv);
+    if (kind === "vitest") {
+      await checkVitestFiles(args, inv);
+      if (inv.listVitestLocations) await checkTrackedFiles(run, root);
+    }
     if (config.mode === "select") data.args = args;
     return finish(config.mode === "select" ? "subset" : "shadow");
   } catch (error) {

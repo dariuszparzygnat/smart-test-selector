@@ -3,6 +3,13 @@ import { test } from "node:test";
 import { matchAlways, propose, required } from "../src/policy.ts";
 import { normalize } from "../src/discovery.ts";
 const tests = normalize('["D","C","B","A"]');
+test("mandatory globs include dot-prefixed titles and hidden path components", () => {
+  const items = normalize('[".smoke","tests/.hidden/case",".folder/test.py::test_a","other"]');
+  assert.deepEqual(
+    [...matchAlways(items, ["*smoke", "tests/**", "**/test.py::*"]).ids],
+    [".smoke", "tests/.hidden/case", ".folder/test.py::test_a"],
+  );
+});
 const rules = { min: 2, threshold: 0.6, always: ["C"] };
 const must = required(tests, new Set(), rules);
 const pick = (...scores: number[]) =>
