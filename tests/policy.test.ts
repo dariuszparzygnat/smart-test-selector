@@ -74,6 +74,45 @@ test("mandatory globs preserve bracketed route names and PHP namespace separator
   const plain = normalize(JSON.stringify(["app/s/opens", "app/x/opens"]));
   assert.deepEqual([...matchAlways(plain, ["app/[st]/**"]).ids], ["app/s/opens"]);
 });
+test("Playwright project globs span zero or more directories without crossing projects", () => {
+  const web = [
+    "[web] › cart.spec.ts › opens",
+    "[web] › nested/cart.spec.ts › opens",
+    "[web] › nested/deep/cart.spec.ts › loads /api/items",
+  ];
+  const other = "[mobile] › nested/cart.spec.ts › opens";
+  const items = normalize(JSON.stringify([...web, other, "w › cart.spec.ts › opens"]));
+  for (const kind of ["playwright", "custom"] as const) {
+    for (const pattern of ["[web] › **", "[web] › **/cart.spec.ts › *"]) {
+      assert.deepEqual(matchAlways(items, [pattern], kind), { ids: new Set(web), unmatched: [] });
+    }
+    assert.deepEqual(matchAlways(items, ["[web] › *"], kind).ids, new Set([web[0]]));
+    assert.deepEqual(matchAlways(items, ["[*] › **"], kind).ids, new Set([...web, other]));
+    assert.deepEqual(matchAlways(items, ["[absent] › **"], kind).unmatched, [1]);
+  }
+});
+test("literal routes retain slash-containing titles even when a sibling matches the raw rule", () => {
+  for (const prefix of ["", "[web] › "]) {
+    const path = `${prefix}app/[slug]/cart.spec.ts › `;
+    const titles = [`${path}simple`, `${path}loads /api/items`];
+    const items = normalize(
+      JSON.stringify([
+        ...titles,
+        `${prefix}app/[slug]/deep/cart.spec.ts › another`,
+        `${prefix}app/s/cart.spec.ts › simple`,
+        `${prefix}app/s/cart.spec.ts › loads /api/items`,
+      ]),
+    );
+    for (const kind of ["playwright", "custom"] as const) {
+      assert.deepEqual(matchAlways(items, [`${prefix}app/[slug]/*`], kind).ids, new Set(titles));
+      assert.deepEqual(matchAlways(items, [`${path}*`], kind), {
+        ids: new Set(titles),
+        unmatched: [],
+      });
+      assert.deepEqual(matchAlways(items, [`${path}loads /api/*`], kind).ids, new Set([titles[1]]));
+    }
+  }
+});
 test("selecting a mandatory serial step includes its prerequisite with the original ID", () => {
   const items = normalize(
     JSON.stringify([

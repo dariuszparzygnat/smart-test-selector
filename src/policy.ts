@@ -15,11 +15,12 @@ export function runnerTier(kind: FilterKind, config: Pick<Config, "file" | "comm
 
 export type Rules = Pick<Config, "min" | "threshold" | "always">;
 export type Proposal = { ids: string[]; reasons: Record<string, string[]> };
+const projectPrefix = /^\[([^\]]+)\] › /;
 // Preserve directories in pytest and Playwright file prefixes. Slashes
 // in the remaining title or argument list are data. NUL is invalid in IDs.
 function titleGlob(value: string, plainTitle: boolean) {
   if (plainTitle) return value.replaceAll("/", "\0");
-  const project = value.match(/^\[[^\]]+\] › /)?.[0].length ?? 0;
+  const project = value.match(projectPrefix)?.[0].length ?? 0;
   const rest = value.slice(project);
   const separator = rest.search(/::| › /);
   const marker = separator >= 0 ? separator : rest.search(/[([\s]/);
@@ -36,37 +37,46 @@ export function matchAlways(tests: TestCase[], patterns: string[], kind?: Filter
       ids.add(pattern);
       continue;
     }
+    // Playwright's project is a separate field. Keep ** at the start
+    // of a file pattern so it can match zero or more directories.
+    const prefix =
+      !kind || kind === "playwright" || kind === "custom" ? pattern.match(projectPrefix) : null;
+    const project = prefix?.[1] ? compileGlob(prefix[1].replaceAll("/", "\0")) : undefined;
+    const rest = pattern.slice(prefix?.[0].length ?? 0);
     // A wildcard immediately followed by '(' starts an extglob in Node.
     // Swift function identifiers also use literal argument lists.
-    const glob = pattern.replace(/\(([^()/]*:|)\)$/, "[(]$1[)]");
+    const glob = rest.replace(/\(([^()/]*:|)\)$/, "[(]$1[)]");
     const plainTitle =
       kind === "jest" ||
       kind === "vstest" ||
       kind === "mtp" ||
-      ((!kind || kind === "custom") && !glob.includes("/"));
+      ((!kind || kind === "custom") && !project && !glob.includes("/"));
     const title = titleGlob(glob, plainTitle)
       .replace(/^\[([^\]]+)\] › /, "[[]$1[]] › ")
       .replace(/\[\*\]$/, "[[]*[]]");
-    let matched = false;
-    // Prefer a real literal route over an incidental character-class hit
-    // (e.g. app/s when the rule refers to app/[slug]).
-    const route = routeGlob(glob);
-    if (route) {
+    // Both passes must collect every matching title before deciding
+    // whether a literal route takes precedence over a character class.
+    const collect = (compile: typeof compileGlob | typeof routeGlob) => {
+      const rawPattern = compile(glob);
+      if (!rawPattern) return false;
+      // A file wildcard such as app/[slug]/* has no title delimiter.
+      // Keep its route intact when matching an ID with a normalized title.
+      const titlePattern = title === glob ? rawPattern : (compile(title) ?? rawPattern);
+      let matched = false;
       for (const id of known) {
-        if (!route.match(id)) continue;
+        let value = id;
+        if (project) {
+          const part = id.match(projectPrefix);
+          if (!part?.[1] || !project(part[1].replaceAll("/", "\0"))) continue;
+          value = id.slice(part[0].length);
+        }
+        if (!rawPattern(value) && !titlePattern(titleGlob(value, plainTitle))) continue;
         ids.add(id);
         matched = true;
       }
-      if (matched) continue;
-    }
-    const rawPattern = compileGlob(glob);
-    const titlePattern = compileGlob(title);
-    for (const id of known) {
-      if (!rawPattern(id) && !titlePattern(titleGlob(id, plainTitle))) continue;
-      ids.add(id);
-      matched = true;
-    }
-    if (!matched) unmatched.push(index + 1);
+      return matched;
+    };
+    if (!collect(routeGlob) && !collect(compileGlob)) unmatched.push(index + 1);
   }
   return { ids, unmatched };
 }

@@ -114,6 +114,74 @@ test("Playwright reporter round-trips one exact test in one project without a br
   assert.match(output, /Total: 1 test in 1 file/);
 });
 
+test("mandatory Playwright project and route rules survive a real filtered run", async (t) => {
+  const { write, commit, temp, root, env } = fixture(t);
+  const pkg = resolve("node_modules/@playwright/test");
+  const invoke = (...args: string[]) =>
+    execFileSync(process.execPath, [join(pkg, "cli.js"), "test", ...args], {
+      cwd: root,
+      env,
+      encoding: "utf8",
+    });
+  write(
+    "playwright.config.js",
+    "module.exports={workers:1,projects:[{name:'web'},{name:'mobile'}]}",
+  );
+  const imports = `const {test}=require(${JSON.stringify(pkg)});`;
+  write("baseline.spec.js", `${imports}test("baseline",()=>{});`);
+  write(
+    "app/[slug]/cart.spec.js",
+    `${imports}test("simple",()=>{});test("loads /api/items",()=>{});`,
+  );
+  write("app/s/cart.spec.js", `${imports}test("other",()=>{});`);
+  write("src/cart.js", "exports.price = 1;");
+  const base = commit();
+  write("src/cart.js", "exports.price = 2;");
+  commit();
+  invoke("--list", `--reporter=${resolve("examples/playwright-inventory.mjs")}`);
+  const route = [
+    "[web] › app/[slug]/cart.spec.js › simple",
+    "[web] › app/[slug]/cart.spec.js › loads /api/items",
+  ];
+  const web = [
+    ...route,
+    "[web] › baseline.spec.js › baseline",
+    "[web] › app/s/cart.spec.js › other",
+  ];
+  const baseline = "[mobile] › baseline.spec.js › baseline";
+  for (const [pattern, mandatory] of [
+    ["[web] › **", web],
+    ["[web] › app/[slug]/cart.spec.js › *", route],
+  ] as const) {
+    const { decision, dir } = await select(
+      config({
+        framework: "playwright",
+        base,
+        mode: "select",
+        "share-code-paths": "src",
+        "allow-experimental": "true",
+        "min-tests": "1",
+        "always-include": pattern,
+        "tests-file": join(temp, "playwright-tests.json"),
+      }),
+      "offline-key",
+      {
+        env,
+        run,
+        now: Date.now,
+        score: async ({ tests }) =>
+          new Map(tests.map(({ id }) => [id, id === baseline ? 0.9 : 0.1])),
+      },
+    );
+    assert.equal(decision.reason, "subset");
+    assert.deepEqual(new Set(decision.proposal?.ids), new Set([baseline, ...mandatory]));
+    for (const id of mandatory) assert.deepEqual(decision.proposal?.reasons[id], ["mandatory"]);
+    writeFileSync(join(dir, "selected.txt"), `${decision.proposal?.ids.join("\n")}\n`);
+    const result = JSON.parse(invoke("--reporter=json", ...(decision.args ?? [])));
+    assert.equal(result.stats.expected, mandatory.length + 1);
+    assert.equal(result.stats.skipped, 0);
+  }
+});
 test("README tables and snippets agree with the metadata", () => {
   const readme = readFileSync("README.md", "utf8");
   const manifest = yaml("action.yml");

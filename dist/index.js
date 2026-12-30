@@ -25587,7 +25587,9 @@ function escapeRoutes(pattern) {
 function routeGlob(pattern) {
   const raw = pattern.replaceAll("\\", "\\\\");
   const routes = escapeRoutes(raw);
-  return routes === raw ? void 0 : compile(routes);
+  if (routes === raw) return;
+  const rule = compile(routes);
+  return (value) => rule.match(value);
 }
 function glob(pattern) {
   const raw = pattern.replaceAll("\\", "\\\\");
@@ -32326,9 +32328,10 @@ var stableNativeRunners = /* @__PURE__ */ new Set();
 function runnerTier(kind, config2) {
   return !config2.file && !config2.command && stableNativeRunners.has(kind) ? "stable" : "experimental";
 }
+var projectPrefix = /^\[([^\]]+)\] › /;
 function titleGlob(value, plainTitle) {
   if (plainTitle) return value.replaceAll("/", "\0");
-  const project = value.match(/^\[[^\]]+\] › /)?.[0].length ?? 0;
+  const project = value.match(projectPrefix)?.[0].length ?? 0;
   const rest = value.slice(project);
   const separator = rest.search(/::| › /);
   const marker = separator >= 0 ? separator : rest.search(/[([\s]/);
@@ -32345,27 +32348,31 @@ function matchAlways(tests, patterns, kind) {
       ids.add(pattern);
       continue;
     }
-    const glob2 = pattern.replace(/\(([^()/]*:|)\)$/, "[(]$1[)]");
-    const plainTitle = kind === "jest" || kind === "vstest" || kind === "mtp" || (!kind || kind === "custom") && !glob2.includes("/");
+    const prefix = !kind || kind === "playwright" || kind === "custom" ? pattern.match(projectPrefix) : null;
+    const project = prefix?.[1] ? glob(prefix[1].replaceAll("/", "\0")) : void 0;
+    const rest = pattern.slice(prefix?.[0].length ?? 0);
+    const glob2 = rest.replace(/\(([^()/]*:|)\)$/, "[(]$1[)]");
+    const plainTitle = kind === "jest" || kind === "vstest" || kind === "mtp" || (!kind || kind === "custom") && !project && !glob2.includes("/");
     const title = titleGlob(glob2, plainTitle).replace(/^\[([^\]]+)\] › /, "[[]$1[]] \u203A ").replace(/\[\*\]$/, "[[]*[]]");
-    let matched = false;
-    const route = routeGlob(glob2);
-    if (route) {
+    const collect = (compile2) => {
+      const rawPattern = compile2(glob2);
+      if (!rawPattern) return false;
+      const titlePattern = title === glob2 ? rawPattern : compile2(title) ?? rawPattern;
+      let matched = false;
       for (const id of known) {
-        if (!route.match(id)) continue;
+        let value = id;
+        if (project) {
+          const part = id.match(projectPrefix);
+          if (!part?.[1] || !project(part[1].replaceAll("/", "\0"))) continue;
+          value = id.slice(part[0].length);
+        }
+        if (!rawPattern(value) && !titlePattern(titleGlob(value, plainTitle))) continue;
         ids.add(id);
         matched = true;
       }
-      if (matched) continue;
-    }
-    const rawPattern = glob(glob2);
-    const titlePattern = glob(title);
-    for (const id of known) {
-      if (!rawPattern(id) && !titlePattern(titleGlob(id, plainTitle))) continue;
-      ids.add(id);
-      matched = true;
-    }
-    if (!matched) unmatched.push(index + 1);
+      return matched;
+    };
+    if (!collect(routeGlob) && !collect(glob)) unmatched.push(index + 1);
   }
   return { ids, unmatched };
 }

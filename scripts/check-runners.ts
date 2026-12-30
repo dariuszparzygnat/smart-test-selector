@@ -1110,6 +1110,26 @@ public class NamedCases {
           writeFileSync(join(cwd, "Session.ts"), "const ttl=300\n");
           commitFiles("Session.ts");
           expectFull({ INPUT_BASE: prior }, "discovery-failed");
+          // A time-limited ignore can expire between discovery and execution.
+          // Run the fixture to establish that NUnit actually re-enables it.
+          writeFileSync(
+            cart,
+            `${original}
+public class TimedCases {
+    [Test, Ignore("temporary", Until = "2020-01-01")] public void Expired() { }
+}
+`,
+          );
+          const timedBase = commitFiles("CartTests.cs");
+          writeFileSync(join(cwd, "Session.ts"), "const ttl=350\n");
+          commitFiles("Session.ts");
+          exec("dotnet", ["build", "--no-restore", "-v:q"]);
+          const full = exec("dotnet", ["vstest", dll, "--Logger:console;verbosity=detailed"]);
+          assert.match(full, /Passed .*Expired/);
+          expectFull(
+            { INPUT_BASE: timedBase, "INPUT_ALWAYS-INCLUDE": "Probe.TimedCases.Expired" },
+            "discovery-failed",
+          );
         }
         if (runner === "Xunit") {
           assert.ok("Probe.CartTests.Opens" in report.scores);

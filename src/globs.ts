@@ -18,7 +18,9 @@ function escapeRoutes(pattern: string) {
 export function routeGlob(pattern: string) {
   const raw = pattern.replaceAll("\\", "\\\\");
   const routes = escapeRoutes(raw);
-  return routes === raw ? undefined : compile(routes);
+  if (routes === raw) return;
+  const rule = compile(routes);
+  return (value: string) => rule.match(value);
 }
 
 // Repository paths use "/" on all hosts. A backslash in a test ID (such

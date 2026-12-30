@@ -36,9 +36,17 @@ static class SelectorSkips
         {
             var type = attribute.AttributeType;
             var name = type.FullName;
+            // NUnit evaluates Until at run time. A temporary ignore may
+            // already have expired or expire between listing and execution.
+            if (IsA(type, "NUnit.Framework.IgnoreAttribute"))
+            {
+                if (attribute.NamedArguments.Any(a => a.MemberName == "Until"))
+                    throw new InvalidDataException("Conditional NUnit ignore");
+                return true;
+            }
             if (TUnitSkip(attribute) ||
                 IsA(type, "Microsoft.VisualStudio.TestTools.UnitTesting.IgnoreAttribute") ||
-                IsA(type, "NUnit.Framework.IgnoreAttribute") || IsA(type, "NUnit.Framework.ExplicitAttribute"))
+                IsA(type, "NUnit.Framework.ExplicitAttribute"))
                 return true;
             if (IsA(type, "NUnit.Framework.PlatformAttribute") || IsA(type, "NUnit.Framework.CultureAttribute") ||
                 IsA(type, "Microsoft.VisualStudio.TestTools.UnitTesting.ConditionAttribute") ||
