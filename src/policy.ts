@@ -1,7 +1,7 @@
 import { glob as compileGlob } from "./globs.ts";
 import type { Config } from "./config.ts";
 import type { TestCase } from "./inventory.ts";
-import type { FilterKind } from "./adapters/types.ts";
+import type { FilterKind, Inventory } from "./adapters/types.ts";
 
 export type Rules = Pick<Config, "min" | "threshold" | "always">;
 export type Proposal = { ids: string[]; reasons: Record<string, string[]> };
@@ -48,6 +48,20 @@ export function matchAlways(tests: TestCase[], patterns: string[], kind?: Filter
     if (!matched) unmatched.push(index + 1);
   }
   return { ids, unmatched };
+}
+
+// Falling back to file filters must preserve both full-name and path rules.
+// Match each title once, then include every file that declares it.
+export function matchInventoryRules({ tests, kind, jestCases }: Inventory, patterns: string[]) {
+  const files = matchAlways(tests, patterns, kind);
+  if (!jestCases || !patterns.length) return files;
+  const names = matchAlways(jestCases, patterns, "jest");
+  const paths = new Set(jestCases.filter((t) => names.ids.has(t.id)).map((t) => t.sourcePath));
+  for (const test of tests) {
+    if (test.sourcePath && paths.has(test.sourcePath)) files.ids.add(test.id);
+  }
+  const missed = new Set(names.unmatched);
+  return { ids: files.ids, unmatched: files.unmatched.filter((index) => missed.has(index)) };
 }
 
 export function required(

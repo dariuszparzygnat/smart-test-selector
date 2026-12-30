@@ -422,8 +422,6 @@ for (const [group, runner, title, total] of selected) {
         );
         assert.equal(json(results).numPassedTests, 1);
         assert.equal(json(results).testResults[0].assertionResults[0].status, "passed");
-        // A --listTests inventory uses paths even on Jest versions that also
-        // support individual test-name selection.
         const cli = join(moduleDir, "jest/bin/jest.js");
         writeFileSync(join(cwd, "other.test.cjs"), "test('checkout cart.1', () => {});");
         const duplicates = invoke({ SCORES: JSON.stringify({ "other.test.cjs": 0.9 }) });
@@ -433,6 +431,25 @@ for (const [group, runner, title, total] of selected) {
         js(cli, "--runInBand", "--json", `--outputFile=${results}`, ...duplicateArgs);
         assert.equal(json(results).numPassedTests, 1);
         assert.equal(basename(json(results).testResults[0].name), "other.test.cjs");
+        // A duplicate elsewhere changes the filter to paths. A full-name
+        // rule must still schedule the smoke test in its own file.
+        const smoke = join(cwd, "auth.test.cjs");
+        const disabled = join(cwd, "disabled.test.cjs");
+        writeFileSync(smoke, "test('sign in [smoke]', () => {});");
+        writeFileSync(disabled, "test.todo('not runnable');");
+        const mandatory = invoke({
+          "INPUT_ALWAYS-INCLUDE": "sign in [smoke]",
+          SCORES: JSON.stringify({ "other.test.cjs": 0.9, "disabled.test.cjs": 1 }),
+        });
+        const selected = json(mandatory["runner-args-file"]);
+        assert.deepEqual(selected, ["--runTestsByPath", "other.test.cjs", "auth.test.cjs"]);
+        assert.deepEqual(json(mandatory.report).unmatchedAlways, []);
+        js(cli, "--runInBand", "--json", `--outputFile=${results}`, ...selected);
+        assert.equal(json(results).numPassedTests, 2);
+        assert.equal(json(results).numPassedTestSuites, 2);
+        rmSync(smoke);
+        rmSync(disabled);
+        // Both remaining files are known to contain runnable tests.
         const exported = join(temp, "jest-files.json");
         writeFileSync(exported, js(cli, "--listTests", "--runInBand", "--json"));
         const files = invoke({

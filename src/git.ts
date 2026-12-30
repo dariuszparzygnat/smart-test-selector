@@ -84,13 +84,15 @@ const diff = [
   "--find-renames",
   "--ignore-submodules=none",
 ];
-export async function checkTrackedFiles(run: Run, root: string) {
+export async function checkCheckout(run: Run, root: string, expectedHead: string) {
   const status = await run(
     "git",
     [
       "--no-optional-locks",
       "status",
-      "--porcelain=v1",
+      "--porcelain=v2",
+      "--branch",
+      "--no-ahead-behind",
       "-z",
       "--untracked-files=no",
       "--ignore-submodules=none",
@@ -99,7 +101,12 @@ export async function checkTrackedFiles(run: Run, root: string) {
     128 * 1024,
     10_000,
   );
-  if (status) throw new UnsafeChange("dirty-checkout");
+  // A clean checkout can still be a different commit after a discovery hook.
+  // Read HEAD and tracked changes from the same NUL-delimited status result.
+  const records = status.split("\0");
+  if (!records.includes(`# branch.oid ${expectedHead}`)) throw new UnsafeChange("checkout-changed");
+  if (records.some((record) => record && !record.startsWith("# ")))
+    throw new UnsafeChange("dirty-checkout");
 }
 
 // A rule need not match this particular diff. Warn only when neither a

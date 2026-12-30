@@ -21,6 +21,8 @@ export type FilterKind =
 export type Inventory = {
   tests: TestCase[];
   kind: FilterKind;
+  // Runnable assertions retained locally when duplicate names require Jest file filters.
+  jestCases?: TestCase[];
   pytestConfig?: string;
   sharedSources?: ReadonlySet<string>;
   requiredProjects?: string[][];

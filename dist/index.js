@@ -23387,22 +23387,7 @@ var jest = {
     const path = join5(ctx.dir, "jest.json");
     const bin = cli(ctx.cwd, "jest", "bin/jest.js");
     const help = await ctx.run(projectNode(), [bin, "--help"], ctx.cwd);
-    if (!/--collectTests\b/.test(help)) {
-      if (!/--listTests\b/.test(help) || !/--runTestsByPath\b/.test(help)) throw new Unsupported();
-      const files2 = JSON.parse(
-        await ctx.run(
-          projectNode(),
-          [bin, "--listTests", "--json", "--runInBand", "--watch=false"],
-          ctx.cwd
-        )
-      );
-      if (!Array.isArray(files2)) invalid();
-      const rows = files2.map((file) => {
-        const { path: path2, local } = source(ctx, file);
-        return { id: local, name: path2, sourcePath: path2 };
-      });
-      return { kind: "jest-files", tests: normalize(JSON.stringify(rows)) };
-    }
+    if (!/--collectTests\b/.test(help)) throw new Unsupported();
     await ctx.run(
       projectNode(),
       [bin, "--collectTests", "--json", "--runInBand", "--watch=false", `--outputFile=${path}`],
@@ -23439,7 +23424,12 @@ var jest = {
     if (seen.size !== tests.length) {
       if (!/--runTestsByPath\b/.test(help)) throw new Unsupported();
       const rows = [...files].map(([id, path2]) => ({ id, name: path2, sourcePath: path2 }));
-      return { kind: "jest-files", tests: normalize(JSON.stringify(rows)), sharedSources };
+      return {
+        kind: "jest-files",
+        tests: normalize(JSON.stringify(rows)),
+        sharedSources,
+        jestCases: tests
+      };
     }
     return { kind: "jest", tests: normalize(JSON.stringify(tests)), sharedSources };
   }
@@ -31869,13 +31859,15 @@ var diff = [
   "--find-renames",
   "--ignore-submodules=none"
 ];
-async function checkTrackedFiles(run2, root) {
+async function checkCheckout(run2, root, expectedHead) {
   const status = await run2(
     "git",
     [
       "--no-optional-locks",
       "status",
-      "--porcelain=v1",
+      "--porcelain=v2",
+      "--branch",
+      "--no-ahead-behind",
       "-z",
       "--untracked-files=no",
       "--ignore-submodules=none"
@@ -31884,7 +31876,10 @@ async function checkTrackedFiles(run2, root) {
     128 * 1024,
     1e4
   );
-  if (status) throw new UnsafeChange("dirty-checkout");
+  const records = status.split("\0");
+  if (!records.includes(`# branch.oid ${expectedHead}`)) throw new UnsafeChange("checkout-changed");
+  if (records.some((record2) => record2 && !record2.startsWith("# ")))
+    throw new UnsafeChange("dirty-checkout");
 }
 async function unmatchedPaths(run2, root, changed, config2) {
   const paths = changed.flatMap((change) => change.paths);
@@ -32235,6 +32230,17 @@ function matchAlways(tests, patterns, kind) {
   }
   return { ids, unmatched };
 }
+function matchInventoryRules({ tests, kind, jestCases }, patterns) {
+  const files = matchAlways(tests, patterns, kind);
+  if (!jestCases || !patterns.length) return files;
+  const names = matchAlways(jestCases, patterns, "jest");
+  const paths = new Set(jestCases.filter((t2) => names.ids.has(t2.id)).map((t2) => t2.sourcePath));
+  for (const test of tests) {
+    if (test.sourcePath && paths.has(test.sourcePath)) files.ids.add(test.id);
+  }
+  const missed = new Set(names.unmatched);
+  return { ids: files.ids, unmatched: files.unmatched.filter((index) => missed.has(index)) };
+}
 function required(tests, changed, rules, always = matchAlways(tests, rules.always).ids) {
   const result = /* @__PURE__ */ new Map();
   for (const { id } of tests) {
@@ -32332,7 +32338,7 @@ async function select(config2, key, deps = { run, now: Date.now, env: process.en
     if (config2.fullPaths.includes("")) return finish("invalid-force-full-paths");
     const rev = await revisions(run2, root, config2, pr);
     data.revisions = rev;
-    await checkTrackedFiles(run2, root);
+    await checkCheckout(run2, root, rev.head);
     const changed = await changes(run2, root, rev, config2.fullPaths);
     if (!changed.length) return finish("empty-diff");
     data.unmatchedPaths = await unmatchedPaths(run2, root, changed, config2);
@@ -32345,7 +32351,7 @@ async function select(config2, key, deps = { run, now: Date.now, env: process.en
       (t2) => t2.name.includes(key) || t2.id.includes(key) || sensitive(t2.name) || sensitive(t2.id)
     ))
       return finish("unsafe-change");
-    const always = matchAlways(tests, config2.always, kind);
+    const always = matchInventoryRules(inv, config2.always);
     data.unmatchedAlways = always.unmatched;
     if (config2.min >= tests.length) return finish("minimum-covers-all");
     failure = "unsafe-change";
@@ -32355,7 +32361,7 @@ async function select(config2, key, deps = { run, now: Date.now, env: process.en
     const must = required(tests, mandatory, config2, always.ids);
     if (must.size === tests.length) return finish("mandatory-all");
     const state = await context(run2, root, rev, changed, production);
-    await checkTrackedFiles(run2, root);
+    await checkCheckout(run2, root, rev.head);
     if (state.patch.includes(key) || state.paths.some((path) => path.includes(key)) || await containsSecret([
       config2.model,
       ...state.paths,
@@ -32395,16 +32401,15 @@ async function select(config2, key, deps = { run, now: Date.now, env: process.en
     if (kind === "pytest" && inv.pytestConfig) args.unshift("-c", inv.pytestConfig);
     if (args.some((arg) => /[\r\n\0]/.test(arg)) || Buffer.byteLength(JSON.stringify(args)) > (process.platform === "win32" ? 2e4 : 96e3))
       return finish("unsafe-filter");
-    if (kind === "vitest") {
-      await checkVitestFiles(args, inv);
-      if (inv.listVitestLocations) await checkTrackedFiles(run2, root);
-    }
+    if (kind === "vitest") await checkVitestFiles(args, inv);
+    await checkCheckout(run2, root, rev.head);
     if (config2.mode === "select") data.args = args;
     return finish(config2.mode === "select" ? "subset" : "shadow");
   } catch (error2) {
     if (error2 instanceof ConfigurationError) throw error2;
     if (error2 instanceof Untrusted) return finish("untrusted-pr");
     if (error2 instanceof UnsafeChange) {
+      data.proposal = void 0;
       data.detail = error2.code;
       return finish("unsafe-change");
     }

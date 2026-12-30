@@ -104,17 +104,20 @@ export default class Inventory {
     }
     // Exported paths are relative to the listing step. Keep that directory
     // relative to the checkout so a different runner can verify it too.
-    const inventory = this.sharedSources.size
-      ? {
-          format: "playwright-v1",
-          directory: process.env.GITHUB_WORKSPACE
-            ? posix(relative(realpathSync(process.env.GITHUB_WORKSPACE), process.cwd()))
-            : undefined,
-          tests: this.rows,
-          sharedSources: [...this.sharedSources],
-          requiredProjects: this.requiredProjects,
-        }
-      : this.rows;
+    const directory = process.env.GITHUB_WORKSPACE
+      ? posix(relative(realpathSync(process.env.GITHUB_WORKSPACE), process.cwd()))
+      : undefined;
+    // A bare array is safe only when the listing is known to be at the root.
+    const inventory =
+      this.sharedSources.size || directory !== ""
+        ? {
+            format: "playwright-v1",
+            directory,
+            tests: this.rows,
+            sharedSources: [...this.sharedSources],
+            requiredProjects: this.requiredProjects,
+          }
+        : this.rows;
     writeFileSync(
       join(process.env.RUNNER_TEMP, "playwright-tests.json"),
       JSON.stringify(inventory),

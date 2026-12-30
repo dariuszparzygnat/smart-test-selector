@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { projectNode } from "../src/adapters/javascript.ts";
+import { Unsupported } from "../src/adapters/types.ts";
 import { inventory } from "../src/discovery.ts";
 import { childEnvironment, run } from "../src/runtime.ts";
 import { config, fixture } from "./helpers.ts";
@@ -62,10 +63,15 @@ test("JS discovery uses the first executable node on the project PATH", async (t
   const previous = process.env.PATH;
   try {
     process.env.PATH = dir;
-    await inventory(config(), root, temp, temp, async (cmd, args) => {
-      assert.equal(cmd, node);
-      return args.includes("--help") ? "--listTests --runTestsByPath" : '["cart.test.js"]';
-    });
+    const calls: string[] = [];
+    await assert.rejects(
+      inventory(config(), root, temp, temp, async (cmd) => {
+        calls.push(cmd);
+        return "--listTests --runTestsByPath";
+      }),
+      Unsupported,
+    );
+    assert.deepEqual(calls, [node]);
   } finally {
     process.env.PATH = previous;
   }

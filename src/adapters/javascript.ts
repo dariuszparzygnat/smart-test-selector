@@ -213,24 +213,10 @@ export const jest: Adapter = {
   async list(ctx) {
     const path = join(ctx.dir, "jest.json");
     const bin = cli(ctx.cwd, "jest", "bin/jest.js");
-    // Older Jest versions can ignore unknown flags. Never invoke them in test mode.
+    // --listTests lists paths even for suites made up entirely of skips or
+    // todos. Older Jest can ignore unknown flags and execute test bodies.
     const help = await ctx.run(projectNode(), [bin, "--help"], ctx.cwd);
-    if (!/--collectTests\b/.test(help)) {
-      if (!/--listTests\b/.test(help) || !/--runTestsByPath\b/.test(help)) throw new Unsupported();
-      const files: unknown = JSON.parse(
-        await ctx.run(
-          projectNode(),
-          [bin, "--listTests", "--json", "--runInBand", "--watch=false"],
-          ctx.cwd,
-        ),
-      );
-      if (!Array.isArray(files)) invalid();
-      const rows = files.map((file) => {
-        const { path, local } = source(ctx, file);
-        return { id: local, name: path, sourcePath: path };
-      });
-      return { kind: "jest-files", tests: normalize(JSON.stringify(rows)) };
-    }
+    if (!/--collectTests\b/.test(help)) throw new Unsupported();
     await ctx.run(
       projectNode(),
       [bin, "--collectTests", "--json", "--runInBand", "--watch=false", `--outputFile=${path}`],
@@ -276,13 +262,18 @@ export const jest: Adapter = {
       // validated collection, including only files with runnable tests.
       if (!/--runTestsByPath\b/.test(help)) throw new Unsupported();
       const rows = [...files].map(([id, path]) => ({ id, name: path, sourcePath: path }));
-      return { kind: "jest-files", tests: normalize(JSON.stringify(rows)), sharedSources };
+      return {
+        kind: "jest-files",
+        tests: normalize(JSON.stringify(rows)),
+        sharedSources,
+        jestCases: tests,
+      };
     }
     return { kind: "jest", tests: normalize(JSON.stringify(tests)), sharedSources };
   },
 };
-// The reporter uses a tagged object when it needs to retain source paths
-// for support projects. Both native and file-only discovery consume it.
+// The tagged export retains the listing directory and protected sources
+// for both native and file-only discovery.
 export function playwrightExport(raw: string, root: string, cwd: string) {
   if (!raw.trimStart().startsWith("{")) return;
   const data: unknown = JSON.parse(raw);

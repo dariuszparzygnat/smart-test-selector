@@ -290,37 +290,116 @@ test("Go groups names across packages and rejects partial listing or runner outp
   assert.throws(() => filterArgs("junit", ["--scan-classpath"], ""));
   assert.deepEqual(filterArgs("go", ["TestABC", "TestA"], ""), ["-run", "^(TestABC|TestA)$"]);
 });
-test("older Jest discovers files without ever trying a test execution command", async (t) => {
-  const { root, write, temp } = fixture(t);
+test("Jest without assertion collection cannot select a skipped-only file", async (t) => {
+  const { write, commit, env } = fixture(t);
   write("package.json", '{"jest":{}}');
   write("node_modules/jest/package.json", '{"name":"jest"}');
+  write("skipped.test.js", "test.todo('later');");
+  write("active.test.js", "test('works', () => {});");
+  const base = commit();
+  write("lib.js", "export const total = 2;");
+  commit();
   const commands: string[][] = [];
-  const inv = await inventory(config(), root, temp, temp, async (_node, args) => {
-    commands.push(args.slice(1));
-    return args.includes("--help")
-      ? "--listTests --runTestsByPath"
-      : JSON.stringify([join(root, "a b.test.js")]);
-  });
-  assert.equal(inv.kind, "jest-files");
-  assert.deepEqual(commands, [
-    ["--help"],
-    ["--listTests", "--json", "--runInBand", "--watch=false"],
+  let scored = false;
+  const { decision } = await select(
+    config({ base, mode: "select", "min-tests": "1" }),
+    "offline-key",
+    {
+      env,
+      now: Date.now,
+      run: async (cmd, args, ...rest) => {
+        if (cmd === "git") return run(cmd, args, ...rest);
+        commands.push(args.slice(1));
+        return args.includes("--help")
+          ? "--listTests --runTestsByPath"
+          : JSON.stringify(["skipped.test.js", "active.test.js"]);
+      },
+      score: async () => {
+        scored = true;
+        return new Map([
+          ["skipped.test.js", 0.9],
+          ["active.test.js", 0.1],
+        ]);
+      },
+    },
+  );
+  assert.equal(decision.reason, "unsupported-framework");
+  assert.equal(decision.args, undefined);
+  assert.equal(scored, false);
+  assert.deepEqual(commands, [["--help"]]);
+});
+
+test("Jest duplicate-name fallback preserves mandatory titles, globs and file rules", async (t) => {
+  const { write, commit, env } = fixture(t);
+  write("app/package.json", '{"jest":{}}');
+  write("app/node_modules/jest/package.json", '{"name":"jest"}');
+  const base = commit();
+  write("lib.js", "export const total = 2;");
+  commit();
+  const cases = [
+    ["cart.test.js", "repeated"],
+    ["other.test.js", "repeated"],
+    ["auth.test.js", "sign in [smoke]"],
+    ["api.test.js", "fetch /users/me"],
+    ["file.test.js", "by path"],
+    ["extra.test.js", "unrelated"],
+  ] as const;
+  const check = async (always: string) => {
+    const { decision } = await select(
+      config({
+        base,
+        mode: "select",
+        "working-directory": "app",
+        "min-tests": "1",
+        "always-include": always,
+      }),
+      "offline-key",
+      {
+        env,
+        now: Date.now,
+        run: async (cmd, args, ...rest) => {
+          if (cmd === "git") return run(cmd, args, ...rest);
+          if (args.includes("--help")) return "--collectTests --runTestsByPath";
+          const output = args
+            .find((arg) => arg.startsWith("--outputFile="))
+            ?.slice("--outputFile=".length);
+          assert.ok(output);
+          writeFileSync(
+            output,
+            JSON.stringify({
+              success: true,
+              wasInterrupted: false,
+              numFailedTestSuites: 0,
+              numTotalTests: cases.length,
+              testResults: cases.map(([name, fullName]) => ({
+                name,
+                assertionResults: [{ status: "passed", wouldRun: true, fullName }],
+              })),
+            }),
+          );
+          return "";
+        },
+        score: async ({ tests }) =>
+          new Map(tests.map(({ id }) => [id, id === "cart.test.js" ? 0.9 : 0.1])),
+      },
+    );
+    assert.equal(decision.reason, "subset");
+    assert.equal(decision.runner, "jest-files");
+    return decision;
+  };
+  const result = await check("sign in [smoke]\nfetch *\nfile.test.js\nmissing");
+  assert.deepEqual(result.unmatchedAlways, [4]);
+  assert.deepEqual(result.args, [
+    "--runTestsByPath",
+    "cart.test.js",
+    "api.test.js",
+    "auth.test.js",
+    "file.test.js",
   ]);
-  assert.deepEqual(
-    filterArgs(
-      inv.kind,
-      inv.tests.map((t) => t.id),
-      "",
-    ),
-    ["--runTestsByPath", "a b.test.js"],
-  );
-  await assert.rejects(
-    inventory(config(), root, temp, temp, async (_node, args) => {
-      assert.deepEqual(args.slice(1), ["--help"]);
-      return "unknown CLI";
-    }),
-    Unsupported,
-  );
+  assert.deepEqual(result.proposal?.reasons["auth.test.js"], ["mandatory"]);
+  const duplicate = await check("repeated");
+  assert.deepEqual(duplicate.args, ["--runTestsByPath", "cart.test.js", "other.test.js"]);
+  assert.deepEqual(duplicate.unmatchedAlways, []);
 });
 test("e2e excludes setup, preserves serial groups and rejects ambiguous rows", async (t) => {
   const { root, write, temp } = fixture(t);
@@ -840,7 +919,7 @@ test("Vitest refuses extra tasks and project-specific lines in a shared file", a
   await assert.rejects(check(2));
 });
 test("Vitest file verification shares the command budget without charging provider latency", async (t) => {
-  const { write, commit, env } = fixture(t);
+  const { write, commit, env, git } = fixture(t);
   write("package.json", '{"devDependencies":{"vitest":"*"}}');
   write("node_modules/vitest/package.json", '{"name":"vitest"}');
   write("src/cart.ts", "export const total = 1;\n");
@@ -851,40 +930,53 @@ test("Vitest file verification shares the command budget without charging provid
   t.mock.method(Date, "now", () => time);
   const budgets: (number | undefined)[] = [];
   const selected = "pkg/cart.test.js";
-  const { decision } = await select(
-    config({ base, head, mode: "select", "min-tests": "1", "discovery-timeout": "2" }),
-    "offline-key",
-    {
-      env,
-      now: Date.now,
-      run: async (cmd, args, cwd, limit, timeout, options) => {
-        if (cmd === "git") return run(cmd, args, cwd, limit, timeout, options);
-        budgets.push(timeout);
-        time += 100;
-        if (args.includes("--help"))
-          return args.includes("list") ? "--includeTaskLocation" : "  list [filters]";
-        const output = args.find((arg) => arg.startsWith("--json="))?.slice(7);
-        assert.ok(output);
-        const files = args.includes(`${selected}:3`)
-          ? [selected]
-          : [selected, "legacy/cart.test.js"];
-        const rows = files.map((file) => ({
-          file,
-          name: "cart",
-          location: { line: 3 },
-        }));
-        writeFileSync(output, JSON.stringify(rows));
-        return "";
+  const verify = (switchHead: boolean) =>
+    select(
+      config({ base, head, mode: "select", "min-tests": "1", "discovery-timeout": "2" }),
+      "offline-key",
+      {
+        env,
+        now: Date.now,
+        run: async (cmd, args, cwd, limit, timeout, options) => {
+          if (cmd === "git") return run(cmd, args, cwd, limit, timeout, options);
+          budgets.push(timeout);
+          time += 100;
+          if (args.includes("--help"))
+            return args.includes("list") ? "--includeTaskLocation" : "  list [filters]";
+          const output = args.find((arg) => arg.startsWith("--json="))?.slice(7);
+          assert.ok(output);
+          const filtered = args.includes(`${selected}:3`);
+          if (switchHead && filtered) git("switch", "--quiet", "--detach", base);
+          const files = filtered ? [selected] : [selected, "legacy/cart.test.js"];
+          const rows = files.map((file) => ({
+            file,
+            name: "cart",
+            location: { line: 3 },
+          }));
+          writeFileSync(output, JSON.stringify(rows));
+          return "";
+        },
+        score: async ({ tests }) => {
+          time += 2200;
+          return new Map(tests.map(({ id }) => [id, id === selected + ":3" ? 0.9 : 0.1]));
+        },
       },
-      score: async ({ tests }) => {
-        time += 2200;
-        return new Map(tests.map(({ id }) => [id, id === selected + ":3" ? 0.9 : 0.1]));
-      },
-    },
-  );
+    );
+  const { decision } = await verify(false);
   assert.equal(decision.reason, "subset");
   assert.deepEqual(decision.args, ["pkg/cart.test.js:3"]);
   assert.deepEqual(budgets, [2000, 1900, 1800, 1700]);
+  await t.test(
+    "a clean HEAD switch during filtered collection invalidates the subset",
+    async () => {
+      const changed = (await verify(true)).decision;
+      assert.equal(git("rev-parse", "HEAD"), base);
+      assert.equal(changed.reason, "unsafe-change");
+      assert.equal(changed.detail, "checkout-changed");
+      assert.equal(changed.proposal, undefined);
+      assert.equal(changed.args, undefined);
+    },
+  );
 });
 test("Swift and C# test edits always request everything, including mapped MTP and NUnit IDs", () => {
   for (const [path, id] of [

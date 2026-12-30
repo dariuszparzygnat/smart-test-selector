@@ -482,6 +482,43 @@ test("tracked edits before or during discovery decline scoring, including staged
   assert.equal(git("diff", "--cached", "--name-only"), "lib.ts");
 });
 
+test("a clean HEAD switch during discovery prevents scoring the stale diff", async (t) => {
+  const { git, write, commit, env } = fixture(t);
+  write("lib.ts", "before");
+  const base = commit();
+  write("lib.ts", "after");
+  const head = commit();
+  let scored = false;
+  const { decision } = await select(
+    config({
+      base,
+      head,
+      mode: "select",
+      "min-tests": "1",
+      "list-command": 'git switch --quiet --detach HEAD~1; echo \'["a","b"]\'',
+    }),
+    "offline-key",
+    {
+      run,
+      env,
+      now: Date.now,
+      score: async () => {
+        scored = true;
+        return new Map([
+          ["a", 0.9],
+          ["b", 0.1],
+        ]);
+      },
+    },
+  );
+  assert.equal(git("rev-parse", "HEAD"), base);
+  assert.equal(git("status", "--porcelain"), "");
+  assert.equal(decision.reason, "unsafe-change");
+  assert.equal(decision.detail, "checkout-changed");
+  assert.equal(decision.args, undefined);
+  assert.equal(scored, false);
+});
+
 test("ordinary files referenced by setupFiles or setupFilesAfterEnv are shared sources", async (t) => {
   const { root, git, write, commit } = fixture(t);
   for (const [file, setting] of [

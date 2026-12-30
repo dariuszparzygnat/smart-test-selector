@@ -5,6 +5,8 @@ import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { parse } from "yaml";
 import { parseInputs } from "../src/config.ts";
+import { select } from "../src/action.ts";
+import { run } from "../src/runtime.ts";
 import { inventory as discoverInventory, normalize } from "../src/discovery.ts";
 import { config, fixture } from "./helpers.ts";
 
@@ -220,6 +222,57 @@ test("Playwright refuses configured shards and leaves dependency projects to the
   assert.match(filtered, /clean\.spec/);
   assert.match(filtered, /cart\.spec/);
   assert.doesNotMatch(filtered, /other\.spec/);
+});
+
+test("nested Playwright exports make edited specs mandatory without skips or dependencies", async (t) => {
+  const { write, temp, root, env, commit } = fixture(t);
+  const directory = "apps/web";
+  const pkg = resolve("node_modules/@playwright/test");
+  const spec = (title: string) =>
+    `const {test}=require(${JSON.stringify(pkg)});test('${title}',async()=>{});`;
+  for (const name of ["cart", "extra", "search"]) write(`${directory}/${name}.spec.js`, spec(name));
+  const base = commit();
+  write(`${directory}/cart.spec.js`, spec("edited"));
+  commit();
+  execFileSync(
+    process.execPath,
+    [
+      join(pkg, "cli.js"),
+      "test",
+      "--list",
+      `--reporter=${resolve("examples/playwright-inventory.mjs")}`,
+    ],
+    { cwd: join(root, directory), env, stdio: "pipe" },
+  );
+  const file = join(temp, "playwright-tests.json");
+  const { decision } = await select(
+    config({
+      base,
+      mode: "select",
+      "min-tests": "1",
+      framework: "playwright",
+      "working-directory": directory,
+      "tests-file": file,
+    }),
+    "offline-key",
+    {
+      env,
+      now: Date.now,
+      run: async (cmd, ...args) => {
+        assert.equal(cmd, "git");
+        return run(cmd, ...args);
+      },
+      score: async ({ tests }) =>
+        new Map(tests.map(({ id }) => [id, id === "search.spec.js › search" ? 0.9 : 0.1])),
+    },
+  );
+  assert.equal(decision.reason, "subset", decision.detail);
+  assert.deepEqual(decision.proposal?.ids, ["search.spec.js › search", "cart.spec.js › edited"]);
+  assert.deepEqual(decision.proposal?.reasons["cart.spec.js › edited"], ["changed-test"]);
+  await assert.rejects(
+    discoverInventory(config({ "tests-file": file }), root, temp, temp, run),
+    /Invalid or incomplete inventory/,
+  );
 });
 
 test("Playwright support files can be outside the project but must stay in the checkout", async (t) => {
