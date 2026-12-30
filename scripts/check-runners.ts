@@ -40,7 +40,11 @@ const selected = plans.filter(
 assert.ok(selected.length);
 const json = (path: string) => JSON.parse(readFileSync(path, "utf8"));
 for (const [group, runner, title, total] of selected) {
-  const temp = realpathSync(mkdtempSync(join(tmpdir(), "selector-runners-")));
+  // Use the same native realpath as the Action. On Windows the OS temp
+  // path can contain an 8.3 alias that breaks Vitest's exact file lookup.
+  const temp = realpathSync.native(
+    mkdtempSync(join(process.env.RUNNER_TEMP || tmpdir(), "selector-runners-")),
+  );
   const cwd = join(temp, "test project");
   const profile = group === "dotnet" || group === "junit" ? group : runner;
   const classes = runner === "gradle" ? "build/classes/java/test" : "target/test-classes";

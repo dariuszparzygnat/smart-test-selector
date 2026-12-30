@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
+import { channel } from "node:diagnostics_channel";
 import { once } from "node:events";
 import { chmodSync, existsSync } from "node:fs";
 import { join } from "node:path";
@@ -74,6 +75,29 @@ test("JS discovery uses the first executable node on the project PATH", async (t
     assert.deepEqual(calls, [node]);
   } finally {
     process.env.PATH = previous;
+  }
+});
+
+test("cancellation is armed before spawn and cleaned up even on synchronous failure", async () => {
+  const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+  const counts = () => signals.map((signal) => process.listenerCount(signal));
+  const before = counts();
+  const events = channel("child_process");
+  const observed: number[][] = [];
+  const inspect = () => {
+    observed.push(counts());
+  };
+  events.subscribe(inspect);
+  try {
+    await run(process.execPath, ["-e", ""], process.cwd());
+    assert.deepEqual(observed, [before.map((count) => count + 1)]);
+    assert.deepEqual(counts(), before);
+    await assert.rejects(run("invalid\0command", [], process.cwd()), {
+      code: "ERR_INVALID_ARG_VALUE",
+    });
+    assert.deepEqual(counts(), before);
+  } finally {
+    events.unsubscribe(inspect);
   }
 });
 

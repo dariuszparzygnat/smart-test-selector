@@ -271,15 +271,26 @@ export const run: Run = (
 ) =>
   new Promise((accept, reject) => {
     const grouped = process.platform !== "win32";
-    const child = spawn(program, args, {
-      cwd,
-      env: childEnvironment(
-        process.env,
-        program === "git" && !options.profile ? { ...options, gitRoot: cwd } : options,
-      ),
-      stdio: ["ignore", "pipe", "pipe"],
-      detached: grouped,
-    });
+    const launch = () =>
+      spawn(program, args, {
+        cwd,
+        env: childEnvironment(
+          process.env,
+          program === "git" && !options.profile ? { ...options, gitRoot: cwd } : options,
+        ),
+        stdio: ["ignore", "pipe", "pipe"],
+        detached: grouped,
+      });
+    // The detached group can already be running before spawn returns.
+    // Register first so cancellation is queued for our signal handler.
+    const untrack = track(fail);
+    let child: ReturnType<typeof launch>;
+    try {
+      child = launch();
+    } catch (error) {
+      untrack();
+      throw error;
+    }
     const chunks: Buffer[] = [];
     let bytes = 0;
     let stopped = false;
@@ -308,7 +319,6 @@ export const run: Run = (
       reject(new Error("Command failed or exceeded its limits"));
     }
     const timer = setTimeout(fail, timeout);
-    const untrack = track(fail);
     child.on("error", fail);
     child.stdout.on("data", (chunk: Buffer) => {
       bytes += chunk.length;

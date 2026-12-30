@@ -22569,7 +22569,7 @@ function track(stop) {
 }
 var run = (program, args, cwd, limit = maxInventory, timeout = 6e4, options = {}) => new Promise((accept, reject) => {
   const grouped = process.platform !== "win32";
-  const child = spawn(program, args, {
+  const launch = () => spawn(program, args, {
     cwd,
     env: childEnvironment(
       process.env,
@@ -22578,6 +22578,14 @@ var run = (program, args, cwd, limit = maxInventory, timeout = 6e4, options = {}
     stdio: ["ignore", "pipe", "pipe"],
     detached: grouped
   });
+  const untrack = track(fail);
+  let child;
+  try {
+    child = launch();
+  } catch (error2) {
+    untrack();
+    throw error2;
+  }
   const chunks = [];
   let bytes = 0;
   let stopped = false;
@@ -22605,7 +22613,6 @@ var run = (program, args, cwd, limit = maxInventory, timeout = 6e4, options = {}
     reject(new Error("Command failed or exceeded its limits"));
   }
   const timer = setTimeout(fail, timeout);
-  const untrack = track(fail);
   child.on("error", fail);
   child.stdout.on("data", (chunk) => {
     bytes += chunk.length;
