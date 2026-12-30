@@ -72,6 +72,7 @@ test("detection is scoped, metadata-only and fails closed on mixed workspaces", 
       assert.equal(timeout, 7000);
       return '["a"]';
     },
+    {},
   );
   assert.equal(command.kind, "custom");
 });
@@ -180,12 +181,19 @@ test("Rust custom harness rejected before compiling or launching it", async (t) 
   write("Cargo.toml", "[[test]]\nharness = false");
   let calls = 0;
   await assert.rejects(
-    inventory(config(), root, temp, temp, async (command, args) => {
-      calls++;
-      assert.equal(command, "cargo");
-      assert.equal(args[0], "metadata");
-      return JSON.stringify({ packages: [{ manifest_path: join(root, "Cargo.toml") }] });
-    }),
+    inventory(
+      config(),
+      root,
+      temp,
+      temp,
+      async (command, args) => {
+        calls++;
+        assert.equal(command, "cargo");
+        assert.equal(args[0], "metadata");
+        return JSON.stringify({ packages: [{ manifest_path: join(root, "Cargo.toml") }] });
+      },
+      {},
+    ),
     Unsupported,
   );
   assert.equal(calls, 1);
@@ -441,15 +449,22 @@ test("Rust subtracts ignored tests per harness and rejects inconsistent or empty
     .map((row) => JSON.stringify(row))
     .join("\n");
   const collect = (ignored: string) =>
-    inventory(config(), root, temp, temp, async (cmd, args) => {
-      if (cmd === "cargo")
-        return args[0] === "metadata"
-          ? JSON.stringify({ packages: [{ manifest_path }] })
-          : messages;
-      assert.equal(cmd, "probe");
-      assert.ok(args.includes("--list"));
-      return args.includes("--ignored") ? ignored : "active: test\r\nunavailable: test\r\n";
-    });
+    inventory(
+      config(),
+      root,
+      temp,
+      temp,
+      async (cmd, args) => {
+        if (cmd === "cargo")
+          return args[0] === "metadata"
+            ? JSON.stringify({ packages: [{ manifest_path }] })
+            : messages;
+        assert.equal(cmd, "probe");
+        assert.ok(args.includes("--list"));
+        return args.includes("--ignored") ? ignored : "active: test\r\nunavailable: test\r\n";
+      },
+      {},
+    );
   assert.deepEqual(
     (await collect("unavailable: test\r\n")).tests.map((t) => t.id),
     ["active"],
@@ -498,7 +513,7 @@ test("Jest file exports use exact paths and refuse mixed formats or outside file
   const load = (ids: string[]) => {
     write("ids.json", JSON.stringify(ids));
     return inventory(
-      config({ framework: "jest", "tests-file": "ids.json" }),
+      config({ framework: "jest", "tests-file": "ids.json", "jest-inventory": "files" }),
       root,
       temp,
       temp,
@@ -515,7 +530,8 @@ test("Jest file exports use exact paths and refuse mixed formats or outside file
     ["tests/a.test.ts", "tests/b.test.cjs"],
   );
   assert.deepEqual(filterArgs(inv.kind, ids, ""), ["--runTestsByPath", ...ids]);
-  assert.equal((await load(["checkout adds", "checkout removes"])).kind, "jest");
+  await assert.rejects(load(["checkout adds", "checkout removes"]));
+  await assert.rejects(load(["missing.test.ts"]));
   await assert.rejects(load(["../other.test.js"]));
   await assert.rejects(load([...ids, "checkout adds"]));
 });
@@ -555,6 +571,9 @@ test("unsafe runner overrides force fallback before discovery", async (t) => {
     ["rust", "RUSTFLAGS"],
     ["pytest", "PYTEST_ADDOPTS"],
     ["rust", "CARGO_ENCODED_RUSTFLAGS"],
+    ["rust", "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS"],
+    ["rust", "CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS"],
+    ["pytest", "PYTHONPATH"],
   ] as const) {
     let calls = 0;
     await assert.rejects(
@@ -573,4 +592,76 @@ test("unsafe runner overrides force fallback before discovery", async (t) => {
     );
     assert.equal(calls, 0);
   }
+});
+test("discovery preserves CI even when explicitly false or empty without exposing other variables", () => {
+  for (const CI of ["true", "false", "", undefined]) {
+    const env = { CI, CI_TOKEN: "private" };
+    const child = childEnvironment(env, { profile: "vitest" });
+    assert.equal(child.CI, CI);
+    assert.equal(child.CI_TOKEN, undefined);
+    assert.equal(childEnvironment(env, { gitRoot: "/checkout" }).CI, undefined);
+  }
+});
+
+test("inherited VSTest cases in linked sources outside the project prevent a partial mapping", async (t) => {
+  const { root, write, commit } = fixture(t);
+  const path = "App.Tests/BasketTests.cs";
+  write(path, "namespace Probe; public class BasketTests { [Fact] public void Check() {} }");
+  const changed = [{ paths: [path], status: "M" }];
+  const inv: Inventory = {
+    kind: "vstest",
+    tests: normalize('["Probe.BasketTests.Check","Probe.DerivedTests.Check"]'),
+  };
+  write("Common/Reusable.cs", "namespace Probe; public class DerivedTests : BasketTests {}");
+  await mapSources(inv, changed, run, root, "App.Tests", commit());
+  assert.throws(() => evidence(changed, inv.tests), /unmapped-test/);
+});
+
+test("Jest full names that are also existing filenames require a declared inventory format", async (t) => {
+  const { root, temp, write } = fixture(t);
+  const ids = ["a.test.js", "b.test.js"];
+  write("a.test.js", "test('b.test.js', () => {})");
+  write("b.test.js", "test('a.test.js', () => {})");
+  write("names.json", JSON.stringify(ids));
+  const load = (mode: string) =>
+    inventory(
+      config({ framework: "jest", "tests-file": "names.json", "jest-inventory": mode }),
+      root,
+      temp,
+      temp,
+      async () => assert.fail(),
+    );
+  await assert.rejects(load(""));
+  const names = await load("names");
+  assert.equal(names.kind, "jest");
+  assert.equal(names.tests[0]?.sourcePath, undefined);
+  assert.deepEqual(filterArgs(names.kind, ["a.test.js"], ""), [
+    "--testNamePattern=^(?:a\\.test\\.js)$",
+  ]);
+  assert.equal((await load("files")).kind, "jest-files");
+  write("names.json", JSON.stringify(["Checkout", "checkout"]));
+  await assert.rejects(load("names"));
+});
+
+test("custom discovery refuses target flags and only forwards PYTHONPATH by explicit opt-in", async (t) => {
+  const { root, temp } = fixture(t);
+  const vars = { PYTHONPATH: "optional-modules" };
+  const load = (env: NodeJS.ProcessEnv, extra = "") =>
+    inventory(
+      config({ "list-command": "list", "discovery-env": extra }),
+      root,
+      temp,
+      temp,
+      async (_program, _args, _cwd, _limit, _timeout, options) => {
+        assert.equal(childEnvironment(env, options).PYTHONPATH, "optional-modules");
+        return '["test"]';
+      },
+      env,
+    );
+  await assert.rejects(load(vars), Unsupported);
+  await assert.rejects(
+    load({ ...vars, CARGO_TARGET_MY_CUSTOM_TARGET_RUSTFLAGS: "--cfg x" }, "PYTHONPATH"),
+    Unsupported,
+  );
+  assert.equal((await load(vars, "PYTHONPATH")).kind, "custom");
 });

@@ -1,7 +1,12 @@
 import { mkdtemp, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { ConfigurationError, type Config } from "./config.ts";
-import { AmbiguousXcode, IncompatibleEnvironment, inventory } from "./discovery.ts";
+import {
+  AmbiguousJestInventory,
+  AmbiguousXcode,
+  IncompatibleEnvironment,
+  inventory,
+} from "./discovery.ts";
 import {
   Untrusted,
   UnsafeChange,
@@ -32,6 +37,7 @@ export const outcomes = {
     "Broad, sensitive, oversized or unmapped change. Check test source mappings and path rules.",
   "ambiguous-framework":
     "Several runners or build products match. Choose framework, working-directory or dotnet-assembly.",
+  "ambiguous-jest-inventory": "Specify jest-inventory as names or files for a Jest tests-file.",
   "unsupported-framework":
     "No supported runner or compatible discovery interface found. Provide tests-file.",
   "discovery-environment":
@@ -92,7 +98,7 @@ export async function select(
   let failure: Reason = "git-unavailable";
   try {
     const pr = await event(env);
-    if (config.extraEnv.some((name) => env[name]?.includes(key)))
+    if (["CI", ...config.extraEnv].some((name) => env[name]?.includes(key)))
       throw new ConfigurationError("Do not put the API key in discovery variables");
     if (config.command.includes(key))
       throw new ConfigurationError("Do not put the API key in list-command");
@@ -168,6 +174,7 @@ export async function select(
       return finish("unsafe-change");
     }
     if (error instanceof Ambiguous) return finish("ambiguous-framework");
+    if (error instanceof AmbiguousJestInventory) return finish("ambiguous-jest-inventory");
     if (error instanceof IncompatibleEnvironment) return finish("discovery-environment");
     if (error instanceof Unsupported) return finish("unsupported-framework");
     if (error instanceof AmbiguousXcode) return finish("ambiguous-xcode");

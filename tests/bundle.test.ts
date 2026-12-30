@@ -175,6 +175,19 @@ test("no executable subset for full proposals, zero signal, failed discovery, ba
       "discovery-environment",
       { "INPUT_TESTS-FILE": "", INPUT_FRAMEWORK: "go", GOFLAGS: "-tags=integration" },
     ],
+    [
+      "discovery-environment",
+      { "INPUT_TESTS-FILE": "", INPUT_FRAMEWORK: "pytest", PYTHONPATH: "modules" },
+    ],
+    [
+      "discovery-environment",
+      {
+        "INPUT_TESTS-FILE": "",
+        INPUT_FRAMEWORK: "rust",
+        CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "--cfg extended",
+      },
+    ],
+    ["ambiguous-jest-inventory", { INPUT_FRAMEWORK: "jest" }],
     ["api-error", { BROKEN: "partial" }],
     ["api-error", { BROKEN: "auth" }],
     ["git-unavailable", { INPUT_BASE: "absent" }],
@@ -197,6 +210,10 @@ test("no executable subset for full proposals, zero signal, failed discovery, ba
     if (!["force-full", "all-selected"].includes(reason)) assert.match(logs, /::warning/);
   }
   assert.match(invoke({ INPUT_THRESHOLD: "nonsense" }, true).logs, /threshold/);
+  assert.match(
+    invoke({ "INPUT_TESTS-FILE": "", INPUT_FRAMEWORK: "vitest", CI: "offline-secret" }, true).logs,
+    /API key in discovery variables/,
+  );
   assert.match(invoke({ GITHUB_OUTPUT: "" }, true).logs, /Unable to publish/);
 });
 test("large subset is file-backed and complete across multiple batches", (t) => {

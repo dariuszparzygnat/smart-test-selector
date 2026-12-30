@@ -17,6 +17,8 @@ inputs:
     default: '.'
   tests-file:
     description: UTF-8 test inventory relative to the discovery directory or under RUNNER_TEMP
+  jest-inventory:
+    description: For a Jest tests-file, choose names for full test names or files for test paths. Omit to run all tests.
   list-command:
     description: Trusted Bash or Windows PowerShell Core discovery script
   discovery-timeout:

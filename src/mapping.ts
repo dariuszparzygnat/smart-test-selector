@@ -1,8 +1,8 @@
 import { matchesGlob } from "node:path/posix";
-import { basename } from "node:path";
+import { basename, resolve } from "node:path";
 import type { Inventory } from "./adapters/types.ts";
 import { type Change, looksLikeTest } from "./git.ts";
-import type { Run } from "./runtime.ts";
+import { type Run, inside } from "./runtime.ts";
 
 // Only ask Git for declaration tokens at the tested revision. Never use a
 // filename alone, inspect test bodies for scoring, or infer a partial class.
@@ -18,6 +18,7 @@ export async function mapSources(
   if (inv.kind !== "xcode" && inv.kind !== "vstest") return;
   const swift = inv.kind === "xcode";
   const ext = swift ? ".swift" : ".cs";
+  const project = resolve(root, scope);
   const paths = changed
     .filter((c) => c.status !== "D")
     .map((c) => c.paths.at(-1))
@@ -25,6 +26,7 @@ export async function mapSources(
       (p): p is string =>
         !!p &&
         p.endsWith(ext) &&
+        inside(project, resolve(root, p)) &&
         (looksLikeTest(p) || testPaths.some((glob) => matchesGlob(p, glob))),
     );
   if (!paths.length) return;
@@ -38,7 +40,8 @@ export async function mapSources(
     }
   }
   // An external reference could be a derived test class (including a
-  // qualified or multiline base type). Do not guess its inherited IDs.
+  // qualified or multiline base type). Linked sources may be anywhere
+  // in the checkout, even though we only map files inside the project.
   const types = new Set(
     paths.map((p) => basename(p, ext)).filter((name) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name)),
   );
@@ -61,7 +64,7 @@ export async function mapSources(
       `${pattern}|${markers}|${[...types].join("|")}`,
       head,
       "--",
-      scope,
+      ".",
     ],
     root,
     2 * 1024 * 1024,

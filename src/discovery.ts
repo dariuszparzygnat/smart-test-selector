@@ -1,3 +1,4 @@
+import { realpath, stat } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
 import type { Config } from "./config.ts";
 import {
@@ -16,6 +17,46 @@ export { normalize, type TestCase } from "./inventory.ts";
 export { AmbiguousXcode, xcodeArgs } from "./adapters/xcode.ts";
 
 export class IncompatibleEnvironment extends Unsupported {}
+export class AmbiguousJestInventory extends Unsupported {}
+
+// Even an existing file's path can be the full name of a test in another file.
+async function jestInventory(
+  mode: string,
+  tests: Inventory["tests"],
+  cwd: string,
+  root: string,
+): Promise<Inventory> {
+  const seen = new Set<string>();
+  if (mode === "names") {
+    for (const { id } of tests) {
+      const key = id.toLowerCase();
+      if (seen.has(key)) invalid();
+      seen.add(key);
+    }
+    return { kind: "jest", tests };
+  }
+  if (mode !== "files") throw new AmbiguousJestInventory();
+  for (const test of tests) {
+    const absolute = resolve(cwd, test.id);
+    const local = posixRelative(cwd, absolute);
+    const sourcePath = posixRelative(root, absolute);
+    if (
+      /^[-@]/.test(test.id) ||
+      !/\.[cm]?[jt]sx?$/i.test(test.id) ||
+      !validPath(local) ||
+      !validPath(sourcePath) ||
+      seen.has(local) ||
+      (test.sourcePath && test.sourcePath !== sourcePath) ||
+      !inside(cwd, await realpath(absolute)) ||
+      !(await stat(absolute)).isFile()
+    )
+      invalid();
+    seen.add(local);
+    test.sourcePath = sourcePath;
+    if (test.name === test.id) test.name = sourcePath;
+  }
+  return { kind: "jest-files", tests };
+}
 
 export function customShell(command: string, platform = process.platform): [string, string[]] {
   if (platform === "win32")
@@ -49,32 +90,7 @@ export async function inventory(
     const tests = normalize(
       await readBounded(path, maxInventory, isAbsolute(config.file) ? [temp] : [root]),
     );
-    if (config.framework === "jest") {
-      // Jest --listTests exports paths, whereas --collectTests exports full
-      // names. Never feed filenames to --testNamePattern or mix the formats.
-      const files = tests.filter(({ id }) => /\.[cm]?[jt]sx?$/i.test(id));
-      if (files.length) {
-        if (files.length !== tests.length) invalid();
-        const seen = new Set<string>();
-        for (const test of files) {
-          const absolute = resolve(cwd, test.id);
-          const local = posixRelative(cwd, absolute);
-          const sourcePath = posixRelative(root, absolute);
-          if (
-            !validPath(local) ||
-            !validPath(sourcePath) ||
-            seen.has(local) ||
-            (test.sourcePath && test.sourcePath !== sourcePath)
-          )
-            invalid();
-          seen.add(local);
-          test.sourcePath = sourcePath;
-          if (test.name === test.id) test.name = sourcePath;
-        }
-        return { kind: "jest-files", tests };
-      }
-      if (tests.some(({ id }) => /[\\/]/.test(id))) invalid();
-    }
+    if (config.framework === "jest") return jestInventory(config.jestInventory, tests, cwd, root);
     // A file can contain arbitrary native IDs. Only apply a known filter when explicitly requested.
     const kind =
       config.framework === "auto" || config.framework === "custom" || config.framework === "dotnet"

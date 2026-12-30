@@ -45,6 +45,12 @@ export function parseInputs(read: (key: string) => string) {
   );
   const workingDirectory = input("working-directory", ".");
   const file = input("tests-file");
+  const jestInventory = input("jest-inventory");
+  requireInput(
+    !jestInventory ||
+      (framework === "jest" && !!file && ["names", "files"].includes(jestInventory)),
+    "jest-inventory requires framework jest, tests-file and a value of names or files",
+  );
   const command = input("list-command");
   const base = input("base");
   const head = input("head");
@@ -157,6 +163,7 @@ export function parseInputs(read: (key: string) => string) {
     model,
     workingDirectory,
     file,
+    jestInventory,
     command,
     base,
     head,

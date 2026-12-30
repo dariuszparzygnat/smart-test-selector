@@ -115,6 +115,8 @@ export function childEnvironment(
     ...extra.filter((key) => extraVariables.includes(key)),
   ])
     if (env[key]) result[key] = env[key];
+  // Dynamic registration can check CI's presence as well as its value.
+  if (profile && env.CI !== undefined) result.CI = env.CI;
   if (profile === "go")
     Object.assign(result, { GOPROXY: "off", GOTOOLCHAIN: "local", GOENV: "off" });
   if (profile === "dotnet")
@@ -140,10 +142,15 @@ export function incompatibleOptions(profile: string, env: NodeJS.ProcessEnv, ext
   const flags: Record<string, string[]> = {
     go: ["GOFLAGS", "GOOS", "GOARCH", "CGO_ENABLED", "GOWORK"],
     rust: ["RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "CARGO_BUILD_TARGET", "CARGO_BUILD_RUSTFLAGS"],
-    pytest: ["PYTEST_ADDOPTS", "PYTEST_PLUGINS", "PYTEST_DISABLE_PLUGIN_AUTOLOAD"],
+    pytest: ["PYTEST_ADDOPTS", "PYTEST_PLUGINS", "PYTEST_DISABLE_PLUGIN_AUTOLOAD", "PYTHONPATH"],
   };
+  if (
+    (profile === "rust" || profile === "custom") &&
+    Object.keys(env).some((key) => /^CARGO_TARGET_.+_RUSTFLAGS$/i.test(key) && env[key])
+  )
+    return true;
   const keys = profile === "custom" ? Object.values(flags).flat() : (flags[profile] ?? []);
-  return keys.some((key) => env[key]?.trim() && !extra.includes(key));
+  return keys.some((key) => env[key] && !(extraVariables.includes(key) && extra.includes(key)));
 }
 
 // Detached discovery lives in its own process group. On cancellation kill

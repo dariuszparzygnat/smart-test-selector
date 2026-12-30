@@ -2160,9 +2160,9 @@ var require_dispatcher_base = __commonJS({
       }
       close(callback) {
         if (callback === void 0) {
-          return new Promise((resolve8, reject) => {
+          return new Promise((resolve9, reject) => {
             this.close((err, data) => {
-              return err ? reject(err) : resolve8(data);
+              return err ? reject(err) : resolve9(data);
             });
           });
         }
@@ -2200,12 +2200,12 @@ var require_dispatcher_base = __commonJS({
           err = null;
         }
         if (callback === void 0) {
-          return new Promise((resolve8, reject) => {
+          return new Promise((resolve9, reject) => {
             this.destroy(err, (err2, data) => {
               return err2 ? (
                 /* istanbul ignore next: should never error */
                 reject(err2)
-              ) : resolve8(data);
+              ) : resolve9(data);
             });
           });
         }
@@ -4472,8 +4472,8 @@ var require_util2 = __commonJS({
     function createDeferredPromise() {
       let res;
       let rej;
-      const promise = new Promise((resolve8, reject) => {
-        res = resolve8;
+      const promise = new Promise((resolve9, reject) => {
+        res = resolve9;
         rej = reject;
       });
       return { promise, resolve: res, reject: rej };
@@ -6736,12 +6736,12 @@ upgrade: ${upgrade}\r
           cb();
         }
       }
-      const waitForDrain = () => new Promise((resolve8, reject) => {
+      const waitForDrain = () => new Promise((resolve9, reject) => {
         assert(callback === null);
         if (socket[kError]) {
           reject(socket[kError]);
         } else {
-          callback = resolve8;
+          callback = resolve9;
         }
       });
       socket.on("close", onDrain).on("drain", onDrain);
@@ -7411,12 +7411,12 @@ var require_client_h2 = __commonJS({
           cb();
         }
       }
-      const waitForDrain = () => new Promise((resolve8, reject) => {
+      const waitForDrain = () => new Promise((resolve9, reject) => {
         assert(callback === null);
         if (socket[kError]) {
           reject(socket[kError]);
         } else {
-          callback = resolve8;
+          callback = resolve9;
         }
       });
       h2stream.on("close", onDrain).on("drain", onDrain);
@@ -7899,16 +7899,16 @@ var require_client = __commonJS({
         return this[kNeedDrain] < 2;
       }
       async [kClose]() {
-        return new Promise((resolve8) => {
+        return new Promise((resolve9) => {
           if (this[kSize]) {
-            this[kClosedResolve] = resolve8;
+            this[kClosedResolve] = resolve9;
           } else {
-            resolve8(null);
+            resolve9(null);
           }
         });
       }
       async [kDestroy](err) {
-        return new Promise((resolve8) => {
+        return new Promise((resolve9) => {
           const requests = this[kQueue].splice(this[kPendingIdx]);
           for (let i = 0; i < requests.length; i++) {
             const request = requests[i];
@@ -7919,7 +7919,7 @@ var require_client = __commonJS({
               this[kClosedResolve]();
               this[kClosedResolve] = null;
             }
-            resolve8(null);
+            resolve9(null);
           };
           if (this[kHTTPContext]) {
             this[kHTTPContext].destroy(err, callback);
@@ -7970,7 +7970,7 @@ var require_client = __commonJS({
         });
       }
       try {
-        const socket = await new Promise((resolve8, reject) => {
+        const socket = await new Promise((resolve9, reject) => {
           client[kConnector]({
             host,
             hostname,
@@ -7982,7 +7982,7 @@ var require_client = __commonJS({
             if (err) {
               reject(err);
             } else {
-              resolve8(socket2);
+              resolve9(socket2);
             }
           });
         });
@@ -8318,8 +8318,8 @@ var require_pool_base = __commonJS({
         if (this[kQueue].isEmpty()) {
           await Promise.all(this[kClients].map((c) => c.close()));
         } else {
-          await new Promise((resolve8) => {
-            this[kClosedResolve] = resolve8;
+          await new Promise((resolve9) => {
+            this[kClosedResolve] = resolve9;
           });
         }
       }
@@ -9594,7 +9594,7 @@ var require_readable = __commonJS({
         if (this._readableState.closeEmitted) {
           return null;
         }
-        return await new Promise((resolve8, reject) => {
+        return await new Promise((resolve9, reject) => {
           if (this[kContentLength] > limit) {
             this.destroy(new AbortError());
           }
@@ -9607,7 +9607,7 @@ var require_readable = __commonJS({
             if (signal?.aborted) {
               reject(signal.reason ?? new AbortError());
             } else {
-              resolve8(null);
+              resolve9(null);
             }
           }).on("error", noop).on("data", function(chunk) {
             limit -= chunk.length;
@@ -9626,7 +9626,7 @@ var require_readable = __commonJS({
     }
     async function consume(stream, type) {
       assert(!stream[kConsume]);
-      return new Promise((resolve8, reject) => {
+      return new Promise((resolve9, reject) => {
         if (isUnusable(stream)) {
           const rState = stream._readableState;
           if (rState.destroyed && rState.closeEmitted === false) {
@@ -9643,7 +9643,7 @@ var require_readable = __commonJS({
             stream[kConsume] = {
               type,
               stream,
-              resolve: resolve8,
+              resolve: resolve9,
               reject,
               length: 0,
               body: []
@@ -9713,18 +9713,18 @@ var require_readable = __commonJS({
       return buffer;
     }
     function consumeEnd(consume2) {
-      const { type, body: body2, resolve: resolve8, stream, length } = consume2;
+      const { type, body: body2, resolve: resolve9, stream, length } = consume2;
       try {
         if (type === "text") {
-          resolve8(chunksDecode(body2, length));
+          resolve9(chunksDecode(body2, length));
         } else if (type === "json") {
-          resolve8(JSON.parse(chunksDecode(body2, length)));
+          resolve9(JSON.parse(chunksDecode(body2, length)));
         } else if (type === "arrayBuffer") {
-          resolve8(chunksConcat(body2, length).buffer);
+          resolve9(chunksConcat(body2, length).buffer);
         } else if (type === "blob") {
-          resolve8(new Blob(body2, { type: stream[kContentType] }));
+          resolve9(new Blob(body2, { type: stream[kContentType] }));
         } else if (type === "bytes") {
-          resolve8(chunksConcat(body2, length));
+          resolve9(chunksConcat(body2, length));
         }
         consumeFinish(consume2);
       } catch (err) {
@@ -9981,9 +9981,9 @@ var require_api_request = __commonJS({
     };
     function request(opts, callback) {
       if (callback === void 0) {
-        return new Promise((resolve8, reject) => {
+        return new Promise((resolve9, reject) => {
           request.call(this, opts, (err, data) => {
-            return err ? reject(err) : resolve8(data);
+            return err ? reject(err) : resolve9(data);
           });
         });
       }
@@ -10210,9 +10210,9 @@ var require_api_stream = __commonJS({
     };
     function stream(opts, factory, callback) {
       if (callback === void 0) {
-        return new Promise((resolve8, reject) => {
+        return new Promise((resolve9, reject) => {
           stream.call(this, opts, factory, (err, data) => {
-            return err ? reject(err) : resolve8(data);
+            return err ? reject(err) : resolve9(data);
           });
         });
       }
@@ -10497,9 +10497,9 @@ var require_api_upgrade = __commonJS({
     };
     function upgrade(opts, callback) {
       if (callback === void 0) {
-        return new Promise((resolve8, reject) => {
+        return new Promise((resolve9, reject) => {
           upgrade.call(this, opts, (err, data) => {
-            return err ? reject(err) : resolve8(data);
+            return err ? reject(err) : resolve9(data);
           });
         });
       }
@@ -10591,9 +10591,9 @@ var require_api_connect = __commonJS({
     };
     function connect(opts, callback) {
       if (callback === void 0) {
-        return new Promise((resolve8, reject) => {
+        return new Promise((resolve9, reject) => {
           connect.call(this, opts, (err, data) => {
-            return err ? reject(err) : resolve8(data);
+            return err ? reject(err) : resolve9(data);
           });
         });
       }
@@ -14465,7 +14465,7 @@ var require_fetch = __commonJS({
       function dispatch({ body: body2 }) {
         const url = requestCurrentURL(request);
         const agent = fetchParams.controller.dispatcher;
-        return new Promise((resolve8, reject) => agent.dispatch(
+        return new Promise((resolve9, reject) => agent.dispatch(
           {
             path: url.pathname + url.search,
             origin: url.origin,
@@ -14541,7 +14541,7 @@ var require_fetch = __commonJS({
               }
               this.body = new Readable({ read: resume });
               const onError = this.onError.bind(this);
-              resolve8({
+              resolve9({
                 status,
                 statusText,
                 headersList,
@@ -14584,7 +14584,7 @@ var require_fetch = __commonJS({
               for (let i = 0; i < rawHeaders.length; i += 2) {
                 headersList.append(bufferToLowerCasedHeaderName(rawHeaders[i]), rawHeaders[i + 1].toString("latin1"), true);
               }
-              resolve8({
+              resolve9({
                 status,
                 statusText: STATUS_CODES[status],
                 headersList,
@@ -18337,8 +18337,8 @@ var require_util8 = __commonJS({
       return true;
     }
     function delay(ms) {
-      return new Promise((resolve8) => {
-        setTimeout(resolve8, ms).unref();
+      return new Promise((resolve9) => {
+        setTimeout(resolve9, ms).unref();
       });
     }
     module.exports = {
@@ -19358,11 +19358,11 @@ import { EOL as EOL3 } from "os";
 import { constants, promises } from "fs";
 var __awaiter = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
-    return value instanceof P ? value : new P(function(resolve8) {
-      resolve8(value);
+    return value instanceof P ? value : new P(function(resolve9) {
+      resolve9(value);
     });
   }
-  return new (P || (P = Promise))(function(resolve8, reject) {
+  return new (P || (P = Promise))(function(resolve9, reject) {
     function fulfilled(value) {
       try {
         step(generator.next(value));
@@ -19378,7 +19378,7 @@ var __awaiter = function(thisArg, _arguments, P, generator) {
       }
     }
     function step(result) {
-      result.done ? resolve8(result.value) : adopt(result.value).then(fulfilled, rejected);
+      result.done ? resolve9(result.value) : adopt(result.value).then(fulfilled, rejected);
     }
     step((generator = generator.apply(thisArg, _arguments || [])).next());
   });
@@ -19693,7 +19693,7 @@ function warning(message, properties = {}) {
 }
 
 // src/action.ts
-import { mkdtemp, realpath as realpath4 } from "node:fs/promises";
+import { mkdtemp, realpath as realpath5 } from "node:fs/promises";
 import { join as join8 } from "node:path";
 
 // src/runtime.ts
@@ -19796,6 +19796,7 @@ function childEnvironment(env, { profile, dir, extra = [], gitRoot } = {}) {
     ...extra.filter((key2) => extraVariables.includes(key2))
   ])
     if (env[key]) result[key] = env[key];
+  if (profile && env.CI !== void 0) result.CI = env.CI;
   if (profile === "go")
     Object.assign(result, { GOPROXY: "off", GOTOOLCHAIN: "local", GOENV: "off" });
   if (profile === "dotnet")
@@ -19818,10 +19819,12 @@ function incompatibleOptions(profile, env, extra) {
   const flags = {
     go: ["GOFLAGS", "GOOS", "GOARCH", "CGO_ENABLED", "GOWORK"],
     rust: ["RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "CARGO_BUILD_TARGET", "CARGO_BUILD_RUSTFLAGS"],
-    pytest: ["PYTEST_ADDOPTS", "PYTEST_PLUGINS", "PYTEST_DISABLE_PLUGIN_AUTOLOAD"]
+    pytest: ["PYTEST_ADDOPTS", "PYTEST_PLUGINS", "PYTEST_DISABLE_PLUGIN_AUTOLOAD", "PYTHONPATH"]
   };
+  if ((profile === "rust" || profile === "custom") && Object.keys(env).some((key) => /^CARGO_TARGET_.+_RUSTFLAGS$/i.test(key) && env[key]))
+    return true;
   const keys = profile === "custom" ? Object.values(flags).flat() : flags[profile] ?? [];
-  return keys.some((key) => env[key]?.trim() && !extra.includes(key));
+  return keys.some((key) => env[key] && !(extraVariables.includes(key) && extra.includes(key)));
 }
 var active = /* @__PURE__ */ new Set();
 var signals = ["SIGINT", "SIGTERM", "SIGHUP"];
@@ -20787,6 +20790,11 @@ function parseInputs(read) {
   );
   const workingDirectory = input("working-directory", ".");
   const file = input("tests-file");
+  const jestInventory2 = input("jest-inventory");
+  requireInput(
+    !jestInventory2 || framework === "jest" && !!file && ["names", "files"].includes(jestInventory2),
+    "jest-inventory requires framework jest, tests-file and a value of names or files"
+  );
   const command = input("list-command");
   const base = input("base");
   const head = input("head");
@@ -20881,6 +20889,7 @@ function parseInputs(read) {
     model,
     workingDirectory,
     file,
+    jestInventory: jestInventory2,
     command,
     base,
     head,
@@ -20891,9 +20900,35 @@ function parseInputs(read) {
 }
 
 // src/discovery.ts
+import { realpath as realpath4, stat as stat4 } from "node:fs/promises";
 import { isAbsolute as isAbsolute5, resolve as resolve7 } from "node:path";
 var IncompatibleEnvironment = class extends Unsupported {
 };
+var AmbiguousJestInventory = class extends Unsupported {
+};
+async function jestInventory(mode, tests, cwd, root) {
+  const seen = /* @__PURE__ */ new Set();
+  if (mode === "names") {
+    for (const { id } of tests) {
+      const key = id.toLowerCase();
+      if (seen.has(key)) invalid();
+      seen.add(key);
+    }
+    return { kind: "jest", tests };
+  }
+  if (mode !== "files") throw new AmbiguousJestInventory();
+  for (const test of tests) {
+    const absolute = resolve7(cwd, test.id);
+    const local = posixRelative(cwd, absolute);
+    const sourcePath = posixRelative(root, absolute);
+    if (/^[-@]/.test(test.id) || !/\.[cm]?[jt]sx?$/i.test(test.id) || !validPath(local) || !validPath(sourcePath) || seen.has(local) || test.sourcePath && test.sourcePath !== sourcePath || !inside(cwd, await realpath4(absolute)) || !(await stat4(absolute)).isFile())
+      invalid();
+    seen.add(local);
+    test.sourcePath = sourcePath;
+    if (test.name === test.id) test.name = sourcePath;
+  }
+  return { kind: "jest-files", tests };
+}
 function customShell(command, platform2 = process.platform) {
   if (platform2 === "win32")
     return [
@@ -20916,25 +20951,7 @@ async function inventory(config, root, temp, dir, execute, env = process.env) {
     const tests = normalize(
       await readBounded(path, maxInventory, isAbsolute5(config.file) ? [temp] : [root])
     );
-    if (config.framework === "jest") {
-      const files = tests.filter(({ id }) => /\.[cm]?[jt]sx?$/i.test(id));
-      if (files.length) {
-        if (files.length !== tests.length) invalid();
-        const seen = /* @__PURE__ */ new Set();
-        for (const test of files) {
-          const absolute = resolve7(cwd, test.id);
-          const local = posixRelative(cwd, absolute);
-          const sourcePath = posixRelative(root, absolute);
-          if (!validPath(local) || !validPath(sourcePath) || seen.has(local) || test.sourcePath && test.sourcePath !== sourcePath)
-            invalid();
-          seen.add(local);
-          test.sourcePath = sourcePath;
-          if (test.name === test.id) test.name = sourcePath;
-        }
-        return { kind: "jest-files", tests };
-      }
-      if (tests.some(({ id }) => /[\\/]/.test(id))) invalid();
-    }
+    if (config.framework === "jest") return jestInventory(config.jestInventory, tests, cwd, root);
     const kind = config.framework === "auto" || config.framework === "custom" || config.framework === "dotnet" ? "custom" : config.framework;
     return { kind, tests };
   }
@@ -21001,11 +21018,11 @@ async function revisions(run2, root, config, pr) {
   const git = async (...args) => (await run2("git", args, root, 8192, 1e4)).trimEnd();
   if (resolvePath(await git("rev-parse", "--show-toplevel")) !== root)
     throw new Error("Expected workspace root");
-  const resolve8 = async (ref) => sha(await git("rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`));
-  const head = await resolve8("HEAD");
-  if (config.head && await resolve8(config.head) !== head) throw new Error("Wrong checkout");
+  const resolve9 = async (ref) => sha(await git("rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`));
+  const head = await resolve9("HEAD");
+  if (config.head && await resolve9(config.head) !== head) throw new Error("Wrong checkout");
   if (pr && !config.head && head !== pr.head && head !== pr.merge) throw new Error("Wrong PR");
-  if (config.base) return { base: await resolve8(config.base), head };
+  if (config.base) return { base: await resolve9(config.base), head };
   if (!pr) throw new Error("Supply base outside PRs");
   if (head === pr.head) {
     if (await git("rev-parse", "--is-shallow-repository") !== "false")
@@ -21016,7 +21033,7 @@ async function revisions(run2, root, config, pr) {
   const [base, second, ...more] = (await git("show", "-s", "--format=%P", head)).split(" ");
   if (head !== pr.merge || second !== pr.head || more.length || !base)
     throw new Error("Invalid merge");
-  return { base: await resolve8(sha(base)), head };
+  return { base: await resolve9(sha(base)), head };
 }
 var diff = [
   "diff",
@@ -21201,13 +21218,14 @@ function filterArgs(kind, ids, selectedFile) {
 
 // src/mapping.ts
 import { matchesGlob as matchesGlob2 } from "node:path/posix";
-import { basename } from "node:path";
+import { basename, resolve as resolve8 } from "node:path";
 async function mapSources(inv, changed, run2, root, scope, head, testPaths = []) {
   if (inv.kind !== "xcode" && inv.kind !== "vstest") return;
   const swift = inv.kind === "xcode";
   const ext = swift ? ".swift" : ".cs";
+  const project = resolve8(root, scope);
   const paths = changed.filter((c) => c.status !== "D").map((c) => c.paths.at(-1)).filter(
-    (p) => !!p && p.endsWith(ext) && (looksLikeTest(p) || testPaths.some((glob) => matchesGlob2(p, glob)))
+    (p) => !!p && p.endsWith(ext) && inside(project, resolve8(root, p)) && (looksLikeTest(p) || testPaths.some((glob) => matchesGlob2(p, glob)))
   );
   if (!paths.length) return;
   const targetsWithTopLevelTests = /* @__PURE__ */ new Set();
@@ -21236,7 +21254,7 @@ async function mapSources(inv, changed, run2, root, scope, head, testPaths = [])
       `${pattern}|${markers}|${[...types].join("|")}`,
       head,
       "--",
-      scope
+      "."
     ],
     root,
     2 * 1024 * 1024,
@@ -21348,6 +21366,7 @@ var outcomes = {
   "empty-diff": "No changed paths.",
   "unsafe-change": "Broad, sensitive, oversized or unmapped change. Check test source mappings and path rules.",
   "ambiguous-framework": "Several runners or build products match. Choose framework, working-directory or dotnet-assembly.",
+  "ambiguous-jest-inventory": "Specify jest-inventory as names or files for a Jest tests-file.",
   "unsupported-framework": "No supported runner or compatible discovery interface found. Provide tests-file.",
   "discovery-environment": "Runner options could change collection. Supply a complete tests-file from the same configuration.",
   "unsafe-filter": "Cannot represent this subset safely for the runner.",
@@ -21366,8 +21385,8 @@ async function select(config, key, deps = { run, now: Date.now, env: process.env
   const { env, now, run: run2 } = deps;
   const start = now();
   if (!env.GITHUB_WORKSPACE || !env.RUNNER_TEMP) throw new Error("Missing runner directories");
-  const root = await realpath4(env.GITHUB_WORKSPACE);
-  const temp = await realpath4(env.RUNNER_TEMP);
+  const root = await realpath5(env.GITHUB_WORKSPACE);
+  const temp = await realpath5(env.RUNNER_TEMP);
   if (inside(root, temp)) throw new Error("RUNNER_TEMP inside workspace");
   const dir = await mkdtemp(join8(temp, "smart-test-selector-"));
   const data = {
@@ -21386,7 +21405,7 @@ async function select(config, key, deps = { run, now: Date.now, env: process.env
   let failure = "git-unavailable";
   try {
     const pr = await event(env);
-    if (config.extraEnv.some((name) => env[name]?.includes(key)))
+    if (["CI", ...config.extraEnv].some((name) => env[name]?.includes(key)))
       throw new ConfigurationError("Do not put the API key in discovery variables");
     if (config.command.includes(key))
       throw new ConfigurationError("Do not put the API key in list-command");
@@ -21453,6 +21472,7 @@ async function select(config, key, deps = { run, now: Date.now, env: process.env
       return finish("unsafe-change");
     }
     if (error2 instanceof Ambiguous) return finish("ambiguous-framework");
+    if (error2 instanceof AmbiguousJestInventory) return finish("ambiguous-jest-inventory");
     if (error2 instanceof IncompatibleEnvironment) return finish("discovery-environment");
     if (error2 instanceof Unsupported) return finish("unsupported-framework");
     if (error2 instanceof AmbiguousXcode) return finish("ambiguous-xcode");

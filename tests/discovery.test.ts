@@ -30,6 +30,9 @@ test("strict configuration, no source guessing", () => {
     { xctestrun: "foo" },
     { "tests-file": "x", "list-command": "y" },
     { "tests-file": "x", scheme: "Y" },
+    { "jest-inventory": "files", framework: "jest" },
+    { "jest-inventory": "names", framework: "vitest", "tests-file": "x" },
+    { "jest-inventory": "auto", framework: "jest", "tests-file": "x" },
     { framework: "xcode", "list-command": "y" },
     { "working-directory": "../x" },
     { scheme: "-help" },
@@ -126,7 +129,7 @@ test("trusted inline, multiline and external commands, limits and minimal enviro
   write("ci/list.sh", "#!/bin/bash\necho 'A/B'\n");
   chmodSync(join(root, "ci/list.sh"), 0o700);
   const load = (command: string) =>
-    discover(config({ "list-command": command }), root, temp, temp, run);
+    discover(config({ "list-command": command }), root, temp, temp, run, {});
   assert.deepEqual(
     (await load("echo 'A/B'")).map((x) => x.id),
     ["A/B"],

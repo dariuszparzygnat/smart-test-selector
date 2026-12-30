@@ -4,6 +4,7 @@ import {
   cpSync,
   readFileSync,
   writeFileSync,
+  mkdirSync,
   mkdtempSync,
   realpathSync,
   rmSync,
@@ -42,10 +43,10 @@ for (const [group, runner, title] of selected) {
   const profile = group === "dotnet" || group === "junit" ? group : runner;
   const classes = runner === "gradle" ? "build/classes/java/test" : "target/test-classes";
   const env = { ...childEnvironment(process.env, { profile }), TMPDIR: tmpdir() };
-  const exec = (cmd: string, args: string[]) =>
+  const exec = (cmd: string, args: string[], overrides: NodeJS.ProcessEnv = {}) =>
     execFileSync(cmd, args, {
       cwd,
-      env,
+      env: { ...env, ...overrides },
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
       timeout: 120_000,
@@ -138,6 +139,19 @@ for (const [group, runner, title] of selected) {
       );
       return values;
     };
+    const expectFull = (inputs: Record<string, string>, reason: string) => {
+      const full = invoke(inputs);
+      const report = json(full.report);
+      assert.equal(full.reason, reason, JSON.stringify(report));
+      assert.equal(full["run-all"], "true");
+      assert.equal(report.scoring.requests, 0);
+      return report;
+    };
+    const commitFiles = (...paths: string[]) => {
+      git("add", "--", ...paths);
+      git("commit", "-qm", "test fixture");
+      return git("rev-parse", "HEAD");
+    };
     const values = invoke();
     const report = json(values.report);
     const expected = group === "dotnet" ? (runner === "Mtp" ? "mtp" : "vstest") : profile;
@@ -162,7 +176,7 @@ for (const [group, runner, title] of selected) {
     const args: string[] = json(values["runner-args-file"]);
     const results = join(temp, "results.json");
     switch (runner) {
-      case "vitest":
+      case "vitest": {
         js(
           join(moduleDir, "vitest/vitest.mjs"),
           "run",
@@ -177,7 +191,33 @@ for (const [group, runner, title] of selected) {
             .find((r: { status: string }) => r.status === "passed").title,
           "from helper",
         );
+        writeFileSync(
+          join(cwd, "ci.test.js"),
+          [
+            "import { test } from 'vitest';",
+            "test('always', () => {});",
+            "if (process.env.CI === 'true') test('on CI', () => {});",
+          ].join("\n"),
+        );
+        commitFiles("ci.test.js");
+        const ci = invoke({ CI: "true" });
+        const collected = json(ci.report);
+        assert.equal(collected.total, 6, JSON.stringify(collected));
+        assert.deepEqual(collected.reasons["ci.test.js:3"], ["changed-test"]);
+        exec(
+          process.execPath,
+          [
+            join(moduleDir, "vitest/vitest.mjs"),
+            "run",
+            "--reporter=json",
+            `--outputFile=${results}`,
+            ...json(ci["runner-args-file"]),
+          ],
+          { CI: "true" },
+        );
+        assert.equal(json(results).numPassedTests, 3);
         break;
+      }
       case "jest": {
         js(
           join(moduleDir, "jest/bin/jest.js"),
@@ -197,6 +237,7 @@ for (const [group, runner, title] of selected) {
         const files = invoke({
           INPUT_FRAMEWORK: "jest",
           "INPUT_TESTS-FILE": exported,
+          "INPUT_JEST-INVENTORY": "files",
           SCORES: JSON.stringify({ "cart.test.cjs": 0.9 }),
         });
         assert.equal(files.runner, "jest-files");
@@ -207,6 +248,38 @@ for (const [group, runner, title] of selected) {
         assert.equal(json(results).numPassedTests, 2);
         assert.equal(json(results).numPassedTestSuites, 1);
         assert.equal(basename(json(results).testResults[0].name), "cart.test.cjs");
+
+        // Both IDs also exist as paths. File mode would run the opposite test.
+        writeFileSync(join(cwd, "cart.test.cjs"), "test('other.test.cjs', () => {});");
+        writeFileSync(join(cwd, "other.test.cjs"), "test('cart.test.cjs', () => {});");
+        const nameBase = commitFiles("cart.test.cjs", "other.test.cjs");
+        writeFileSync(join(cwd, "Session.ts"), "const ttl=300\n");
+        commitFiles("Session.ts");
+        const names = join(temp, "jest-names.json");
+        writeFileSync(names, JSON.stringify(["cart.test.cjs", "other.test.cjs"]));
+        const inputs = {
+          INPUT_BASE: nameBase,
+          INPUT_FRAMEWORK: "jest",
+          "INPUT_TESTS-FILE": names,
+          SCORES: JSON.stringify({ "cart.test.cjs": 0.9 }),
+        };
+        expectFull(inputs, "ambiguous-jest-inventory");
+        const named = invoke({ ...inputs, "INPUT_JEST-INVENTORY": "names" });
+        assert.equal(named.runner, "jest");
+        js(
+          cli,
+          "--runInBand",
+          "--json",
+          `--outputFile=${results}`,
+          ...json(named["runner-args-file"]),
+        );
+        const run = json(results);
+        assert.equal(run.numPassedTests, 1);
+        const passed = run.testResults.find(
+          (suite: { status: string }) => suite.status === "passed",
+        );
+        assert.equal(basename(passed.name), "other.test.cjs");
+        assert.equal(passed.assertionResults[0].fullName, "cart.test.cjs");
         break;
       }
       case "e2e": {
@@ -239,6 +312,29 @@ for (const [group, runner, title] of selected) {
         ]);
         assert.match(text, /test_add\[first item\] PASSED/);
         assert.match(text, /1 passed/);
+        writeFileSync(join(temp, "selector_feature.py"), "");
+        writeFileSync(
+          join(cwd, "test_optional.py"),
+          [
+            "from importlib.util import find_spec",
+            "def test_always(): pass",
+            "if find_spec('selector_feature') is not None:",
+            "    def test_feature(): pass",
+          ].join("\n"),
+        );
+        commitFiles("test_optional.py");
+        const settings = { PYTHONPATH: temp };
+        expectFull(settings, "discovery-environment");
+        const optional = invoke({ ...settings, "INPUT_DISCOVERY-ENV": "PYTHONPATH" });
+        const collected = json(optional.report);
+        assert.equal(collected.total, 4, JSON.stringify(collected));
+        assert.deepEqual(collected.reasons["test_optional.py::test_feature"], ["changed-test"]);
+        const filtered = exec(
+          process.platform === "win32" ? "python" : "python3",
+          ["-m", "pytest", "-v", ...json(optional["runner-args-file"])],
+          settings,
+        );
+        assert.match(filtered, /test_feature PASSED/);
         break;
       }
       case "go": {
@@ -269,6 +365,10 @@ for (const [group, runner, title] of selected) {
         break;
       }
       case "rust": {
+        expectFull(
+          { CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "--cfg extended" },
+          "discovery-environment",
+        );
         const text = exec("cargo", ["test", "--offline", "--locked", "--tests", ...args]);
         assert.match(text, /test tests::adds_items \.\.\. ok/);
         assert.doesNotMatch(text, /test (checkout|tests::removes_items) \.\.\. ok/);
@@ -297,6 +397,41 @@ for (const [group, runner, title] of selected) {
         if (runner === "Nunit") assert.match(text, /Passed .*Quantity\(1,2\)/);
         assert.doesNotMatch(text, /Passed .*(Opens|Closes)/);
         assert.match(text, runner === "Nunit" ? /Passed:\s*1\b/ : /Passed:\s*2\b/);
+        if (runner === "Xunit") {
+          const project = "App.Tests/Probe.Tests.csproj";
+          const source = "App.Tests/BasketTests.cs";
+          const linked = "Common/Reusable.cs";
+          mkdirSync(join(cwd, "App.Tests"));
+          mkdirSync(join(cwd, "Common"));
+          writeFileSync(
+            join(cwd, project),
+            readFileSync(join(cwd, "Probe.Tests.csproj"), "utf8").replace(
+              "</Project>",
+              '<ItemGroup><Compile Include="../Common/Reusable.cs" Link="Reusable.cs" /></ItemGroup></Project>',
+            ),
+          );
+          writeFileSync(
+            join(cwd, linked),
+            "namespace Probe; public class DerivedTests : BasketTests {}",
+          );
+          const original =
+            "namespace Probe; public class BasketTests { [Xunit.Fact] public void Check() {} }";
+          writeFileSync(join(cwd, source), original);
+          const linkedBase = commitFiles(project, source, linked);
+          writeFileSync(join(cwd, source), original.replace("{}", "{ Xunit.Assert.True(true); }"));
+          commitFiles(source);
+          exec("dotnet", ["build", project, "-p:NuGetAudit=false", "-v:q"]);
+          const inherited = expectFull(
+            {
+              INPUT_BASE: linkedBase,
+              "INPUT_WORKING-DIRECTORY": "App.Tests",
+              SCORES: JSON.stringify({ "Probe.BasketTests.Check": 0.9 }),
+            },
+            "unsafe-change",
+          );
+          assert.equal(inherited.total, 2);
+          assert.equal(inherited.detail, "unmapped-test");
+        }
       }
     }
     console.log("Verified", runner, report.total, "runnable groups and exact filtering");
