@@ -3,6 +3,19 @@ import { field, invalid, normalize, validPath } from "../inventory.ts";
 import { readBounded, record, maxInventory } from "../runtime.ts";
 import { type Adapter, posixRelative, Unsupported } from "./types.ts";
 
+function parseListing(output: string) {
+  const entries = new Map<string, string>();
+  if (!output) return entries;
+  for (const line of output.replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n")) {
+    const match = /^(.+): (test|benchmark)$/.exec(line);
+    if (!match?.[1] || !match[2]) invalid();
+    const id = field(match[1]);
+    if (id.startsWith("-") || entries.has(id)) throw new Unsupported();
+    entries.set(id, match[2]);
+  }
+  return entries;
+}
+
 // cargo --tests runs libtest harnesses, excluding doctests. A custom harness
 // might execute tests even when passed --list, so reject it before discovery.
 export const rust: Adapter = {
@@ -47,15 +60,22 @@ export const rust: Adapter = {
       if (!manifests.has(row.manifest_path) || ++count > 100) invalid();
       const file = posixRelative(root, resolve(field(row.target?.src_path)));
       if (!validPath(file)) invalid();
-      const listing = await run(field(row.executable), ["--list", "--format", "terse"], cwd);
-      bytes += Buffer.byteLength(listing);
-      if (bytes > maxInventory) invalid();
-      if (!listing) continue;
-      for (const line of listing.replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n")) {
-        const match = /^(.+): (test|benchmark)$/.exec(line);
-        if (!match?.[1]) invalid();
-        const id = field(match[1]);
-        if (id.startsWith("-") || names.has(id)) throw new Unsupported();
+      const executable = field(row.executable);
+      const list = async (...extra: string[]) => {
+        const output = await run(executable, ["--list", "--format", "terse", ...extra], cwd);
+        bytes += Buffer.byteLength(output);
+        if (bytes > maxInventory) invalid();
+        return parseListing(output);
+      };
+      const entries = await list();
+      if (!entries.size) continue;
+      // libtest lists #[ignore] by default, but an ordinary --exact run skips it.
+      for (const [id, kind] of await list("--ignored")) {
+        if (entries.get(id) !== kind) invalid();
+        entries.delete(id);
+      }
+      for (const id of entries.keys()) {
+        if (names.has(id)) throw new Unsupported();
         const sourcePath = row.target.kind?.includes("test") ? file : undefined;
         names.set(id, { id, name: `${field(row.target.name)}::${id}`, sourcePath });
       }

@@ -143,8 +143,13 @@ export const jest: Adapter = {
       const { path } = source(ctx, suite.name);
       for (const row of suite.assertionResults) {
         count++;
-        if (!record(row) || typeof row.wouldRun !== "boolean") invalid();
-        if (!row.wouldRun) continue;
+        if (!record(row)) invalid();
+        // Jest counts these rows but leaves wouldRun undefined in JSON.
+        if (row.status === "pending" || row.status === "todo") {
+          if (row.wouldRun !== undefined && row.wouldRun !== false) invalid();
+          continue;
+        }
+        if (row.wouldRun !== true) invalid();
         const id = field(row.fullName);
         if (seen.has(id.toLowerCase())) invalid();
         seen.add(id.toLowerCase());

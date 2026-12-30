@@ -20449,8 +20449,12 @@ var jest = {
       const { path: path2 } = source(ctx, suite.name);
       for (const row of suite.assertionResults) {
         count++;
-        if (!record(row) || typeof row.wouldRun !== "boolean") invalid();
-        if (!row.wouldRun) continue;
+        if (!record(row)) invalid();
+        if (row.status === "pending" || row.status === "todo") {
+          if (row.wouldRun !== void 0 && row.wouldRun !== false) invalid();
+          continue;
+        }
+        if (row.wouldRun !== true) invalid();
         const id = field(row.fullName);
         if (seen.has(id.toLowerCase())) invalid();
         seen.add(id.toLowerCase());
@@ -20576,6 +20580,18 @@ var javaName = /^[\p{L}_$][\p{L}\p{N}_$]*(?:\.[\p{L}_$][\p{L}\p{N}_$]*)*$/u;
 
 // src/adapters/rust.ts
 import { resolve as resolve6 } from "node:path";
+function parseListing(output) {
+  const entries = /* @__PURE__ */ new Map();
+  if (!output) return entries;
+  for (const line of output.replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n")) {
+    const match = /^(.+): (test|benchmark)$/.exec(line);
+    if (!match?.[1] || !match[2]) invalid();
+    const id = field(match[1]);
+    if (id.startsWith("-") || entries.has(id)) throw new Unsupported();
+    entries.set(id, match[2]);
+  }
+  return entries;
+}
 var rust = {
   id: "rust",
   detect: ({ files }) => files.includes("Cargo.toml"),
@@ -20610,15 +20626,21 @@ var rust = {
       if (!manifests.has(row.manifest_path) || ++count > 100) invalid();
       const file = posixRelative(root, resolve6(field(row.target?.src_path)));
       if (!validPath(file)) invalid();
-      const listing = await run2(field(row.executable), ["--list", "--format", "terse"], cwd);
-      bytes += Buffer.byteLength(listing);
-      if (bytes > maxInventory) invalid();
-      if (!listing) continue;
-      for (const line of listing.replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n")) {
-        const match = /^(.+): (test|benchmark)$/.exec(line);
-        if (!match?.[1]) invalid();
-        const id = field(match[1]);
-        if (id.startsWith("-") || names.has(id)) throw new Unsupported();
+      const executable = field(row.executable);
+      const list = async (...extra) => {
+        const output = await run2(executable, ["--list", "--format", "terse", ...extra], cwd);
+        bytes += Buffer.byteLength(output);
+        if (bytes > maxInventory) invalid();
+        return parseListing(output);
+      };
+      const entries = await list();
+      if (!entries.size) continue;
+      for (const [id, kind] of await list("--ignored")) {
+        if (entries.get(id) !== kind) invalid();
+        entries.delete(id);
+      }
+      for (const id of entries.keys()) {
+        if (names.has(id)) throw new Unsupported();
         const sourcePath = row.target.kind?.includes("test") ? file : void 0;
         names.set(id, { id, name: `${field(row.target.name)}::${id}`, sourcePath });
       }
@@ -21104,6 +21126,13 @@ async function mapSources(inv, changed, run2, root, scope, head, testPaths = [])
     (p) => !!p && p.endsWith(ext) && (looksLikeTest(p) || testPaths.some((glob) => matchesGlob2(p, glob)))
   );
   if (!paths.length) return;
+  const targetsWithTopLevelTests = /* @__PURE__ */ new Set();
+  if (swift) {
+    for (const { id } of inv.tests) {
+      const parts = id.split("/");
+      if (parts.length === 2 && parts[0]) targetsWithTopLevelTests.add(parts[0]);
+    }
+  }
   const pattern = "(partial[[:space:]]+)?(class|struct|extension|record|enum|protocol|interface)[[:space:]]+[a-zA-Z_][a-zA-Z0-9_]*";
   const markers = swift ? "XCTestCase|@Suite|@Test" : "[[]([a-zA-Z0-9_.]+[.])?(TestClass|TestMethod|Fact|Theory|Test|TestCase|TestFixture)";
   const output = await run2(
@@ -21156,7 +21185,8 @@ async function mapSources(inv, changed, run2, root, scope, head, testPaths = [])
         (t) => swift ? t.id.split("/")[0] : t.id.split("(")[0]?.split(".").slice(0, -1).join(".")
       )
     );
-    if (owners.size !== 1 || candidates.some((t) => t.sourcePath && t.sourcePath !== path))
+    const [owner] = owners;
+    if (!owner || owners.size !== 1 || targetsWithTopLevelTests.has(owner) || candidates.some((t) => t.sourcePath && t.sourcePath !== path))
       continue;
     for (const test of candidates) test.sourcePath = path;
   }

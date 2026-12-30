@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { parse } from "yaml";
@@ -71,7 +71,7 @@ test("Playwright reporter round-trips one exact test in one project without a br
   );
   write(
     "tests/first.spec.js",
-    `const {test}=require(${JSON.stringify(pkg)});test.describe('nested',()=>{test('opens first',async()=>{});test('second',async()=>{})});`,
+    `const {test}=require(${JSON.stringify(pkg)});test.describe('nested',()=>{test('opens first',async()=>{});test('second',async()=>{});test.skip('skipped',async()=>{});test.fixme('fixme',async()=>{})});`,
   );
   const list = (...args: string[]) =>
     execFileSync(process.execPath, [join(pkg, "cli.js"), "test", "--list", ...args], {
@@ -111,5 +111,31 @@ test("README tables and snippets agree with the metadata", () => {
         if (step.run) execFileSync("/bin/bash", ["-n", "-c", step.run]);
       }
     }
+  }
+});
+test("Playwright refuses an all-skipped inventory or tests registered in a helper", (t) => {
+  const { write, temp, root, env } = fixture(t);
+  const pkg = resolve("node_modules/@playwright/test");
+  const imports = `const {test}=require(${JSON.stringify(pkg)});`;
+  write("playwright.config.js", "module.exports={testDir:'./tests'}");
+  write("tests/register.js", `${imports}test('from helper', async()=>{});`);
+  for (const contents of [
+    "test.skip('inactive',async()=>{});test.fixme('broken',async()=>{});",
+    "test('valid',async()=>{});require('./register.js');",
+  ]) {
+    write("tests/cart.spec.js", imports + contents);
+    assert.throws(() =>
+      execFileSync(
+        process.execPath,
+        [
+          join(pkg, "cli.js"),
+          "test",
+          "--list",
+          `--reporter=${resolve("examples/playwright-inventory.mjs")}`,
+        ],
+        { cwd: root, env, stdio: "pipe" },
+      ),
+    );
+    assert.equal(existsSync(join(temp, "playwright-tests.json")), false);
   }
 });

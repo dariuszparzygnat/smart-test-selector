@@ -28,6 +28,15 @@ export async function mapSources(
         (looksLikeTest(p) || testPaths.some((glob) => matchesGlob(p, glob))),
     );
   if (!paths.length) return;
+  // Flat Xcode IDs don't say which file owns Target/function(). A matching
+  // suite in the same target is insufficient to map the whole changed file.
+  const targetsWithTopLevelTests = new Set<string>();
+  if (swift) {
+    for (const { id } of inv.tests) {
+      const parts = id.split("/");
+      if (parts.length === 2 && parts[0]) targetsWithTopLevelTests.add(parts[0]);
+    }
+  }
   const pattern =
     "(partial[[:space:]]+)?(class|struct|extension|record|enum|protocol|interface)[[:space:]]+[a-zA-Z_][a-zA-Z0-9_]*";
   const markers = swift
@@ -90,7 +99,13 @@ export async function mapSources(
         swift ? t.id.split("/")[0] : t.id.split("(")[0]?.split(".").slice(0, -1).join("."),
       ),
     );
-    if (owners.size !== 1 || candidates.some((t) => t.sourcePath && t.sourcePath !== path))
+    const [owner] = owners;
+    if (
+      !owner ||
+      owners.size !== 1 ||
+      targetsWithTopLevelTests.has(owner) ||
+      candidates.some((t) => t.sourcePath && t.sourcePath !== path)
+    )
       continue;
     for (const test of candidates) test.sourcePath = path;
   }

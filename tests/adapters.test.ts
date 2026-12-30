@@ -152,7 +152,7 @@ test("unique declarations map changed XCTest, Swift Testing and VSTest groups, d
   const x: Inventory = {
     kind: "xcode",
     tests: normalize(
-      '["AppTests/CartTests/opens()","AppTests/CartTests/closes()","AppTests/ModernTests/example()"]',
+      '["AppTests/CartTests/opens()","AppTests/CartTests/closes()","AppTests/ModernTests/example()","OtherTests/topLevel()"]',
     ),
   };
   const d: Inventory = {
@@ -382,4 +382,114 @@ test("configured test paths stay local and scoring only sees neutral metadata", 
   assert.equal(decision.reason, "subset");
   assert.deepEqual(decision.proposal?.ids, ["a", "c"]);
   assert.equal(calls, 1);
+});
+test("a top-level Swift test alongside a suite prevents partial mapping and scoring", async (t) => {
+  const { write, commit, env } = fixture(t);
+  const path = "Tests/CartTests.swift";
+  const suite = "@Suite struct CartTests { @Test func opens() {} }\n";
+  write(path, suite);
+  const base = commit();
+  write(path, `${suite}@Test func newRegression() {}\n`);
+  commit();
+  const ids = ["AppTests/CartTests/opens()", "AppTests/newRegression()", "AppTests/Other/check()"];
+  const { decision } = await select(
+    config({
+      base,
+      project: "App.xcodeproj",
+      scheme: "App",
+      destination: "platform=macOS",
+      "min-tests": "1",
+      mode: "select",
+    }),
+    "test-credential",
+    {
+      env,
+      now: Date.now,
+      run: async (cmd, args, ...rest) => {
+        if (cmd !== "xcodebuild") return run(cmd, args, ...rest);
+        const output = args[args.indexOf("-test-enumeration-output-path") + 1];
+        assert.ok(output);
+        writeFileSync(
+          output,
+          JSON.stringify({ values: [{ enabledTests: ids.map((identifier) => ({ identifier })) }] }),
+        );
+        return "";
+      },
+      score: async () => assert.fail("Ambiguous mappings must bypass scoring"),
+    },
+  );
+  assert.equal(decision.reason, "unsafe-change");
+  assert.equal(decision.detail, "unmapped-test");
+  assert.equal(decision.proposal, undefined);
+  assert.equal(decision.args, undefined);
+});
+
+test("Rust subtracts ignored tests per harness and rejects inconsistent or empty inventories", async (t) => {
+  const { root, write, temp } = fixture(t);
+  write("Cargo.toml", "[package]\nname = 'cart'\n");
+  const manifest_path = join(root, "Cargo.toml");
+  const messages = [
+    {
+      reason: "compiler-artifact",
+      profile: { test: true },
+      executable: "probe",
+      target: { name: "cart", kind: ["test"], src_path: join(root, "tests/cart.rs") },
+      manifest_path,
+    },
+    { reason: "build-finished", success: true },
+  ]
+    .map((row) => JSON.stringify(row))
+    .join("\n");
+  const collect = (ignored: string) =>
+    inventory(config(), root, temp, temp, async (cmd, args) => {
+      if (cmd === "cargo")
+        return args[0] === "metadata"
+          ? JSON.stringify({ packages: [{ manifest_path }] })
+          : messages;
+      assert.equal(cmd, "probe");
+      assert.ok(args.includes("--list"));
+      return args.includes("--ignored") ? ignored : "active: test\r\nunavailable: test\r\n";
+    });
+  assert.deepEqual(
+    (await collect("unavailable: test\r\n")).tests.map((t) => t.id),
+    ["active"],
+  );
+  assert.equal((await collect("")).tests.length, 2);
+  for (const ignored of [
+    "active: test\nunavailable: test\n",
+    "missing: test\n",
+    "unavailable: benchmark\n",
+    "invalid output\n",
+  ])
+    await assert.rejects(collect(ignored));
+});
+
+test("Jest accepts omitted wouldRun only for pending and todo assertions", async (t) => {
+  const { root, write, temp } = fixture(t);
+  write("package.json", '{"jest":{}}');
+  write("node_modules/jest/package.json", '{"name":"jest"}');
+  const collect = (row: unknown) =>
+    inventory(config(), root, temp, temp, async (_cmd, args) => {
+      if (args.includes("--help")) return "--collectTests";
+      const results = [{ status: "passed", wouldRun: true, fullName: "active" }, row];
+      writeFileSync(
+        join(temp, "jest.json"),
+        JSON.stringify({
+          success: true,
+          wasInterrupted: false,
+          numFailedTestSuites: 0,
+          numTotalTests: results.length,
+          testResults: [{ name: "cart.test.js", assertionResults: results }],
+        }),
+      );
+      return "";
+    });
+  for (const status of ["pending", "todo"]) {
+    assert.deepEqual(
+      (await collect({ status, fullName: "unavailable" })).tests.map((t) => t.id),
+      ["active"],
+    );
+  }
+  await assert.rejects(collect({ status: "passed", fullName: "unknown" }));
+  await assert.rejects(collect({ status: "pending", wouldRun: true, fullName: "contradiction" }));
 });
