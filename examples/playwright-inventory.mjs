@@ -6,10 +6,21 @@ const posix = (file) => file.split(sep).join("/");
 // Use the native --test-list grammar, without parsing human-facing logs.
 export default class Inventory {
   onBegin(config, suite) {
+    // Applying --test-list before sharding would shard the subset again.
+    if (config.shard) return;
+    // Playwright automatically runs dependencies and teardowns when a
+    // primary project is selected. They cannot satisfy the selection floor.
+    const support = new Set(
+      config.projects.flatMap((project) =>
+        [...project.dependencies, project.teardown].filter(Boolean),
+      ),
+    );
     const groups = new Map();
     this.rows = suite
       .allTests()
-      .filter((test) => test.expectedStatus !== "skipped")
+      .filter(
+        (test) => test.expectedStatus !== "skipped" && !support.has(test.parent.project().name),
+      )
       .map((test) => {
         const [, project, spec, ...titles] = test.titlePath();
         // --test-list filters both the loaded spec and the test's declaration.

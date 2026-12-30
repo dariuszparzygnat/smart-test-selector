@@ -9,7 +9,6 @@ import { parseMtp } from "../src/adapters/dotnet.ts";
 import { Ambiguous, Unsupported, type Inventory } from "../src/adapters/types.ts";
 import { customShell, inventory, normalize } from "../src/discovery.ts";
 import { changes, evidence, looksLikeTest } from "../src/git.ts";
-import { mapSources } from "../src/mapping.ts";
 import { run, childEnvironment } from "../src/runtime.ts";
 import { select } from "../src/action.ts";
 import { providerFor } from "../src/providers/index.ts";
@@ -141,49 +140,6 @@ test("fix filename false positives without exposing tests or generated code", as
     assert.ok(looksLikeTest(path), path);
 });
 
-test("unique declarations map changed XCTest, Swift Testing and VSTest groups, duplicates and partial classes fall back", async (t) => {
-  const { root, write, commit } = fixture(t);
-  const swift = "ios/Tests/CartTests.swift",
-    modern = "ios/Tests/ModernTests.swift",
-    cs = "dotnet/CartTests.cs";
-  write(
-    swift,
-    "//  CartTests.swift\nfinal class CartTests: XCTestCase { override class func setUp() {} }",
-  );
-  write(modern, "@Suite struct ModernTests {}");
-  // An unscoped declaration scan would exhaust the 2 MiB Git output cap.
-  write("unrelated/src/GeneratedTypeDefinitions.ts", "class Unrelated {}\n".repeat(30000));
-  write(
-    cs,
-    "namespace Probe; public class CartTests { public CartTests() {} [Fact] public void Opens() {} }",
-  );
-  const head = commit();
-  const x: Inventory = {
-    kind: "xcode",
-    tests: normalize(
-      '["AppTests/CartTests/opens()","AppTests/CartTests/closes()","AppTests/ModernTests/example()","OtherTests/topLevel()"]',
-    ),
-  };
-  const d: Inventory = {
-    kind: "vstest",
-    tests: normalize('["Probe.CartTests.Opens","Probe.CartTests.Closes"]'),
-  };
-  const touched = (...paths: string[]) => paths.map((p) => ({ status: "M", paths: [p] }));
-  await mapSources(x, touched(swift, modern), run, root, "ios", head);
-  await mapSources(d, touched(cs), run, root, "dotnet", head);
-  assert.equal(evidence(touched(swift), x.tests).mandatory.size, 2);
-  assert.equal(evidence(touched(modern), x.tests).mandatory.size, 1);
-  assert.equal(evidence(touched(cs), d.tests).mandatory.size, 2);
-  write("ios/Tests/Other.swift", "extension CartTests {}");
-  write(cs, "public partial class CartTests { [Fact] public void Opens() {} }");
-  const next = commit();
-  for (const inv of [x, d]) {
-    const path = inv === x ? swift : cs;
-    for (const test of inv.tests) delete test.sourcePath;
-    await mapSources(inv, touched(path), run, root, ".", next);
-    assert.throws(() => evidence(touched(path), inv.tests));
-  }
-});
 test("Rust custom harness rejected before compiling or launching it", async (t) => {
   const { root, temp, write } = fixture(t);
   write("Cargo.toml", "[[test]]\nharness = false");
@@ -364,7 +320,7 @@ test("configured test paths stay local and scoring only sees neutral metadata", 
   write("src/Session.swift", "let ttl=0\n");
   const base = commit();
   write("src/Session.swift", "let ttl=1\n");
-  write("probes/Cart.swift", "PRIVATE_BODY");
+  write("probes/Cart.py", "PRIVATE_BODY");
   commit();
   const file = join(temp, "inventory.json");
   const options = {
@@ -399,7 +355,7 @@ test("configured test paths stay local and scoring only sees neutral metadata", 
     });
   assert.equal((await exercise()).decision.detail, "unmapped-test");
   assert.equal(calls, 0);
-  writeFileSync(file, '["a","b",{"id":"c","sourcePath":"probes/Cart.swift"}]');
+  writeFileSync(file, '["a","b",{"id":"c","sourcePath":"probes/Cart.py"}]');
   const { decision } = await exercise();
   assert.equal(decision.reason, "subset");
   assert.deepEqual(decision.proposal?.ids, ["a", "c"]);
@@ -441,7 +397,7 @@ test("a top-level Swift test alongside a suite prevents partial mapping and scor
     },
   );
   assert.equal(decision.reason, "unsafe-change");
-  assert.equal(decision.detail, "unmapped-test");
+  assert.equal(decision.detail, "shared-test-source");
   assert.equal(decision.proposal, undefined);
   assert.equal(decision.args, undefined);
 });
@@ -550,34 +506,6 @@ test("Jest file exports use exact paths and refuse mixed formats or outside file
   await assert.rejects(load([...ids, "checkout adds"]));
 });
 
-test("actor suites and inherited copies prevent incomplete class mappings", async (t) => {
-  const { root, write, commit } = fixture(t);
-  const path = "Tests/CartTests.swift",
-    cs = "Tests/BasketTests.cs";
-  write(
-    path,
-    "@Suite struct CartTests { @Test func opens() {} }\n@Suite actor Extra { @Test func other() {} }",
-  );
-  write(cs, "class BasketTests { [Fact] public void Opens() {} }");
-  write("Tests/Child.cs", "class OtherTests :\n  Probe.BasketTests {}");
-  const verify = async (file: string, kind: Inventory["kind"], ids: string[], head: string) => {
-    const inv = { kind, tests: normalize(JSON.stringify(ids)) };
-    const changed = [{ paths: [file], status: "M" }];
-    await mapSources(inv, changed, run, root, ".", head);
-    assert.throws(() => evidence(changed, inv.tests));
-  };
-  const head = commit();
-  await verify(path, "xcode", ["App/CartTests/opens()", "App/Extra/other()"], head);
-  await verify(cs, "vstest", ["Probe.BasketTests.Opens", "Probe.OtherTests.Opens"], head);
-  write(path, "class CartTests: XCTestCase { func testOpens() {} }");
-  write("Tests/Other.swift", "class DerivedTests: CartTests {}");
-  await verify(
-    path,
-    "xcode",
-    ["App/CartTests/testOpens()", "App/DerivedTests/testOpens()"],
-    commit(),
-  );
-});
 test("unsafe runner overrides force fallback before discovery", async (t) => {
   const { root, temp } = fixture(t);
   for (const [framework, key] of [
@@ -624,29 +552,6 @@ test("discovery preserves CI even when explicitly false or empty without exposin
     assert.ok(!JSON.stringify(child).includes("private"));
     assert.equal(childEnvironment(env, { gitRoot: "/checkout" }).CI, undefined);
   }
-});
-
-test("inherited VSTest cases in linked sources outside the project prevent a partial mapping", async (t) => {
-  const { root, write, commit } = fixture(t);
-  const path = "App.Tests/BasketTests.cs";
-  write(path, "namespace Probe; public class BasketTests { [Fact] public void Check() {} }");
-  const changed = [{ paths: [path], status: "M" }];
-  const inv: Inventory = {
-    kind: "vstest",
-    tests: normalize('["Probe.BasketTests.Check","Probe.DerivedTests.Check"]'),
-  };
-  const derived = "namespace Probe; public class DerivedTests : BasketTests {}";
-  write("Common/Reusable.cs", derived);
-  await mapSources(inv, changed, run, root, "App.Tests", commit());
-  assert.throws(() => evidence(changed, inv.tests), /unmapped-test/);
-  write("Common/Reusable.cs", "");
-  write("Common/Linked.CS", derived);
-  await mapSources(inv, changed, run, root, "App.Tests", commit());
-  assert.throws(() => evidence(changed, inv.tests), /unmapped-test/);
-  write("Common/Linked.CS", "");
-  write("Common/Reusable.cs", Buffer.from(`\uFEFF${derived}`, "utf16le"));
-  await mapSources(inv, changed, run, root, "App.Tests", commit());
-  assert.throws(() => evidence(changed, inv.tests), /unmapped-test/);
 });
 
 test("Jest full names that are also existing filenames require a declared inventory format", async (t) => {
@@ -756,30 +661,7 @@ test("MTP removes known skipped methods and classes, and refuses an ambiguous sk
   assert.throws(() => parseMtp(payload, ".", new Set(["Probe.Cart."])));
   assert.throws(() => parseMtp(payload, ".", new Set(["Probe.Cart.Missing"])));
 });
-test("a second declaration without a same-line name prevents partial mapping", async (t) => {
-  const { root, write, commit } = fixture(t);
-  const path = "Tests/CartTests.cs";
-  for (const declaration of [
-    "class\nExtraTests",
-    "class /* note */ ExtraTests",
-    "class\r\n   ExtraTests",
-    "class @ExtraTests",
-  ]) {
-    write(
-      path,
-      "namespace Probe; public class CartTests { [Fact] public void Opens() {} }\npublic " +
-        declaration +
-        " { [Fact] public void NewCase() {} }",
-    );
-    const inv: Inventory = {
-      kind: "vstest",
-      tests: normalize('["Probe.CartTests.Opens","Probe.ExtraTests.NewCase"]'),
-    };
-    const changed = [{ paths: [path], status: "M" }];
-    await mapSources(inv, changed, run, root, ".", commit());
-    assert.throws(() => evidence(changed, inv.tests), /unmapped-test/);
-  }
-});
+
 test("Vitest guards substring collisions in the checkout and under custom test directories", async () => {
   const check = (
     selected: string[],
@@ -868,4 +750,86 @@ test("Vitest file verification shares the command budget without charging provid
   assert.equal(decision.reason, "subset");
   assert.deepEqual(decision.args, ["pkg/cart.test.js:3"]);
   assert.deepEqual(budgets, [2000, 1900, 1800, 1700]);
+});
+test("Swift and C# test edits always request everything, including mapped MTP and NUnit IDs", () => {
+  for (const [path, id] of [
+    ["Tests/CartTests.swift", "CartTests/CartTests/testOpens()"],
+    ["Tests/Helpers.SWIFT", "CartTests/OtherTests/testHelper()"],
+    ["App.IntegrationTests/Base.cs", "opaque-mtp-uid"],
+    ["tests/AssemblySetup.cs", "Probe.ClassSetup.Load"],
+    ["CartTests.cs", "Probe.CartTests.Custom.Name"],
+    ["checks/Wallet.CS", "Probe.ÉpargneTests.New"],
+  ] as const) {
+    for (const tests of [[], [{ id, name: "test", sourcePath: path }]]) {
+      for (const status of ["A", "M", "D", "R"]) {
+        const paths = status === "R" ? [path, "src/other.ts"] : [path];
+        assert.throws(
+          () => evidence([{ paths, status }], tests, ["checks/**"]),
+          /shared-test-source/,
+        );
+      }
+    }
+  }
+});
+test("VSTest rejects ambiguous NUnit custom names before execution", () => {
+  for (const id of [
+    "Probe.Cart.A&B",
+    "Probe.Cart.A|B",
+    "Probe.Cart.A=B",
+    "Probe.Cart.A!B",
+    "Probe.Cart.A~B",
+    "Probe.Cart.A B",
+    "Probe.Cart.Test(hello world)",
+  ])
+    assert.throws(() => filterArgs("vstest", ["Probe.Cart.Safe", id], ""), /Ambiguous/);
+  assert.deepEqual(
+    filterArgs("vstest", ["Probe.Cart.Name.With.Dots", "Probe.Cart.Test(1,2)"], ""),
+    [
+      "--TestCaseFilter:FullyQualifiedName=Probe.Cart.Name.With.Dots|FullyQualifiedName=Probe.Cart.Test\\(1,2\\)",
+    ],
+  );
+});
+test("persistent Go settings and Cargo profile overrides block native and custom discovery", async (t) => {
+  const { root, temp, write } = fixture(t);
+  const local =
+    process.platform === "darwin"
+      ? "Library/Application Support/go/env"
+      : process.platform === "win32"
+        ? "go/env"
+        : ".config/go/env";
+  write(local, "GOFLAGS=-tags=integration\n");
+  for (const [framework, env] of [
+    ["go", { HOME: root, APPDATA: root }],
+    ["go", { GOENV: join(root, local) }],
+    ["rust", { CARGO_PROFILE_TEST_DEBUG_ASSERTIONS: "false" }],
+    ["rust", { CARGO_PROFILE_DEV_DEBUG_ASSERTIONS: "true" }],
+    ["rust", { CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_DEBUG_ASSERTIONS: "" }],
+  ] as const) {
+    for (const options of [{ framework }, { "list-command": "collect" }]) {
+      await assert.rejects(
+        inventory(config(options), root, temp, temp, async () => assert.fail("ran discovery"), env),
+        Unsupported,
+      );
+    }
+  }
+});
+test("pytest file inventories preserve order and decline unverified nested configuration", async (t) => {
+  const { root, temp, write, env } = fixture(t);
+  const ids = ["sub/test_cart.py::test_z", "sub/test_cart.py::test_a"];
+  write("inventory.json", JSON.stringify(ids));
+  const read = () =>
+    inventory(
+      config({ framework: "pytest", "tests-file": "inventory.json" }),
+      root,
+      temp,
+      temp,
+      async () => assert.fail("file inventories do not run discovery"),
+      env,
+    );
+  assert.deepEqual(
+    (await read()).tests.map((test) => test.id),
+    ids,
+  );
+  write("sub/pytest.ini", "[pytest]\n");
+  await assert.rejects(read(), /Invalid or incomplete inventory/);
 });

@@ -47,7 +47,11 @@ function flat(data: unknown): string[] {
   });
 }
 
-export function normalize(raw: string, native = false): TestCase[] {
+export function normalize(
+  raw: string,
+  native = false,
+  order: "id" | "collection" = "id",
+): TestCase[] {
   if (Buffer.byteLength(raw) > maxInventory) invalid();
   let rows: unknown[];
   if (native || /^\s*[[{]/.test(raw)) {
@@ -88,5 +92,8 @@ export function normalize(raw: string, native = false): TestCase[] {
       invalid();
     byId.set(id, { id, name, sourcePath, ...(group && { group }) });
   }
-  return [...byId.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const tests = [...byId.values()];
+  return order === "collection"
+    ? tests
+    : tests.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }

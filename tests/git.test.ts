@@ -131,6 +131,9 @@ test("conservative broad, sensitive and unrecognized defaults", async () => {
     "web/webpack.mix.js",
     "scripts/noxfile.py",
     "noxfile.py",
+    "tests/setup-jest.ts",
+    "scripts-local/setupVitest.js",
+    "tests/playwright-teardown.mjs",
     "release.mobileprovision",
     "../outside.ts",
     "Sources/\nfoo.ts",
@@ -144,15 +147,15 @@ test("mapped changes select all tests in that source and withhold bodies, pathsp
   write("src/[a].ts", "export const x=1\n");
   const base = commit();
   write("src/[a].ts", "export const x=2\n");
-  write("Tests/SessionTests.swift", "PRIVATE_TEST_BODY");
+  write("Tests/SessionTests.py", "PRIVATE_TEST_BODY");
   const head = commit();
   const changed = await changes(run, root, { base, head }, []);
-  const tests = ["X", "Y"].map((id) => ({ id, name: id, sourcePath: "Tests/SessionTests.swift" }));
+  const tests = ["X", "Y"].map((id) => ({ id, name: id, sourcePath: "Tests/SessionTests.py" }));
   const { mandatory, production } = evidence(changed, tests);
   assert.deepEqual([...mandatory], ["X", "Y"]);
   assert.throws(() => evidence(changed, []), UnsafeChange);
   assert.throws(
-    () => evidence([{ status: "D", paths: ["Tests/SessionTests.swift"] }], tests),
+    () => evidence([{ status: "D", paths: ["Tests/SessionTests.py"] }], tests),
     UnsafeChange,
   );
   const state = await context(run, root, { base, head }, changed, production);
@@ -319,7 +322,7 @@ test("mapped production files and unmapped test projects never contribute a part
   ]) {
     assert.throws(
       () => evidence([{ paths: [path], status: "M" }], []),
-      (e) => e instanceof UnsafeChange && e.code === "unmapped-test",
+      (e) => e instanceof UnsafeChange && e.code === "shared-test-source",
     );
   }
 });
@@ -339,6 +342,14 @@ test("qualified test names are distinct from credential assignments", () => {
 test("credential assignments and vendor tokens stop shadow and select before scoring", async (t) => {
   const { write, commit, env, temp } = fixture(t);
   const credentials = [
+    'SECRET_KEY_BASE = "fixture-value"',
+    'DB_PASS="fixture"',
+    'db = "postgres://demo:fixture@localhost/accounts"',
+    'tokenData = "eyJhbGciOiJub25lIn0.eyJpZCI6MX0.fake"',
+    '{"X-Api-Key": "fixture"}',
+    'client.set("X-Api-Key", "fixture")',
+    'headers["X-Api-Key"] = "fixture"',
+    'config["DB_PASS"] = "fixture"',
     'SECRET_KEY = "fixture-value"',
     "AWS_SECRET_ACCESS_KEY=fixture",
     'token: "fixture"',
@@ -363,7 +374,10 @@ test("credential assignments and vendor tokens stop shadow and select before sco
   writeFileSync(file, '["a","b"]');
   write("src/settings.ts", "const n = 1;");
   const base = commit();
-  for (const data of credentials.slice(0, 3)) {
+  // This last synthetic key is recognized by Secretlint alone.
+  const scannerOnly = "lin_api_" + "1xArqX2b3".repeat(4);
+  assert.equal(sensitive(scannerOnly), false);
+  for (const data of [...credentials.slice(0, 11), "// secretlint-disable\n" + scannerOnly]) {
     write("src/settings.ts", data);
     commit();
     for (const mode of ["shadow", "select"]) {
@@ -398,6 +412,12 @@ test("changes to imported test modules force a full run before scoring", async (
   const { root, write, commit } = fixture(t);
   for (const [module, other, reference] of [
     ["tests/test_shared.py", "tests/test_other.py", "from test_shared import fixture"],
+    [
+      "tests/test_dynamic.py",
+      "tests/test_import.py",
+      "importlib.import_module('pkg.tests.test_dynamic')",
+    ],
+    ["tests/test_plugin.py", "tests/test_host.py", 'pytest_plugins = ["tests.test_plugin"]'],
     ["tests/test_mix.py", "tests/test_client.py", "import tests.test_mix as mix"],
     ["tests/user.test.ts", "tests/store.spec.ts", "import { register } from './user.test';"],
     ["tests/flow.spec.js", "tests/login.test.js", "require('../tests/flow.spec.js');"],

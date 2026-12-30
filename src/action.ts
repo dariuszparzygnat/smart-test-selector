@@ -15,14 +15,13 @@ import {
   changes,
   evidence,
   context,
-  sensitive,
   type Revisions,
 } from "./git.ts";
 import { providerFor } from "./providers/index.ts";
 import { ScoringError, type Metrics, type Scorer } from "./providers/types.ts";
 import { Ambiguous, Unsupported, type FilterKind } from "./adapters/types.ts";
 import { checkVitestFiles, filterArgs } from "./adapters/filters.ts";
-import { mapSources } from "./mapping.ts";
+import { containsSecret, sensitive } from "./secrets.ts";
 import { matchAlways, propose, required, type Proposal } from "./policy.ts";
 import { inside, run, type Run } from "./runtime.ts";
 
@@ -123,28 +122,23 @@ export async function select(
       )
     )
       return finish("unsafe-change");
-    const always = matchAlways(tests, config.always);
+    const always = matchAlways(tests, config.always, kind);
     data.unmatchedAlways = always.unmatched;
     if (config.min >= tests.length) return finish("minimum-covers-all");
     failure = "unsafe-change";
-    if (!config.file && !config.command)
-      await mapSources(
-        inv,
-        changed,
-        run,
-        root,
-        config.workingDirectory,
-        rev.head,
-        config.testPaths,
-      );
     const { mandatory, production } = evidence(changed, tests, config.testPaths);
     const must = required(tests, mandatory, config, always.ids);
     if (must.size === tests.length) return finish("mandatory-all");
     const state = await context(run, root, rev, changed, production);
     if (
-      sensitive(JSON.stringify(state)) ||
       state.patch.includes(key) ||
-      state.paths.some((path) => path.includes(key))
+      state.paths.some((path) => path.includes(key)) ||
+      (await containsSecret([
+        config.model,
+        ...state.paths,
+        state.patch,
+        ...tests.map((t) => t.name),
+      ]))
     )
       return finish("unsafe-change");
     failure = "api-error";
@@ -160,11 +154,16 @@ export async function select(
     });
     const proposal = propose(tests, must, scores, config);
     if (!proposal) return finish("no-signal");
+    if (kind === "pytest") {
+      const selected = new Set(proposal.ids);
+      proposal.ids = tests.map((test) => test.id).filter((id) => selected.has(id));
+    }
     data.proposal = proposal;
     data.scores = scores;
     if (proposal.ids.length === tests.length) return finish("all-selected");
     failure = "unsafe-filter";
     const args = filterArgs(kind, proposal.ids, join(dir, "selected.txt"));
+    if (kind === "pytest" && inv.pytestConfig) args.unshift("-c", inv.pytestConfig);
     if (
       args.some((arg) => /[\r\n\0]/.test(arg)) ||
       Buffer.byteLength(JSON.stringify(args)) > (process.platform === "win32" ? 20000 : 96000)

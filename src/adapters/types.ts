@@ -21,6 +21,7 @@ export type FilterKind =
 export type Inventory = {
   tests: TestCase[];
   kind: FilterKind;
+  pytestConfig?: string;
   listVitestFiles?: (filters: string[]) => Promise<string[]>;
 };
 export interface Adapter {

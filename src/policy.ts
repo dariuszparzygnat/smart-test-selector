@@ -1,10 +1,23 @@
 import { matchesGlob } from "node:path/posix";
 import type { Config } from "./config.ts";
 import type { TestCase } from "./inventory.ts";
+import type { FilterKind } from "./adapters/types.ts";
 
 export type Rules = Pick<Config, "min" | "threshold" | "always">;
 export type Proposal = { ids: string[]; reasons: Record<string, string[]> };
-export function matchAlways(tests: TestCase[], patterns: string[]) {
+// Preserve directories in pytest and Playwright file prefixes. Slashes
+// in the remaining title or argument list are data. NUL is invalid in IDs.
+function titleGlob(value: string, plainTitle: boolean) {
+  if (plainTitle) return value.replaceAll("/", "\0");
+  const project = value.match(/^\[[^\]]+\] › /)?.[0].length ?? 0;
+  const rest = value.slice(project);
+  const separator = rest.search(/::| › /);
+  const marker = separator >= 0 ? separator : rest.search(/[([\s]/);
+  if (marker === -1) return value;
+  const start = project + marker;
+  return value.slice(0, start) + value.slice(start).replaceAll("/", "\0");
+}
+export function matchAlways(tests: TestCase[], patterns: string[], kind?: FilterKind) {
   const known = new Set(tests.map((t) => t.id));
   const ids = new Set<string>();
   const unmatched: number[] = [];
@@ -16,9 +29,17 @@ export function matchAlways(tests: TestCase[], patterns: string[]) {
     // A wildcard immediately followed by '(' starts an extglob in Node.
     // Swift function identifiers also use literal argument lists.
     const glob = pattern.replace(/\(([^()/]*:|)\)$/, "[(]$1[)]");
+    const plainTitle =
+      kind === "jest" ||
+      kind === "vstest" ||
+      kind === "mtp" ||
+      ((!kind || kind === "custom") && !glob.includes("/"));
+    const title = titleGlob(glob, plainTitle)
+      .replace(/^\[([^\]]+)\] › /, "[[]$1[]] › ")
+      .replace(/\[\*\]$/, "[[]*[]]");
     let matched = false;
     for (const id of known) {
-      if (!matchesGlob(id, glob)) continue;
+      if (!matchesGlob(id, glob) && !matchesGlob(titleGlob(id, plainTitle), title)) continue;
       ids.add(id);
       matched = true;
     }

@@ -3,6 +3,8 @@ import { matchesGlob } from "node:path/posix";
 import type { Config } from "./config.ts";
 import { type TestCase, validPath } from "./inventory.ts";
 import { type Run, nonPrEvents } from "./runtime.ts";
+import { sensitive } from "./secrets.ts";
+export { sensitive };
 
 export type Revisions = { base: string; head: string };
 export type PullRequest = Revisions & { merge?: string };
@@ -133,7 +135,7 @@ function broad(path: string) {
       path,
     ) ||
     /(?:^|\/)\./.test(path) ||
-    /(?:secret|credential|private[-_]?key|api[-_]?key|password|provision|entitlement|snapshot|fixture|generated|\.g\.|\.gen\.|\.pb\.|\.min\.|\.designer\.|\.config\.|buildsettings|base[-_]?test|test[-_]?(?:base|setup|helper|support|utils|environment)|global[-_]?(?:setup|teardown)|(?:setup|teardown)[-_]?tests)/i.test(
+    /(?:secret|credential|private[-_]?key|api[-_]?key|password|provision|entitlement|snapshot|fixture|generated|\.g\.|\.gen\.|\.pb\.|\.min\.|\.designer\.|\.config\.|buildsettings|base[-_]?test|test[-_]?(?:base|setup|helper|support|utils|environment)|global[-_]?(?:setup|teardown)|(?:setup|teardown)[-_.]?(?:tests|jest|vitest|playwright)|(?:jest|vitest|playwright)[-_.]?(?:setup|teardown))/i.test(
       path,
     ) ||
     /(^|\/)(?:package(?:@[^/]*)?|conftest|setup|teardown|bootstrap|gradlew|dependencies|.*\.gradle|.*\.lock|globalusings|.*\.setup|.*\.teardown)\./i.test(
@@ -174,6 +176,10 @@ export function evidence(changed: Change[], tests: TestCase[], testPaths: string
     // A source mapping alone cannot justify withholding the production diff.
     if (paths.some((p) => index.has(p) && !testFile(p))) throw new UnsafeChange("mixed-source");
     if (paths.some(testFile)) {
+      // Helpers, inherited cases and assembly hooks can affect tests in
+      // other files, even when the runner reports exact case locations.
+      if (paths.some((path) => /\.(swift|cs)$/i.test(path)))
+        throw new UnsafeChange("shared-test-source");
       const ids = index.get(paths.at(-1) ?? "");
       if (status === "D" || !ids || (status === "R" && !testFile(paths[0] ?? "")))
         throw new UnsafeChange("unmapped-test");
@@ -186,20 +192,6 @@ export function evidence(changed: Change[], tests: TestCase[], testPaths: string
       throw new UnsafeChange();
   }
   return { mandatory, production };
-}
-
-export function sensitive(text: string) {
-  // Match assignment suffixes in snake_case, camelCase and quoted keys.
-  // A double colon qualifies a test name rather than assigning a value.
-  return (
-    /-----BEGIN [\w ]*PRIVATE KEY|bearer\s+[a-z0-9._-]+/i.test(text) ||
-    /(?:password|passwd|secret(?:[_-]?(?:access[_-]?)?key)?|api[_-]?key|token|authorization|client[_-]?key|private[_-]?key)['"]?\s*(?:=|:(?!:))\s*\S/i.test(
-      text,
-    ) ||
-    /gh[pousr]_\w{15,}|github_pat_|(?:AKIA|ASIA)[A-Z0-9]{16}|\bsk-[a-z0-9_-]{16,}|(?:sk|rk)_(?:live|test)_[a-z0-9]{16,}|glpat-[\w-]{16,}|xox[baprs]-[\w-]{10,}|AIza[\w-]{35}|npm_\w{30,}|pypi-[\w-]{20,}/i.test(
-      text,
-    )
-  );
 }
 
 // An imported test module can also supply fixtures, registrations or helpers
@@ -224,7 +216,7 @@ async function checkTestReferences(run: Run, root: string, head: string, paths: 
     const quoted = `["'\x60/](${pattern})([.][cm]?[jt]sx?|[.]py|[.]rs)?["'\x60]`;
     const reference =
       syntax === "python"
-        ? `${quoted}|(^|[[:space:]])(import|from)[[:space:]](.*[.[:space:],(])?(${pattern})([^[:alnum:]_]|$)|^[[:space:]]*(${pattern})([,[:space:]]|$)`
+        ? `${quoted}|[.](${pattern})["']|(^|[[:space:]])(import|from)[[:space:]](.*[.[:space:],(])?(${pattern})([^[:alnum:]_]|$)|^[[:space:]]*(${pattern})([,[:space:]]|$)`
         : syntax === "rust"
           ? `${quoted}|mod[[:space:]]+(${pattern})[[:space:]]*;`
           : quoted;

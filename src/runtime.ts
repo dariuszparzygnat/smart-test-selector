@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { constants } from "node:fs";
+import { constants, statSync } from "node:fs";
 import { open, realpath, stat } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep, join } from "node:path";
 import { ConfigurationError } from "./errors.ts";
@@ -131,6 +131,7 @@ export function childEnvironment(
   }
   if (profile === "go")
     Object.assign(result, { GOPROXY: "off", GOTOOLCHAIN: "local", GOENV: "off" });
+  if (profile === "custom") result.GOENV = "off";
   if (profile === "dotnet")
     Object.assign(result, {
       DOTNET_CLI_TELEMETRY_OPTOUT: "1",
@@ -148,9 +149,32 @@ export function childEnvironment(
   return result;
 }
 
+// Go persists "go env -w" in the per-user configuration directory. Check
+// only file metadata: a saved build flag can change the discovered suite.
+function savedGoOptions(env: NodeJS.ProcessEnv) {
+  if (env.GOENV === "off") return false;
+  const home = env.HOME;
+  const config =
+    process.platform === "win32"
+      ? env.APPDATA
+      : process.platform === "darwin"
+        ? home && join(home, "Library", "Application Support")
+        : env.XDG_CONFIG_HOME || (home && join(home, ".config"));
+  const path = env.GOENV || (config && join(config, "go", "env"));
+  if (!path) return false;
+  if (!isAbsolute(path)) return true;
+  try {
+    const info = statSync(path, { throwIfNoEntry: false });
+    return !!info && (!info.isFile() || info.size > 0);
+  } catch {
+    return true;
+  }
+}
+
 // These switches can change the inventory or even override list mode. Don't
 // run a different configuration or pass opaque user options to discovery.
 export function incompatibleOptions(profile: string, env: NodeJS.ProcessEnv, extra: string[]) {
+  if ((profile === "go" || profile === "custom") && savedGoOptions(env)) return true;
   const flags: Record<string, string[]> = {
     go: ["GOFLAGS", "GOOS", "GOARCH", "CGO_ENABLED", "GOWORK"],
     pytest: ["PYTEST_ADDOPTS", "PYTEST_PLUGINS", "PYTEST_DISABLE_PLUGIN_AUTOLOAD", "PYTHONPATH"],
@@ -167,7 +191,9 @@ export function incompatibleOptions(profile: string, env: NodeJS.ProcessEnv, ext
     if (
       rust.some((key) => env[key] !== undefined) ||
       Object.keys(env).some(
-        (key) => /^CARGO_TARGET_.+_RUSTFLAGS$/i.test(key) && env[key] !== undefined,
+        (key) =>
+          /^CARGO_(?:TARGET_.+_RUSTFLAGS|PROFILE_.+_DEBUG_ASSERTIONS)$/i.test(key) &&
+          env[key] !== undefined,
       )
     )
       return true;

@@ -1,8 +1,37 @@
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { normalize, invalid } from "../inventory.ts";
+import { normalize, invalid, validPath, type TestCase } from "../inventory.ts";
+import { record } from "../runtime.ts";
 import { type Adapter, posixRelative } from "./types.ts";
 import { asset } from "../assets.ts";
+
+const configs = [
+  "pytest.toml",
+  ".pytest.toml",
+  "pytest.ini",
+  ".pytest.ini",
+  "pyproject.toml",
+  "tox.ini",
+  "setup.cfg",
+];
+
+// Without a known root config, a nested config can change the rootdir and
+// drop parent fixtures. A supplied inventory cannot identify the active one.
+export function checkPytestRoots(tests: TestCase[], cwd: string) {
+  const visited = new Set<string>();
+  for (const test of tests) {
+    const file = test.id.split("::")[0];
+    if (!file || !validPath(file)) invalid();
+    const parts = file.split("/");
+    while (parts.length > 1) {
+      parts.pop();
+      const directory = parts.join("/");
+      if (visited.has(directory)) break;
+      visited.add(directory);
+      if (configs.some((name) => existsSync(join(cwd, directory, name)))) invalid();
+    }
+  }
+}
 
 export const pytest: Adapter = {
   id: "pytest",
@@ -14,9 +43,17 @@ export const pytest: Adapter = {
       process.platform === "win32" ? "Scripts/python.exe" : "bin/python",
     );
     const python = existsSync(local) ? local : process.platform === "win32" ? "python" : "python3";
-    const rows = normalize(await run(python, [asset("list_pytest.py")], cwd));
+    const data: unknown = JSON.parse(
+      await run(python, [asset("list_pytest.py"), "--selector"], cwd),
+    );
+    if (!record(data) || !Array.isArray(data.tests)) invalid();
+    const config = data.config;
+    if (config !== null && (typeof config !== "string" || !configs.includes(config))) invalid();
+    const rows = normalize(JSON.stringify(data.tests), false, "collection");
+    if (!config) checkPytestRoots(rows, cwd);
     return {
       kind: "pytest",
+      pytestConfig: config ?? undefined,
       tests: rows.map((t) => {
         if (!t.sourcePath || !t.id.startsWith(`${t.sourcePath}::`)) invalid();
         return { ...t, sourcePath: posixRelative(root, resolve(cwd, t.sourcePath)) };

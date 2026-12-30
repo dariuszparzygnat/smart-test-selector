@@ -10,6 +10,7 @@ import {
   workingDir,
 } from "./runtime.ts";
 import { adapterFor } from "./adapters/index.ts";
+import { checkPytestRoots } from "./adapters/pytest.ts";
 import { type Inventory, posixRelative, Unsupported } from "./adapters/types.ts";
 import { invalid, normalize, validPath } from "./inventory.ts";
 
@@ -89,7 +90,10 @@ export async function inventory(
     if (!isAbsolute(config.file) && !inside(root, path)) invalid();
     const tests = normalize(
       await readBounded(path, maxInventory, isAbsolute(config.file) ? [temp] : [root]),
+      false,
+      config.framework === "pytest" ? "collection" : "id",
     );
+    if (config.framework === "pytest") checkPytestRoots(tests, cwd);
     if (config.framework === "jest") return jestInventory(config.jestInventory, tests, cwd, root);
     // A file can contain arbitrary native IDs. Only apply a known filter when explicitly requested.
     const kind =

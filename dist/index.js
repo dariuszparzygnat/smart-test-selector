@@ -138,7 +138,7 @@ var require_tunnel = __commonJS({
         connectOptions.headers = connectOptions.headers || {};
         connectOptions.headers["Proxy-Authorization"] = "Basic " + new Buffer(connectOptions.proxyAuth).toString("base64");
       }
-      debug2("making CONNECT request");
+      debug4("making CONNECT request");
       var connectReq = self.request(connectOptions);
       connectReq.useChunkedEncodingByDefault = false;
       connectReq.once("response", onResponse);
@@ -158,7 +158,7 @@ var require_tunnel = __commonJS({
         connectReq.removeAllListeners();
         socket.removeAllListeners();
         if (res.statusCode !== 200) {
-          debug2(
+          debug4(
             "tunneling socket could not be established, statusCode=%d",
             res.statusCode
           );
@@ -170,7 +170,7 @@ var require_tunnel = __commonJS({
           return;
         }
         if (head.length > 0) {
-          debug2("got illegal response body from proxy");
+          debug4("got illegal response body from proxy");
           socket.destroy();
           var error2 = new Error("got illegal response body from proxy");
           error2.code = "ECONNRESET";
@@ -178,13 +178,13 @@ var require_tunnel = __commonJS({
           self.removeSocket(placeholder);
           return;
         }
-        debug2("tunneling connection has established");
+        debug4("tunneling connection has established");
         self.sockets[self.sockets.indexOf(placeholder)] = socket;
         return cb(socket);
       }
       function onError(cause) {
         connectReq.removeAllListeners();
-        debug2(
+        debug4(
           "tunneling socket could not be established, cause=%s\n",
           cause.message,
           cause.stack
@@ -246,9 +246,9 @@ var require_tunnel = __commonJS({
       }
       return target;
     }
-    var debug2;
+    var debug4;
     if (process.env.NODE_DEBUG && /\btunnel\b/.test(process.env.NODE_DEBUG)) {
-      debug2 = function() {
+      debug4 = function() {
         var args = Array.prototype.slice.call(arguments);
         if (typeof args[0] === "string") {
           args[0] = "TUNNEL: " + args[0];
@@ -258,10 +258,10 @@ var require_tunnel = __commonJS({
         console.error.apply(console, args);
       };
     } else {
-      debug2 = function() {
+      debug4 = function() {
       };
     }
-    exports.debug = debug2;
+    exports.debug = debug4;
   }
 });
 
@@ -2160,9 +2160,9 @@ var require_dispatcher_base = __commonJS({
       }
       close(callback) {
         if (callback === void 0) {
-          return new Promise((resolve9, reject) => {
+          return new Promise((resolve8, reject) => {
             this.close((err, data) => {
-              return err ? reject(err) : resolve9(data);
+              return err ? reject(err) : resolve8(data);
             });
           });
         }
@@ -2200,12 +2200,12 @@ var require_dispatcher_base = __commonJS({
           err = null;
         }
         if (callback === void 0) {
-          return new Promise((resolve9, reject) => {
+          return new Promise((resolve8, reject) => {
             this.destroy(err, (err2, data) => {
               return err2 ? (
                 /* istanbul ignore next: should never error */
                 reject(err2)
-              ) : resolve9(data);
+              ) : resolve8(data);
             });
           });
         }
@@ -4472,8 +4472,8 @@ var require_util2 = __commonJS({
     function createDeferredPromise() {
       let res;
       let rej;
-      const promise = new Promise((resolve9, reject) => {
-        res = resolve9;
+      const promise = new Promise((resolve8, reject) => {
+        res = resolve8;
         rej = reject;
       });
       return { promise, resolve: res, reject: rej };
@@ -4862,7 +4862,7 @@ var require_util2 = __commonJS({
       }
       return gettingDecodingSplitting(value);
     }
-    var textDecoder = new TextDecoder();
+    var textDecoder3 = new TextDecoder();
     function utf8DecodeBytes(buffer) {
       if (buffer.length === 0) {
         return "";
@@ -4870,7 +4870,7 @@ var require_util2 = __commonJS({
       if (buffer[0] === 239 && buffer[1] === 187 && buffer[2] === 191) {
         buffer = buffer.subarray(3);
       }
-      const output = textDecoder.decode(buffer);
+      const output = textDecoder3.decode(buffer);
       return output;
     }
     var EnvironmentSettingsObjectBase = class {
@@ -5448,7 +5448,7 @@ var require_body = __commonJS({
     } catch {
       random = (max) => Math.floor(Math.random(max));
     }
-    var textEncoder = new TextEncoder();
+    var textEncoder3 = new TextEncoder();
     function noop() {
     }
     var hasFinalizationRegistry = globalThis.FinalizationRegistry && process.version.indexOf("v18") !== 0;
@@ -5470,7 +5470,7 @@ var require_body = __commonJS({
       } else {
         stream = new ReadableStream({
           async pull(controller) {
-            const buffer = typeof source2 === "string" ? textEncoder.encode(source2) : source2;
+            const buffer = typeof source2 === "string" ? textEncoder3.encode(source2) : source2;
             if (buffer.byteLength) {
               controller.enqueue(buffer);
             }
@@ -5508,14 +5508,14 @@ Content-Disposition: form-data`;
         let hasUnknownSizeValue = false;
         for (const [name, value] of object) {
           if (typeof value === "string") {
-            const chunk2 = textEncoder.encode(prefix + `; name="${escape(normalizeLinefeeds(name))}"\r
+            const chunk2 = textEncoder3.encode(prefix + `; name="${escape(normalizeLinefeeds(name))}"\r
 \r
 ${normalizeLinefeeds(value)}\r
 `);
             blobParts.push(chunk2);
             length += chunk2.byteLength;
           } else {
-            const chunk2 = textEncoder.encode(`${prefix}; name="${escape(normalizeLinefeeds(name))}"` + (value.name ? `; filename="${escape(value.name)}"` : "") + `\r
+            const chunk2 = textEncoder3.encode(`${prefix}; name="${escape(normalizeLinefeeds(name))}"` + (value.name ? `; filename="${escape(value.name)}"` : "") + `\r
 Content-Type: ${value.type || "application/octet-stream"}\r
 \r
 `);
@@ -5527,7 +5527,7 @@ Content-Type: ${value.type || "application/octet-stream"}\r
             }
           }
         }
-        const chunk = textEncoder.encode(`--${boundary}--\r
+        const chunk = textEncoder3.encode(`--${boundary}--\r
 `);
         blobParts.push(chunk);
         length += chunk.byteLength;
@@ -6736,12 +6736,12 @@ upgrade: ${upgrade}\r
           cb();
         }
       }
-      const waitForDrain = () => new Promise((resolve9, reject) => {
+      const waitForDrain = () => new Promise((resolve8, reject) => {
         assert(callback === null);
         if (socket[kError]) {
           reject(socket[kError]);
         } else {
-          callback = resolve9;
+          callback = resolve8;
         }
       });
       socket.on("close", onDrain).on("drain", onDrain);
@@ -7411,12 +7411,12 @@ var require_client_h2 = __commonJS({
           cb();
         }
       }
-      const waitForDrain = () => new Promise((resolve9, reject) => {
+      const waitForDrain = () => new Promise((resolve8, reject) => {
         assert(callback === null);
         if (socket[kError]) {
           reject(socket[kError]);
         } else {
-          callback = resolve9;
+          callback = resolve8;
         }
       });
       h2stream.on("close", onDrain).on("drain", onDrain);
@@ -7899,16 +7899,16 @@ var require_client = __commonJS({
         return this[kNeedDrain] < 2;
       }
       async [kClose]() {
-        return new Promise((resolve9) => {
+        return new Promise((resolve8) => {
           if (this[kSize]) {
-            this[kClosedResolve] = resolve9;
+            this[kClosedResolve] = resolve8;
           } else {
-            resolve9(null);
+            resolve8(null);
           }
         });
       }
       async [kDestroy](err) {
-        return new Promise((resolve9) => {
+        return new Promise((resolve8) => {
           const requests = this[kQueue].splice(this[kPendingIdx]);
           for (let i = 0; i < requests.length; i++) {
             const request = requests[i];
@@ -7919,7 +7919,7 @@ var require_client = __commonJS({
               this[kClosedResolve]();
               this[kClosedResolve] = null;
             }
-            resolve9(null);
+            resolve8(null);
           };
           if (this[kHTTPContext]) {
             this[kHTTPContext].destroy(err, callback);
@@ -7970,7 +7970,7 @@ var require_client = __commonJS({
         });
       }
       try {
-        const socket = await new Promise((resolve9, reject) => {
+        const socket = await new Promise((resolve8, reject) => {
           client[kConnector]({
             host,
             hostname,
@@ -7982,7 +7982,7 @@ var require_client = __commonJS({
             if (err) {
               reject(err);
             } else {
-              resolve9(socket2);
+              resolve8(socket2);
             }
           });
         });
@@ -8318,8 +8318,8 @@ var require_pool_base = __commonJS({
         if (this[kQueue].isEmpty()) {
           await Promise.all(this[kClients].map((c) => c.close()));
         } else {
-          await new Promise((resolve9) => {
-            this[kClosedResolve] = resolve9;
+          await new Promise((resolve8) => {
+            this[kClosedResolve] = resolve8;
           });
         }
       }
@@ -9594,7 +9594,7 @@ var require_readable = __commonJS({
         if (this._readableState.closeEmitted) {
           return null;
         }
-        return await new Promise((resolve9, reject) => {
+        return await new Promise((resolve8, reject) => {
           if (this[kContentLength] > limit) {
             this.destroy(new AbortError());
           }
@@ -9607,7 +9607,7 @@ var require_readable = __commonJS({
             if (signal?.aborted) {
               reject(signal.reason ?? new AbortError());
             } else {
-              resolve9(null);
+              resolve8(null);
             }
           }).on("error", noop).on("data", function(chunk) {
             limit -= chunk.length;
@@ -9626,7 +9626,7 @@ var require_readable = __commonJS({
     }
     async function consume(stream, type) {
       assert(!stream[kConsume]);
-      return new Promise((resolve9, reject) => {
+      return new Promise((resolve8, reject) => {
         if (isUnusable(stream)) {
           const rState = stream._readableState;
           if (rState.destroyed && rState.closeEmitted === false) {
@@ -9643,7 +9643,7 @@ var require_readable = __commonJS({
             stream[kConsume] = {
               type,
               stream,
-              resolve: resolve9,
+              resolve: resolve8,
               reject,
               length: 0,
               body: []
@@ -9713,18 +9713,18 @@ var require_readable = __commonJS({
       return buffer;
     }
     function consumeEnd(consume2) {
-      const { type, body: body2, resolve: resolve9, stream, length } = consume2;
+      const { type, body: body2, resolve: resolve8, stream, length } = consume2;
       try {
         if (type === "text") {
-          resolve9(chunksDecode(body2, length));
+          resolve8(chunksDecode(body2, length));
         } else if (type === "json") {
-          resolve9(JSON.parse(chunksDecode(body2, length)));
+          resolve8(JSON.parse(chunksDecode(body2, length)));
         } else if (type === "arrayBuffer") {
-          resolve9(chunksConcat(body2, length).buffer);
+          resolve8(chunksConcat(body2, length).buffer);
         } else if (type === "blob") {
-          resolve9(new Blob(body2, { type: stream[kContentType] }));
+          resolve8(new Blob(body2, { type: stream[kContentType] }));
         } else if (type === "bytes") {
-          resolve9(chunksConcat(body2, length));
+          resolve8(chunksConcat(body2, length));
         }
         consumeFinish(consume2);
       } catch (err) {
@@ -9981,9 +9981,9 @@ var require_api_request = __commonJS({
     };
     function request(opts, callback) {
       if (callback === void 0) {
-        return new Promise((resolve9, reject) => {
+        return new Promise((resolve8, reject) => {
           request.call(this, opts, (err, data) => {
-            return err ? reject(err) : resolve9(data);
+            return err ? reject(err) : resolve8(data);
           });
         });
       }
@@ -10210,9 +10210,9 @@ var require_api_stream = __commonJS({
     };
     function stream(opts, factory, callback) {
       if (callback === void 0) {
-        return new Promise((resolve9, reject) => {
+        return new Promise((resolve8, reject) => {
           stream.call(this, opts, factory, (err, data) => {
-            return err ? reject(err) : resolve9(data);
+            return err ? reject(err) : resolve8(data);
           });
         });
       }
@@ -10497,9 +10497,9 @@ var require_api_upgrade = __commonJS({
     };
     function upgrade(opts, callback) {
       if (callback === void 0) {
-        return new Promise((resolve9, reject) => {
+        return new Promise((resolve8, reject) => {
           upgrade.call(this, opts, (err, data) => {
-            return err ? reject(err) : resolve9(data);
+            return err ? reject(err) : resolve8(data);
           });
         });
       }
@@ -10591,9 +10591,9 @@ var require_api_connect = __commonJS({
     };
     function connect(opts, callback) {
       if (callback === void 0) {
-        return new Promise((resolve9, reject) => {
+        return new Promise((resolve8, reject) => {
           connect.call(this, opts, (err, data) => {
-            return err ? reject(err) : resolve9(data);
+            return err ? reject(err) : resolve8(data);
           });
         });
       }
@@ -12434,7 +12434,7 @@ var require_response = __commonJS({
     var { kConstruct } = require_symbols();
     var assert = __require("node:assert");
     var { types } = __require("node:util");
-    var textEncoder = new TextEncoder("utf-8");
+    var textEncoder3 = new TextEncoder("utf-8");
     var Response = class _Response {
       // Creates network error Response.
       static error() {
@@ -12447,7 +12447,7 @@ var require_response = __commonJS({
         if (init !== null) {
           init = webidl.converters.ResponseInit(init);
         }
-        const bytes = textEncoder.encode(
+        const bytes = textEncoder3.encode(
           serializeJavascriptValueToJSONString(data)
         );
         const body2 = extractBody(bytes);
@@ -12943,15 +12943,15 @@ var require_request2 = __commonJS({
           signal = input[kSignal];
         }
         const origin = environmentSettingsObject.settingsObject.origin;
-        let window = "client";
+        let window2 = "client";
         if (request.window?.constructor?.name === "EnvironmentSettingsObject" && sameOrigin(request.window, origin)) {
-          window = request.window;
+          window2 = request.window;
         }
         if (init.window != null) {
-          throw new TypeError(`'window' option '${window}' must be null`);
+          throw new TypeError(`'window' option '${window2}' must be null`);
         }
         if ("window" in init) {
-          window = "no-window";
+          window2 = "no-window";
         }
         request = makeRequest({
           // URL request’s URL.
@@ -12966,7 +12966,7 @@ var require_request2 = __commonJS({
           // client This’s relevant settings object.
           client: environmentSettingsObject.settingsObject,
           // window window.
-          window,
+          window: window2,
           // priority request’s priority.
           priority: request.priority,
           // origin request’s origin. The propagation of the origin is only significant for navigation requests
@@ -14465,7 +14465,7 @@ var require_fetch = __commonJS({
       function dispatch({ body: body2 }) {
         const url = requestCurrentURL(request);
         const agent = fetchParams.controller.dispatcher;
-        return new Promise((resolve9, reject) => agent.dispatch(
+        return new Promise((resolve8, reject) => agent.dispatch(
           {
             path: url.pathname + url.search,
             origin: url.origin,
@@ -14541,7 +14541,7 @@ var require_fetch = __commonJS({
               }
               this.body = new Readable({ read: resume });
               const onError = this.onError.bind(this);
-              resolve9({
+              resolve8({
                 status,
                 statusText,
                 headersList,
@@ -14584,7 +14584,7 @@ var require_fetch = __commonJS({
               for (let i = 0; i < rawHeaders.length; i += 2) {
                 headersList.append(bufferToLowerCasedHeaderName(rawHeaders[i]), rawHeaders[i + 1].toString("latin1"), true);
               }
-              resolve9({
+              resolve8({
                 status,
                 statusText: STATUS_CODES[status],
                 headersList,
@@ -14990,7 +14990,7 @@ var require_util4 = __commonJS({
     var { serializeAMimeType, parseMIMEType } = require_data_url();
     var { types } = __require("node:util");
     var { StringDecoder } = __require("string_decoder");
-    var { btoa } = __require("node:buffer");
+    var { btoa: btoa2 } = __require("node:buffer");
     var staticPropertyDescriptors = {
       enumerable: true,
       writable: false,
@@ -15082,9 +15082,9 @@ var require_util4 = __commonJS({
           dataURL += ";base64,";
           const decoder = new StringDecoder("latin1");
           for (const chunk of bytes) {
-            dataURL += btoa(decoder.write(chunk));
+            dataURL += btoa2(decoder.write(chunk));
           }
-          dataURL += btoa(decoder.end());
+          dataURL += btoa2(decoder.end());
           return dataURL;
         }
         case "Text": {
@@ -18337,8 +18337,8 @@ var require_util8 = __commonJS({
       return true;
     }
     function delay(ms) {
-      return new Promise((resolve9) => {
-        setTimeout(resolve9, ms).unref();
+      return new Promise((resolve8) => {
+        setTimeout(resolve8, ms).unref();
       });
     }
     module.exports = {
@@ -19196,6 +19196,2660 @@ var require_undici = __commonJS({
   }
 });
 
+// node_modules/boundary/lib/index.js
+var require_lib = __commonJS({
+  "node_modules/boundary/lib/index.js"(exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
+    exports.binarySearch = exports.upperBound = exports.lowerBound = exports.compare = void 0;
+    function compare(v1, v2) {
+      return v1 < v2;
+    }
+    exports.compare = compare;
+    function upperBound(array, value, comp = compare) {
+      let len = array.length;
+      let i = 0;
+      while (len) {
+        let diff2 = len >>> 1;
+        let cursor = i + diff2;
+        if (comp(value, array[cursor])) {
+          len = diff2;
+        } else {
+          i = cursor + 1;
+          len -= diff2 + 1;
+        }
+      }
+      return i;
+    }
+    exports.upperBound = upperBound;
+    function lowerBound(array, value, comp = compare) {
+      let len = array.length;
+      let i = 0;
+      while (len) {
+        let diff2 = len >>> 1;
+        let cursor = i + diff2;
+        if (comp(array[cursor], value)) {
+          i = cursor + 1;
+          len -= diff2 + 1;
+        } else {
+          len = diff2;
+        }
+      }
+      return i;
+    }
+    exports.lowerBound = lowerBound;
+    function binarySearch(array, value, comp = compare) {
+      let cursor = lowerBound(array, value, comp);
+      return cursor !== array.length && !comp(value, array[cursor]);
+    }
+    exports.binarySearch = binarySearch;
+  }
+});
+
+// node_modules/structured-source/lib/structured-source.js
+var require_structured_source = __commonJS({
+  "node_modules/structured-source/lib/structured-source.js"(exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
+    exports.StructuredSource = void 0;
+    var boundary_1 = require_lib();
+    var StructuredSource2 = class {
+      /**
+       * @constructs StructuredSource
+       * @param {string} source - source code text.
+       */
+      constructor(source2) {
+        this.indice = [0];
+        let regexp = /[\r\n\u2028\u2029]/g;
+        const length = source2.length;
+        regexp.lastIndex = 0;
+        while (true) {
+          let result = regexp.exec(source2);
+          if (!result) {
+            break;
+          }
+          let index = result.index;
+          if (source2.charCodeAt(index) === 13 && source2.charCodeAt(index + 1) === 10) {
+            index += 1;
+          }
+          let nextIndex = index + 1;
+          if (length < nextIndex) {
+            break;
+          }
+          this.indice.push(nextIndex);
+          regexp.lastIndex = nextIndex;
+        }
+      }
+      get line() {
+        return this.indice.length;
+      }
+      /**
+       * @param {SourceLocation} loc - location indicator.
+       * @return {[ number, number ]} range.
+       */
+      locationToRange(loc) {
+        return [this.positionToIndex(loc.start), this.positionToIndex(loc.end)];
+      }
+      /**
+       * @param {[ number, number ]} range - pair of indice.
+       * @return {SourceLocation} location.
+       */
+      rangeToLocation(range) {
+        return {
+          start: this.indexToPosition(range[0]),
+          end: this.indexToPosition(range[1])
+        };
+      }
+      /**
+       * @param {SourcePosition} pos - position indicator.
+       * @return {number} index.
+       */
+      positionToIndex(pos) {
+        let start = this.indice[pos.line - 1];
+        return start + pos.column;
+      }
+      /**
+       * @param {number} index - index to the source code.
+       * @return {SourcePosition} position.
+       */
+      indexToPosition(index) {
+        const startLine = (0, boundary_1.upperBound)(this.indice, index);
+        return {
+          line: startLine,
+          column: index - this.indice[startLine - 1]
+        };
+      }
+    };
+    exports.StructuredSource = StructuredSource2;
+  }
+});
+
+// node_modules/ms/index.js
+var require_ms = __commonJS({
+  "node_modules/ms/index.js"(exports, module) {
+    var s = 1e3;
+    var m = s * 60;
+    var h = m * 60;
+    var d = h * 24;
+    var w = d * 7;
+    var y = d * 365.25;
+    module.exports = function(val, options) {
+      options = options || {};
+      var type = typeof val;
+      if (type === "string" && val.length > 0) {
+        return parse(val);
+      } else if (type === "number" && isFinite(val)) {
+        return options.long ? fmtLong(val) : fmtShort(val);
+      }
+      throw new Error(
+        "val is not a non-empty string or a valid number. val=" + JSON.stringify(val)
+      );
+    };
+    function parse(str) {
+      str = String(str);
+      if (str.length > 100) {
+        return;
+      }
+      var match = /^(-?(?:\d+)?\.?\d+) *(milliseconds?|msecs?|ms|seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|w|years?|yrs?|y)?$/i.exec(
+        str
+      );
+      if (!match) {
+        return;
+      }
+      var n = parseFloat(match[1]);
+      var type = (match[2] || "ms").toLowerCase();
+      switch (type) {
+        case "years":
+        case "year":
+        case "yrs":
+        case "yr":
+        case "y":
+          return n * y;
+        case "weeks":
+        case "week":
+        case "w":
+          return n * w;
+        case "days":
+        case "day":
+        case "d":
+          return n * d;
+        case "hours":
+        case "hour":
+        case "hrs":
+        case "hr":
+        case "h":
+          return n * h;
+        case "minutes":
+        case "minute":
+        case "mins":
+        case "min":
+        case "m":
+          return n * m;
+        case "seconds":
+        case "second":
+        case "secs":
+        case "sec":
+        case "s":
+          return n * s;
+        case "milliseconds":
+        case "millisecond":
+        case "msecs":
+        case "msec":
+        case "ms":
+          return n;
+        default:
+          return void 0;
+      }
+    }
+    function fmtShort(ms) {
+      var msAbs = Math.abs(ms);
+      if (msAbs >= d) {
+        return Math.round(ms / d) + "d";
+      }
+      if (msAbs >= h) {
+        return Math.round(ms / h) + "h";
+      }
+      if (msAbs >= m) {
+        return Math.round(ms / m) + "m";
+      }
+      if (msAbs >= s) {
+        return Math.round(ms / s) + "s";
+      }
+      return ms + "ms";
+    }
+    function fmtLong(ms) {
+      var msAbs = Math.abs(ms);
+      if (msAbs >= d) {
+        return plural(ms, msAbs, d, "day");
+      }
+      if (msAbs >= h) {
+        return plural(ms, msAbs, h, "hour");
+      }
+      if (msAbs >= m) {
+        return plural(ms, msAbs, m, "minute");
+      }
+      if (msAbs >= s) {
+        return plural(ms, msAbs, s, "second");
+      }
+      return ms + " ms";
+    }
+    function plural(ms, msAbs, n, name) {
+      var isPlural = msAbs >= n * 1.5;
+      return Math.round(ms / n) + " " + name + (isPlural ? "s" : "");
+    }
+  }
+});
+
+// node_modules/debug/src/common.js
+var require_common = __commonJS({
+  "node_modules/debug/src/common.js"(exports, module) {
+    function setup(env) {
+      createDebug.debug = createDebug;
+      createDebug.default = createDebug;
+      createDebug.coerce = coerce;
+      createDebug.disable = disable;
+      createDebug.enable = enable;
+      createDebug.enabled = enabled;
+      createDebug.humanize = require_ms();
+      createDebug.destroy = destroy;
+      Object.keys(env).forEach((key) => {
+        createDebug[key] = env[key];
+      });
+      createDebug.names = [];
+      createDebug.skips = [];
+      createDebug.formatters = {};
+      function selectColor(namespace) {
+        let hash = 0;
+        for (let i = 0; i < namespace.length; i++) {
+          hash = (hash << 5) - hash + namespace.charCodeAt(i);
+          hash |= 0;
+        }
+        return createDebug.colors[Math.abs(hash) % createDebug.colors.length];
+      }
+      createDebug.selectColor = selectColor;
+      function createDebug(namespace) {
+        let prevTime;
+        let enableOverride = null;
+        let namespacesCache;
+        let enabledCache;
+        function debug4(...args) {
+          if (!debug4.enabled) {
+            return;
+          }
+          const self = debug4;
+          const curr = Number(/* @__PURE__ */ new Date());
+          const ms = curr - (prevTime || curr);
+          self.diff = ms;
+          self.prev = prevTime;
+          self.curr = curr;
+          prevTime = curr;
+          args[0] = createDebug.coerce(args[0]);
+          if (typeof args[0] !== "string") {
+            args.unshift("%O");
+          }
+          let index = 0;
+          args[0] = args[0].replace(/%([a-zA-Z%])/g, (match, format) => {
+            if (match === "%%") {
+              return "%";
+            }
+            index++;
+            const formatter = createDebug.formatters[format];
+            if (typeof formatter === "function") {
+              const val = args[index];
+              match = formatter.call(self, val);
+              args.splice(index, 1);
+              index--;
+            }
+            return match;
+          });
+          createDebug.formatArgs.call(self, args);
+          const logFn = self.log || createDebug.log;
+          logFn.apply(self, args);
+        }
+        debug4.namespace = namespace;
+        debug4.useColors = createDebug.useColors();
+        debug4.color = createDebug.selectColor(namespace);
+        debug4.extend = extend;
+        debug4.destroy = createDebug.destroy;
+        Object.defineProperty(debug4, "enabled", {
+          enumerable: true,
+          configurable: false,
+          get: () => {
+            if (enableOverride !== null) {
+              return enableOverride;
+            }
+            if (namespacesCache !== createDebug.namespaces) {
+              namespacesCache = createDebug.namespaces;
+              enabledCache = createDebug.enabled(namespace);
+            }
+            return enabledCache;
+          },
+          set: (v) => {
+            enableOverride = v;
+          }
+        });
+        if (typeof createDebug.init === "function") {
+          createDebug.init(debug4);
+        }
+        return debug4;
+      }
+      function extend(namespace, delimiter3) {
+        const newDebug = createDebug(this.namespace + (typeof delimiter3 === "undefined" ? ":" : delimiter3) + namespace);
+        newDebug.log = this.log;
+        return newDebug;
+      }
+      function enable(namespaces) {
+        createDebug.save(namespaces);
+        createDebug.namespaces = namespaces;
+        createDebug.names = [];
+        createDebug.skips = [];
+        const split = (typeof namespaces === "string" ? namespaces : "").trim().replace(/\s+/g, ",").split(",").filter(Boolean);
+        for (const ns of split) {
+          if (ns[0] === "-") {
+            createDebug.skips.push(ns.slice(1));
+          } else {
+            createDebug.names.push(ns);
+          }
+        }
+      }
+      function matchesTemplate(search, template) {
+        let searchIndex = 0;
+        let templateIndex = 0;
+        let starIndex = -1;
+        let matchIndex = 0;
+        while (searchIndex < search.length) {
+          if (templateIndex < template.length && (template[templateIndex] === search[searchIndex] || template[templateIndex] === "*")) {
+            if (template[templateIndex] === "*") {
+              starIndex = templateIndex;
+              matchIndex = searchIndex;
+              templateIndex++;
+            } else {
+              searchIndex++;
+              templateIndex++;
+            }
+          } else if (starIndex !== -1) {
+            templateIndex = starIndex + 1;
+            matchIndex++;
+            searchIndex = matchIndex;
+          } else {
+            return false;
+          }
+        }
+        while (templateIndex < template.length && template[templateIndex] === "*") {
+          templateIndex++;
+        }
+        return templateIndex === template.length;
+      }
+      function disable() {
+        const namespaces = [
+          ...createDebug.names,
+          ...createDebug.skips.map((namespace) => "-" + namespace)
+        ].join(",");
+        createDebug.enable("");
+        return namespaces;
+      }
+      function enabled(name) {
+        for (const skip of createDebug.skips) {
+          if (matchesTemplate(name, skip)) {
+            return false;
+          }
+        }
+        for (const ns of createDebug.names) {
+          if (matchesTemplate(name, ns)) {
+            return true;
+          }
+        }
+        return false;
+      }
+      function coerce(val) {
+        if (val instanceof Error) {
+          return val.stack || val.message;
+        }
+        return val;
+      }
+      function destroy() {
+        console.warn("Instance method `debug.destroy()` is deprecated and no longer does anything. It will be removed in the next major version of `debug`.");
+      }
+      createDebug.enable(createDebug.load());
+      return createDebug;
+    }
+    module.exports = setup;
+  }
+});
+
+// node_modules/debug/src/browser.js
+var require_browser = __commonJS({
+  "node_modules/debug/src/browser.js"(exports, module) {
+    exports.formatArgs = formatArgs;
+    exports.save = save;
+    exports.load = load;
+    exports.useColors = useColors;
+    exports.storage = localstorage();
+    exports.destroy = /* @__PURE__ */ (() => {
+      let warned = false;
+      return () => {
+        if (!warned) {
+          warned = true;
+          console.warn("Instance method `debug.destroy()` is deprecated and no longer does anything. It will be removed in the next major version of `debug`.");
+        }
+      };
+    })();
+    exports.colors = [
+      "#0000CC",
+      "#0000FF",
+      "#0033CC",
+      "#0033FF",
+      "#0066CC",
+      "#0066FF",
+      "#0099CC",
+      "#0099FF",
+      "#00CC00",
+      "#00CC33",
+      "#00CC66",
+      "#00CC99",
+      "#00CCCC",
+      "#00CCFF",
+      "#3300CC",
+      "#3300FF",
+      "#3333CC",
+      "#3333FF",
+      "#3366CC",
+      "#3366FF",
+      "#3399CC",
+      "#3399FF",
+      "#33CC00",
+      "#33CC33",
+      "#33CC66",
+      "#33CC99",
+      "#33CCCC",
+      "#33CCFF",
+      "#6600CC",
+      "#6600FF",
+      "#6633CC",
+      "#6633FF",
+      "#66CC00",
+      "#66CC33",
+      "#9900CC",
+      "#9900FF",
+      "#9933CC",
+      "#9933FF",
+      "#99CC00",
+      "#99CC33",
+      "#CC0000",
+      "#CC0033",
+      "#CC0066",
+      "#CC0099",
+      "#CC00CC",
+      "#CC00FF",
+      "#CC3300",
+      "#CC3333",
+      "#CC3366",
+      "#CC3399",
+      "#CC33CC",
+      "#CC33FF",
+      "#CC6600",
+      "#CC6633",
+      "#CC9900",
+      "#CC9933",
+      "#CCCC00",
+      "#CCCC33",
+      "#FF0000",
+      "#FF0033",
+      "#FF0066",
+      "#FF0099",
+      "#FF00CC",
+      "#FF00FF",
+      "#FF3300",
+      "#FF3333",
+      "#FF3366",
+      "#FF3399",
+      "#FF33CC",
+      "#FF33FF",
+      "#FF6600",
+      "#FF6633",
+      "#FF9900",
+      "#FF9933",
+      "#FFCC00",
+      "#FFCC33"
+    ];
+    function useColors() {
+      if (typeof window !== "undefined" && window.process && (window.process.type === "renderer" || window.process.__nwjs)) {
+        return true;
+      }
+      if (typeof navigator !== "undefined" && navigator.userAgent && navigator.userAgent.toLowerCase().match(/(edge|trident)\/(\d+)/)) {
+        return false;
+      }
+      let m;
+      return typeof document !== "undefined" && document.documentElement && document.documentElement.style && document.documentElement.style.WebkitAppearance || // Is firebug? http://stackoverflow.com/a/398120/376773
+      typeof window !== "undefined" && window.console && (window.console.firebug || window.console.exception && window.console.table) || // Is firefox >= v31?
+      // https://developer.mozilla.org/en-US/docs/Tools/Web_Console#Styling_messages
+      typeof navigator !== "undefined" && navigator.userAgent && (m = navigator.userAgent.toLowerCase().match(/firefox\/(\d+)/)) && parseInt(m[1], 10) >= 31 || // Double check webkit in userAgent just in case we are in a worker
+      typeof navigator !== "undefined" && navigator.userAgent && navigator.userAgent.toLowerCase().match(/applewebkit\/(\d+)/);
+    }
+    function formatArgs(args) {
+      args[0] = (this.useColors ? "%c" : "") + this.namespace + (this.useColors ? " %c" : " ") + args[0] + (this.useColors ? "%c " : " ") + "+" + module.exports.humanize(this.diff);
+      if (!this.useColors) {
+        return;
+      }
+      const c = "color: " + this.color;
+      args.splice(1, 0, c, "color: inherit");
+      let index = 0;
+      let lastC = 0;
+      args[0].replace(/%[a-zA-Z%]/g, (match) => {
+        if (match === "%%") {
+          return;
+        }
+        index++;
+        if (match === "%c") {
+          lastC = index;
+        }
+      });
+      args.splice(lastC, 0, c);
+    }
+    exports.log = console.debug || console.log || (() => {
+    });
+    function save(namespaces) {
+      try {
+        if (namespaces) {
+          exports.storage.setItem("debug", namespaces);
+        } else {
+          exports.storage.removeItem("debug");
+        }
+      } catch (error2) {
+      }
+    }
+    function load() {
+      let r;
+      try {
+        r = exports.storage.getItem("debug") || exports.storage.getItem("DEBUG");
+      } catch (error2) {
+      }
+      if (!r && typeof process !== "undefined" && "env" in process) {
+        r = process.env.DEBUG;
+      }
+      return r;
+    }
+    function localstorage() {
+      try {
+        return localStorage;
+      } catch (error2) {
+      }
+    }
+    module.exports = require_common()(exports);
+    var { formatters } = module.exports;
+    formatters.j = function(v) {
+      try {
+        return JSON.stringify(v);
+      } catch (error2) {
+        return "[UnexpectedJSONParseError]: " + error2.message;
+      }
+    };
+  }
+});
+
+// node_modules/debug/src/node.js
+var require_node = __commonJS({
+  "node_modules/debug/src/node.js"(exports, module) {
+    var tty = __require("tty");
+    var util = __require("util");
+    exports.init = init;
+    exports.log = log;
+    exports.formatArgs = formatArgs;
+    exports.save = save;
+    exports.load = load;
+    exports.useColors = useColors;
+    exports.destroy = util.deprecate(
+      () => {
+      },
+      "Instance method `debug.destroy()` is deprecated and no longer does anything. It will be removed in the next major version of `debug`."
+    );
+    exports.colors = [6, 2, 3, 4, 5, 1];
+    try {
+      const supportsColor = __require("supports-color");
+      if (supportsColor && (supportsColor.stderr || supportsColor).level >= 2) {
+        exports.colors = [
+          20,
+          21,
+          26,
+          27,
+          32,
+          33,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          56,
+          57,
+          62,
+          63,
+          68,
+          69,
+          74,
+          75,
+          76,
+          77,
+          78,
+          79,
+          80,
+          81,
+          92,
+          93,
+          98,
+          99,
+          112,
+          113,
+          128,
+          129,
+          134,
+          135,
+          148,
+          149,
+          160,
+          161,
+          162,
+          163,
+          164,
+          165,
+          166,
+          167,
+          168,
+          169,
+          170,
+          171,
+          172,
+          173,
+          178,
+          179,
+          184,
+          185,
+          196,
+          197,
+          198,
+          199,
+          200,
+          201,
+          202,
+          203,
+          204,
+          205,
+          206,
+          207,
+          208,
+          209,
+          214,
+          215,
+          220,
+          221
+        ];
+      }
+    } catch (error2) {
+    }
+    exports.inspectOpts = Object.keys(process.env).filter((key) => {
+      return /^debug_/i.test(key);
+    }).reduce((obj, key) => {
+      const prop = key.substring(6).toLowerCase().replace(/_([a-z])/g, (_, k) => {
+        return k.toUpperCase();
+      });
+      let val = process.env[key];
+      if (/^(yes|on|true|enabled)$/i.test(val)) {
+        val = true;
+      } else if (/^(no|off|false|disabled)$/i.test(val)) {
+        val = false;
+      } else if (val === "null") {
+        val = null;
+      } else {
+        val = Number(val);
+      }
+      obj[prop] = val;
+      return obj;
+    }, {});
+    function useColors() {
+      return "colors" in exports.inspectOpts ? Boolean(exports.inspectOpts.colors) : tty.isatty(process.stderr.fd);
+    }
+    function formatArgs(args) {
+      const { namespace: name, useColors: useColors2 } = this;
+      if (useColors2) {
+        const c = this.color;
+        const colorCode = "\x1B[3" + (c < 8 ? c : "8;5;" + c);
+        const prefix = `  ${colorCode};1m${name} \x1B[0m`;
+        args[0] = prefix + args[0].split("\n").join("\n" + prefix);
+        args.push(colorCode + "m+" + module.exports.humanize(this.diff) + "\x1B[0m");
+      } else {
+        args[0] = getDate() + name + " " + args[0];
+      }
+    }
+    function getDate() {
+      if (exports.inspectOpts.hideDate) {
+        return "";
+      }
+      return (/* @__PURE__ */ new Date()).toISOString() + " ";
+    }
+    function log(...args) {
+      return process.stderr.write(util.formatWithOptions(exports.inspectOpts, ...args) + "\n");
+    }
+    function save(namespaces) {
+      if (namespaces) {
+        process.env.DEBUG = namespaces;
+      } else {
+        delete process.env.DEBUG;
+      }
+    }
+    function load() {
+      return process.env.DEBUG;
+    }
+    function init(debug4) {
+      debug4.inspectOpts = {};
+      const keys = Object.keys(exports.inspectOpts);
+      for (let i = 0; i < keys.length; i++) {
+        debug4.inspectOpts[keys[i]] = exports.inspectOpts[keys[i]];
+      }
+    }
+    module.exports = require_common()(exports);
+    var { formatters } = module.exports;
+    formatters.o = function(v) {
+      this.inspectOpts.colors = this.useColors;
+      return util.inspect(v, this.inspectOpts).split("\n").map((str) => str.trim()).join(" ");
+    };
+    formatters.O = function(v) {
+      this.inspectOpts.colors = this.useColors;
+      return util.inspect(v, this.inspectOpts);
+    };
+  }
+});
+
+// node_modules/debug/src/index.js
+var require_src = __commonJS({
+  "node_modules/debug/src/index.js"(exports, module) {
+    if (typeof process === "undefined" || process.type === "renderer" || process.browser === true || process.__nwjs) {
+      module.exports = require_browser();
+    } else {
+      module.exports = require_node();
+    }
+  }
+});
+
+// node_modules/@textlint/regexp-string-matcher/lib/regexp-parse.js
+var require_regexp_parse = __commonJS({
+  "node_modules/@textlint/regexp-string-matcher/lib/regexp-parse.js"(exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
+    exports.isRegExpString = exports.parseRegExpString = void 0;
+    var REGEXP_LITERAL_PATTERN = /^\/(.+)\/([guimysd]*)$/;
+    var parseRegExpString = function(str) {
+      var result = str.match(REGEXP_LITERAL_PATTERN);
+      if (!result) {
+        return null;
+      }
+      return {
+        source: result[1],
+        flagString: result[2]
+      };
+    };
+    exports.parseRegExpString = parseRegExpString;
+    var isRegExpString = function(str) {
+      return REGEXP_LITERAL_PATTERN.test(str);
+    };
+    exports.isRegExpString = isRegExpString;
+  }
+});
+
+// node_modules/@textlint/regexp-string-matcher/lib/regexp-string-matcher.js
+var require_regexp_string_matcher = __commonJS({
+  "node_modules/@textlint/regexp-string-matcher/lib/regexp-string-matcher.js"(exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
+    exports.matchPatterns = exports.createRegExp = void 0;
+    var regexp_parse_1 = require_regexp_parse();
+    var DEFAULT_FLAGS = "ug";
+    var escapeStringRegexp = function(string) {
+      return string.replace(/[|\\{}()[\]^$+*?.]/g, "\\$&").replace(/-/g, "\\x2d");
+    };
+    var defaultFlags = function(flagsString) {
+      if (flagsString.length === 0) {
+        return DEFAULT_FLAGS;
+      }
+      return Array.from(new Set((flagsString + DEFAULT_FLAGS).split(""))).join("");
+    };
+    var createRegExp2 = function(patternString, defaultFlag) {
+      if (defaultFlag === void 0) {
+        defaultFlag = DEFAULT_FLAGS;
+      }
+      if (patternString.length === 0) {
+        throw new Error("Empty string can not handled");
+      }
+      if ((0, regexp_parse_1.isRegExpString)(patternString)) {
+        var regExpStructure = (0, regexp_parse_1.parseRegExpString)(patternString);
+        if (regExpStructure) {
+          return new RegExp(regExpStructure.source, defaultFlags(regExpStructure.flagString));
+        }
+        throw new Error('"'.concat(patternString, '" can not parse as RegExp.'));
+      } else {
+        return new RegExp(escapeStringRegexp(patternString), defaultFlag);
+      }
+    };
+    exports.createRegExp = createRegExp2;
+    var matchPatterns40 = function(text, regExpLikeStrings) {
+      var regExps = regExpLikeStrings.map(function(patternString) {
+        return (0, exports.createRegExp)(patternString);
+      });
+      var matchPatternResults = [];
+      var seen = /* @__PURE__ */ new Set();
+      regExps.forEach(function(regExp) {
+        var results = text.matchAll(regExp);
+        var next = results.next();
+        while (!next.done) {
+          var result = next.value;
+          next = results.next();
+          if (result.index === void 0) {
+            continue;
+          }
+          var match = result[0];
+          var index = result.index;
+          var endIndex = index + match.length;
+          var key = "".concat(index, ":").concat(endIndex);
+          if (seen.has(key)) {
+            continue;
+          }
+          seen.add(key);
+          matchPatternResults.push({
+            match,
+            captures: result.slice(1),
+            startIndex: index,
+            endIndex
+          });
+        }
+      });
+      return matchPatternResults.sort(function(a, b) {
+        if (a.startIndex !== b.startIndex) {
+          return a.startIndex - b.startIndex;
+        }
+        return a.endIndex - b.endIndex;
+      });
+    };
+    exports.matchPatterns = matchPatterns40;
+  }
+});
+
+// node_modules/picomatch/lib/constants.js
+var require_constants6 = __commonJS({
+  "node_modules/picomatch/lib/constants.js"(exports, module) {
+    "use strict";
+    var WIN_SLASH = "\\\\/";
+    var WIN_NO_SLASH = `[^${WIN_SLASH}]`;
+    var DEFAULT_MAX_EXTGLOB_RECURSION = 0;
+    var DOT_LITERAL = "\\.";
+    var PLUS_LITERAL = "\\+";
+    var QMARK_LITERAL = "\\?";
+    var SLASH_LITERAL = "\\/";
+    var ONE_CHAR = "(?=.)";
+    var QMARK = "[^/]";
+    var END_ANCHOR = `(?:${SLASH_LITERAL}|$)`;
+    var START_ANCHOR = `(?:^|${SLASH_LITERAL})`;
+    var DOTS_SLASH = `${DOT_LITERAL}{1,2}${END_ANCHOR}`;
+    var NO_DOT = `(?!${DOT_LITERAL})`;
+    var NO_DOTS = `(?!${START_ANCHOR}${DOTS_SLASH})`;
+    var NO_DOT_SLASH = `(?!${DOT_LITERAL}{0,1}${END_ANCHOR})`;
+    var NO_DOTS_SLASH = `(?!${DOTS_SLASH})`;
+    var QMARK_NO_DOT = `[^.${SLASH_LITERAL}]`;
+    var STAR = `${QMARK}*?`;
+    var SEP = "/";
+    var POSIX_CHARS = {
+      DOT_LITERAL,
+      PLUS_LITERAL,
+      QMARK_LITERAL,
+      SLASH_LITERAL,
+      ONE_CHAR,
+      QMARK,
+      END_ANCHOR,
+      DOTS_SLASH,
+      NO_DOT,
+      NO_DOTS,
+      NO_DOT_SLASH,
+      NO_DOTS_SLASH,
+      QMARK_NO_DOT,
+      STAR,
+      START_ANCHOR,
+      SEP
+    };
+    var WINDOWS_CHARS = {
+      ...POSIX_CHARS,
+      SLASH_LITERAL: `[${WIN_SLASH}]`,
+      QMARK: WIN_NO_SLASH,
+      STAR: `${WIN_NO_SLASH}*?`,
+      DOTS_SLASH: `${DOT_LITERAL}{1,2}(?:[${WIN_SLASH}]|$)`,
+      NO_DOT: `(?!${DOT_LITERAL})`,
+      NO_DOTS: `(?!(?:^|[${WIN_SLASH}])${DOT_LITERAL}{1,2}(?:[${WIN_SLASH}]|$))`,
+      NO_DOT_SLASH: `(?!${DOT_LITERAL}{0,1}(?:[${WIN_SLASH}]|$))`,
+      NO_DOTS_SLASH: `(?!${DOT_LITERAL}{1,2}(?:[${WIN_SLASH}]|$))`,
+      QMARK_NO_DOT: `[^.${WIN_SLASH}]`,
+      START_ANCHOR: `(?:^|[${WIN_SLASH}])`,
+      END_ANCHOR: `(?:[${WIN_SLASH}]|$)`,
+      SEP: "\\"
+    };
+    var POSIX_REGEX_SOURCE = {
+      __proto__: null,
+      alnum: "a-zA-Z0-9",
+      alpha: "a-zA-Z",
+      ascii: "\\x00-\\x7F",
+      blank: " \\t",
+      cntrl: "\\x00-\\x1F\\x7F",
+      digit: "0-9",
+      graph: "\\x21-\\x7E",
+      lower: "a-z",
+      print: "\\x20-\\x7E ",
+      punct: "\\-!\"#$%&'()\\*+,./:;<=>?@[\\]^_`{|}~",
+      space: " \\t\\r\\n\\v\\f",
+      upper: "A-Z",
+      word: "A-Za-z0-9_",
+      xdigit: "A-Fa-f0-9"
+    };
+    module.exports = {
+      DEFAULT_MAX_EXTGLOB_RECURSION,
+      MAX_LENGTH: 1024 * 64,
+      POSIX_REGEX_SOURCE,
+      // regular expressions
+      REGEX_BACKSLASH: /\\(?![*+?^${}(|)[\]])/g,
+      REGEX_NON_SPECIAL_CHARS: /^[^@![\].,$*+?^{}()|\\/]+/,
+      REGEX_SPECIAL_CHARS: /[-*+?.^${}(|)[\]]/,
+      REGEX_SPECIAL_CHARS_BACKREF: /(\\?)((\W)(\3*))/g,
+      REGEX_SPECIAL_CHARS_GLOBAL: /([-*+?.^${}(|)[\]])/g,
+      REGEX_REMOVE_BACKSLASH: /(?:\[.*?[^\\]\]|\\(?=.))/g,
+      // Replace globs with equivalent patterns to reduce parsing time.
+      REPLACEMENTS: {
+        __proto__: null,
+        "***": "*",
+        "**/**": "**",
+        "**/**/**": "**"
+      },
+      // Digits
+      CHAR_0: 48,
+      /* 0 */
+      CHAR_9: 57,
+      /* 9 */
+      // Alphabet chars.
+      CHAR_UPPERCASE_A: 65,
+      /* A */
+      CHAR_LOWERCASE_A: 97,
+      /* a */
+      CHAR_UPPERCASE_Z: 90,
+      /* Z */
+      CHAR_LOWERCASE_Z: 122,
+      /* z */
+      CHAR_LEFT_PARENTHESES: 40,
+      /* ( */
+      CHAR_RIGHT_PARENTHESES: 41,
+      /* ) */
+      CHAR_ASTERISK: 42,
+      /* * */
+      // Non-alphabetic chars.
+      CHAR_AMPERSAND: 38,
+      /* & */
+      CHAR_AT: 64,
+      /* @ */
+      CHAR_BACKWARD_SLASH: 92,
+      /* \ */
+      CHAR_CARRIAGE_RETURN: 13,
+      /* \r */
+      CHAR_CIRCUMFLEX_ACCENT: 94,
+      /* ^ */
+      CHAR_COLON: 58,
+      /* : */
+      CHAR_COMMA: 44,
+      /* , */
+      CHAR_DOT: 46,
+      /* . */
+      CHAR_DOUBLE_QUOTE: 34,
+      /* " */
+      CHAR_EQUAL: 61,
+      /* = */
+      CHAR_EXCLAMATION_MARK: 33,
+      /* ! */
+      CHAR_FORM_FEED: 12,
+      /* \f */
+      CHAR_FORWARD_SLASH: 47,
+      /* / */
+      CHAR_GRAVE_ACCENT: 96,
+      /* ` */
+      CHAR_HASH: 35,
+      /* # */
+      CHAR_HYPHEN_MINUS: 45,
+      /* - */
+      CHAR_LEFT_ANGLE_BRACKET: 60,
+      /* < */
+      CHAR_LEFT_CURLY_BRACE: 123,
+      /* { */
+      CHAR_LEFT_SQUARE_BRACKET: 91,
+      /* [ */
+      CHAR_LINE_FEED: 10,
+      /* \n */
+      CHAR_NO_BREAK_SPACE: 160,
+      /* \u00A0 */
+      CHAR_PERCENT: 37,
+      /* % */
+      CHAR_PLUS: 43,
+      /* + */
+      CHAR_QUESTION_MARK: 63,
+      /* ? */
+      CHAR_RIGHT_ANGLE_BRACKET: 62,
+      /* > */
+      CHAR_RIGHT_CURLY_BRACE: 125,
+      /* } */
+      CHAR_RIGHT_SQUARE_BRACKET: 93,
+      /* ] */
+      CHAR_SEMICOLON: 59,
+      /* ; */
+      CHAR_SINGLE_QUOTE: 39,
+      /* ' */
+      CHAR_SPACE: 32,
+      /*   */
+      CHAR_TAB: 9,
+      /* \t */
+      CHAR_UNDERSCORE: 95,
+      /* _ */
+      CHAR_VERTICAL_LINE: 124,
+      /* | */
+      CHAR_ZERO_WIDTH_NOBREAK_SPACE: 65279,
+      /* \uFEFF */
+      /**
+       * Create EXTGLOB_CHARS
+       */
+      extglobChars(chars) {
+        return {
+          "!": { type: "negate", open: "(?:(?!(?:", close: `))${chars.STAR})` },
+          "?": { type: "qmark", open: "(?:", close: ")?" },
+          "+": { type: "plus", open: "(?:", close: ")+" },
+          "*": { type: "star", open: "(?:", close: ")*" },
+          "@": { type: "at", open: "(?:", close: ")" }
+        };
+      },
+      /**
+       * Create GLOB_CHARS
+       */
+      globChars(win32) {
+        return win32 === true ? WINDOWS_CHARS : POSIX_CHARS;
+      }
+    };
+  }
+});
+
+// node_modules/picomatch/lib/utils.js
+var require_utils2 = __commonJS({
+  "node_modules/picomatch/lib/utils.js"(exports) {
+    "use strict";
+    var {
+      REGEX_BACKSLASH,
+      REGEX_REMOVE_BACKSLASH,
+      REGEX_SPECIAL_CHARS,
+      REGEX_SPECIAL_CHARS_GLOBAL
+    } = require_constants6();
+    exports.isObject = (val) => val !== null && typeof val === "object" && !Array.isArray(val);
+    exports.hasRegexChars = (str) => REGEX_SPECIAL_CHARS.test(str);
+    exports.isRegexChar = (str) => str.length === 1 && exports.hasRegexChars(str);
+    exports.escapeRegex = (str) => str.replace(REGEX_SPECIAL_CHARS_GLOBAL, "\\$1");
+    exports.toPosixSlashes = (str) => str.replace(REGEX_BACKSLASH, "/");
+    exports.isWindows = () => {
+      if (typeof navigator !== "undefined" && navigator.platform) {
+        const platform2 = navigator.platform.toLowerCase();
+        return platform2 === "win32" || platform2 === "windows";
+      }
+      if (typeof process !== "undefined" && process.platform) {
+        return process.platform === "win32";
+      }
+      return false;
+    };
+    exports.removeBackslashes = (str) => {
+      return str.replace(REGEX_REMOVE_BACKSLASH, (match) => {
+        return match === "\\" ? "" : match;
+      });
+    };
+    exports.escapeLast = (input, char, lastIdx) => {
+      const idx = input.lastIndexOf(char, lastIdx);
+      if (idx === -1) return input;
+      if (input[idx - 1] === "\\") return exports.escapeLast(input, char, idx - 1);
+      return `${input.slice(0, idx)}\\${input.slice(idx)}`;
+    };
+    exports.removePrefix = (input, state = {}) => {
+      let output = input;
+      if (output.startsWith("./")) {
+        output = output.slice(2);
+        state.prefix = "./";
+      }
+      return output;
+    };
+    exports.wrapOutput = (input, state = {}, options = {}) => {
+      const prepend = options.contains ? "" : "^";
+      const append = options.contains ? "" : "$";
+      let output = `${prepend}(?:${input})${append}`;
+      if (state.negated === true) {
+        output = `(?:^(?!${output}).*$)`;
+      }
+      return output;
+    };
+    exports.basename = (path, { windows } = {}) => {
+      const segs = path.split(windows ? /[\\/]/ : "/");
+      const last = segs[segs.length - 1];
+      if (last === "") {
+        return segs[segs.length - 2];
+      }
+      return last;
+    };
+  }
+});
+
+// node_modules/picomatch/lib/scan.js
+var require_scan = __commonJS({
+  "node_modules/picomatch/lib/scan.js"(exports, module) {
+    "use strict";
+    var utils = require_utils2();
+    var {
+      CHAR_ASTERISK,
+      /* * */
+      CHAR_AT,
+      /* @ */
+      CHAR_BACKWARD_SLASH,
+      /* \ */
+      CHAR_COMMA,
+      /* , */
+      CHAR_DOT,
+      /* . */
+      CHAR_EXCLAMATION_MARK,
+      /* ! */
+      CHAR_FORWARD_SLASH,
+      /* / */
+      CHAR_LEFT_CURLY_BRACE,
+      /* { */
+      CHAR_LEFT_PARENTHESES,
+      /* ( */
+      CHAR_LEFT_SQUARE_BRACKET,
+      /* [ */
+      CHAR_PLUS,
+      /* + */
+      CHAR_QUESTION_MARK,
+      /* ? */
+      CHAR_RIGHT_CURLY_BRACE,
+      /* } */
+      CHAR_RIGHT_PARENTHESES,
+      /* ) */
+      CHAR_RIGHT_SQUARE_BRACKET
+      /* ] */
+    } = require_constants6();
+    var isPathSeparator = (code) => {
+      return code === CHAR_FORWARD_SLASH || code === CHAR_BACKWARD_SLASH;
+    };
+    var depth = (token) => {
+      if (token.isPrefix !== true) {
+        token.depth = token.isGlobstar ? Infinity : 1;
+      }
+    };
+    var scan = (input, options) => {
+      const opts = options || {};
+      const length = input.length - 1;
+      const scanToEnd = opts.parts === true || opts.tokens === true || opts.scanToEnd === true;
+      const slashes = [];
+      const tokens = [];
+      const parts = [];
+      let str = input;
+      let index = -1;
+      let start = 0;
+      let lastIndex = 0;
+      let isBrace = false;
+      let isBracket = false;
+      let isGlob = false;
+      let isExtglob = false;
+      let isGlobstar = false;
+      let braceEscaped = false;
+      let backslashes = false;
+      let negated = false;
+      let negatedExtglob = false;
+      let finished = false;
+      let braces = 0;
+      let prev;
+      let code;
+      let token = { value: "", depth: 0, isGlob: false };
+      const eos = () => index >= length;
+      const peek = () => str.charCodeAt(index + 1);
+      const advance = () => {
+        prev = code;
+        return str.charCodeAt(++index);
+      };
+      while (index < length) {
+        code = advance();
+        let next;
+        if (code === CHAR_BACKWARD_SLASH) {
+          backslashes = token.backslashes = true;
+          code = advance();
+          if (code === CHAR_LEFT_CURLY_BRACE) {
+            braceEscaped = true;
+          }
+          continue;
+        }
+        if (braceEscaped === true || code === CHAR_LEFT_CURLY_BRACE) {
+          braces++;
+          while (eos() !== true && (code = advance())) {
+            if (code === CHAR_BACKWARD_SLASH) {
+              backslashes = token.backslashes = true;
+              advance();
+              continue;
+            }
+            if (code === CHAR_LEFT_CURLY_BRACE) {
+              braces++;
+              continue;
+            }
+            if (braceEscaped !== true && code === CHAR_DOT && (code = advance()) === CHAR_DOT) {
+              isBrace = token.isBrace = true;
+              isGlob = token.isGlob = true;
+              finished = true;
+              if (scanToEnd === true) {
+                continue;
+              }
+              break;
+            }
+            if (braceEscaped !== true && code === CHAR_COMMA) {
+              isBrace = token.isBrace = true;
+              isGlob = token.isGlob = true;
+              finished = true;
+              if (scanToEnd === true) {
+                continue;
+              }
+              break;
+            }
+            if (code === CHAR_RIGHT_CURLY_BRACE) {
+              braces--;
+              if (braces === 0) {
+                braceEscaped = false;
+                isBrace = token.isBrace = true;
+                finished = true;
+                break;
+              }
+            }
+          }
+          if (scanToEnd === true) {
+            continue;
+          }
+          break;
+        }
+        if (code === CHAR_FORWARD_SLASH) {
+          slashes.push(index);
+          tokens.push(token);
+          token = { value: "", depth: 0, isGlob: false };
+          if (finished === true) continue;
+          if (prev === CHAR_DOT && index === start + 1) {
+            start += 2;
+            continue;
+          }
+          lastIndex = index + 1;
+          continue;
+        }
+        if (opts.noext !== true) {
+          const isExtglobChar = code === CHAR_PLUS || code === CHAR_AT || code === CHAR_ASTERISK || code === CHAR_QUESTION_MARK || code === CHAR_EXCLAMATION_MARK;
+          if (isExtglobChar === true && peek() === CHAR_LEFT_PARENTHESES) {
+            isGlob = token.isGlob = true;
+            isExtglob = token.isExtglob = true;
+            finished = true;
+            if (code === CHAR_EXCLAMATION_MARK && index === start) {
+              negatedExtglob = true;
+            }
+            if (scanToEnd === true) {
+              let parens = 0;
+              while (eos() !== true && (code = advance())) {
+                if (code === CHAR_BACKWARD_SLASH) {
+                  backslashes = token.backslashes = true;
+                  advance();
+                  continue;
+                }
+                if (code === CHAR_LEFT_PARENTHESES) {
+                  parens++;
+                  continue;
+                }
+                if (code === CHAR_RIGHT_PARENTHESES && --parens === 0) {
+                  finished = true;
+                  break;
+                }
+              }
+              continue;
+            }
+            break;
+          }
+        }
+        if (code === CHAR_ASTERISK) {
+          if (prev === CHAR_ASTERISK) isGlobstar = token.isGlobstar = true;
+          isGlob = token.isGlob = true;
+          finished = true;
+          if (scanToEnd === true) {
+            continue;
+          }
+          break;
+        }
+        if (code === CHAR_QUESTION_MARK) {
+          isGlob = token.isGlob = true;
+          finished = true;
+          if (scanToEnd === true) {
+            continue;
+          }
+          break;
+        }
+        if (code === CHAR_LEFT_SQUARE_BRACKET) {
+          while (eos() !== true && (next = advance())) {
+            if (next === CHAR_BACKWARD_SLASH) {
+              backslashes = token.backslashes = true;
+              advance();
+              continue;
+            }
+            if (next === CHAR_RIGHT_SQUARE_BRACKET) {
+              isBracket = token.isBracket = true;
+              isGlob = token.isGlob = true;
+              finished = true;
+              break;
+            }
+          }
+          if (scanToEnd === true) {
+            continue;
+          }
+          break;
+        }
+        if (opts.nonegate !== true && code === CHAR_EXCLAMATION_MARK && index === start) {
+          negated = token.negated = true;
+          start++;
+          continue;
+        }
+        if (opts.noparen !== true && code === CHAR_LEFT_PARENTHESES) {
+          isGlob = token.isGlob = true;
+          if (scanToEnd === true) {
+            let parens = 1;
+            while (eos() !== true && (code = advance())) {
+              if (code === CHAR_BACKWARD_SLASH) {
+                backslashes = token.backslashes = true;
+                advance();
+                continue;
+              }
+              if (code === CHAR_LEFT_PARENTHESES) {
+                parens++;
+                continue;
+              }
+              if (code === CHAR_RIGHT_PARENTHESES && --parens === 0) {
+                finished = true;
+                break;
+              }
+            }
+            continue;
+          }
+          break;
+        }
+        if (isGlob === true) {
+          finished = true;
+          if (scanToEnd === true) {
+            continue;
+          }
+          break;
+        }
+      }
+      if (opts.noext === true) {
+        isExtglob = false;
+        isGlob = false;
+      }
+      let base = str;
+      let prefix = "";
+      let glob = "";
+      if (start > 0) {
+        prefix = str.slice(0, start);
+        str = str.slice(start);
+        lastIndex -= start;
+      }
+      if (base && isGlob === true && lastIndex > 0) {
+        base = str.slice(0, lastIndex);
+        glob = str.slice(lastIndex);
+      } else if (isGlob === true) {
+        base = "";
+        glob = str;
+      } else {
+        base = str;
+      }
+      if (base && base !== "" && base !== "/" && base !== str) {
+        if (isPathSeparator(base.charCodeAt(base.length - 1))) {
+          base = base.slice(0, -1);
+        }
+      }
+      if (opts.unescape === true) {
+        if (glob) glob = utils.removeBackslashes(glob);
+        if (base && backslashes === true) {
+          base = utils.removeBackslashes(base);
+        }
+      }
+      const state = {
+        prefix,
+        input,
+        start,
+        base,
+        glob,
+        isBrace,
+        isBracket,
+        isGlob,
+        isExtglob,
+        isGlobstar,
+        negated,
+        negatedExtglob
+      };
+      if (opts.tokens === true) {
+        state.maxDepth = 0;
+        if (!isPathSeparator(code)) {
+          tokens.push(token);
+        }
+        state.tokens = tokens;
+      }
+      if (opts.parts === true || opts.tokens === true) {
+        let prevIndex;
+        for (let idx = 0; idx < slashes.length; idx++) {
+          const n2 = prevIndex !== void 0 ? prevIndex + 1 : start;
+          const i = slashes[idx];
+          const value2 = input.slice(n2, i);
+          if (opts.tokens) {
+            if (idx === 0 && start !== 0) {
+              tokens[idx].isPrefix = true;
+              tokens[idx].value = prefix;
+            } else {
+              tokens[idx].value = value2;
+            }
+            depth(tokens[idx]);
+            state.maxDepth += tokens[idx].depth;
+          }
+          if (i >= start) {
+            parts.push(value2);
+            prevIndex = i;
+          }
+        }
+        const n = prevIndex !== void 0 ? prevIndex + 1 : start;
+        const value = input.slice(n);
+        parts.push(value);
+        if (opts.tokens && prevIndex && prevIndex + 1 < input.length) {
+          tokens[tokens.length - 1].value = value;
+          depth(tokens[tokens.length - 1]);
+          state.maxDepth += tokens[tokens.length - 1].depth;
+        }
+        state.slashes = slashes;
+        state.parts = parts;
+      }
+      return state;
+    };
+    module.exports = scan;
+  }
+});
+
+// node_modules/picomatch/lib/parse.js
+var require_parse2 = __commonJS({
+  "node_modules/picomatch/lib/parse.js"(exports, module) {
+    "use strict";
+    var constants5 = require_constants6();
+    var utils = require_utils2();
+    var {
+      MAX_LENGTH,
+      POSIX_REGEX_SOURCE,
+      REGEX_NON_SPECIAL_CHARS,
+      REGEX_SPECIAL_CHARS_BACKREF,
+      REPLACEMENTS
+    } = constants5;
+    var expandRange = (args, options) => {
+      if (typeof options.expandRange === "function") {
+        return options.expandRange(...args, options);
+      }
+      args.sort();
+      const value = `[${args.join("-")}]`;
+      try {
+        new RegExp(value);
+      } catch (ex) {
+        return args.map((v) => utils.escapeRegex(v)).join("..");
+      }
+      return value;
+    };
+    var syntaxError = (type, char) => {
+      return `Missing ${type}: "${char}" - use "\\\\${char}" to match literal characters`;
+    };
+    var splitTopLevel = (input) => {
+      const parts = [];
+      let bracket = 0;
+      let paren = 0;
+      let quote = 0;
+      let value = "";
+      let escaped = false;
+      for (const ch of input) {
+        if (escaped === true) {
+          value += ch;
+          escaped = false;
+          continue;
+        }
+        if (ch === "\\") {
+          value += ch;
+          escaped = true;
+          continue;
+        }
+        if (ch === '"') {
+          quote = quote === 1 ? 0 : 1;
+          value += ch;
+          continue;
+        }
+        if (quote === 0) {
+          if (ch === "[") {
+            bracket++;
+          } else if (ch === "]" && bracket > 0) {
+            bracket--;
+          } else if (bracket === 0) {
+            if (ch === "(") {
+              paren++;
+            } else if (ch === ")" && paren > 0) {
+              paren--;
+            } else if (ch === "|" && paren === 0) {
+              parts.push(value);
+              value = "";
+              continue;
+            }
+          }
+        }
+        value += ch;
+      }
+      parts.push(value);
+      return parts;
+    };
+    var isPlainBranch = (branch) => {
+      let escaped = false;
+      for (const ch of branch) {
+        if (escaped === true) {
+          escaped = false;
+          continue;
+        }
+        if (ch === "\\") {
+          escaped = true;
+          continue;
+        }
+        if (/[?*+@!()[\]{}]/.test(ch)) {
+          return false;
+        }
+      }
+      return true;
+    };
+    var normalizeSimpleBranch = (branch) => {
+      let value = branch.trim();
+      let changed = true;
+      while (changed === true) {
+        changed = false;
+        if (/^@\([^\\()[\]{}|]+\)$/.test(value)) {
+          value = value.slice(2, -1);
+          changed = true;
+        }
+      }
+      if (!isPlainBranch(value)) {
+        return;
+      }
+      return value.replace(/\\(.)/g, "$1");
+    };
+    var hasRepeatedCharPrefixOverlap = (branches) => {
+      const values = branches.map(normalizeSimpleBranch).filter(Boolean);
+      for (let i = 0; i < values.length; i++) {
+        for (let j = i + 1; j < values.length; j++) {
+          const a = values[i];
+          const b = values[j];
+          const char = a[0];
+          if (!char || a !== char.repeat(a.length) || b !== char.repeat(b.length)) {
+            continue;
+          }
+          if (a === b || a.startsWith(b) || b.startsWith(a)) {
+            return true;
+          }
+        }
+      }
+      return false;
+    };
+    var parseRepeatedExtglob = (pattern, requireEnd = true) => {
+      if (pattern[0] !== "+" && pattern[0] !== "*" || pattern[1] !== "(") {
+        return;
+      }
+      let bracket = 0;
+      let paren = 0;
+      let quote = 0;
+      let escaped = false;
+      for (let i = 1; i < pattern.length; i++) {
+        const ch = pattern[i];
+        if (escaped === true) {
+          escaped = false;
+          continue;
+        }
+        if (ch === "\\") {
+          escaped = true;
+          continue;
+        }
+        if (ch === '"') {
+          quote = quote === 1 ? 0 : 1;
+          continue;
+        }
+        if (quote === 1) {
+          continue;
+        }
+        if (ch === "[") {
+          bracket++;
+          continue;
+        }
+        if (ch === "]" && bracket > 0) {
+          bracket--;
+          continue;
+        }
+        if (bracket > 0) {
+          continue;
+        }
+        if (ch === "(") {
+          paren++;
+          continue;
+        }
+        if (ch === ")") {
+          paren--;
+          if (paren === 0) {
+            if (requireEnd === true && i !== pattern.length - 1) {
+              return;
+            }
+            return {
+              type: pattern[0],
+              body: pattern.slice(2, i),
+              end: i
+            };
+          }
+        }
+      }
+    };
+    var buildCharClassStar = (chars) => {
+      const source2 = chars.length === 1 ? utils.escapeRegex(chars[0]) : `[${chars.map((ch) => utils.escapeRegex(ch)).join("")}]`;
+      return `${source2}*`;
+    };
+    var getStarExtglobSequenceChars = (pattern) => {
+      let index = 0;
+      const chars = [];
+      while (index < pattern.length) {
+        const match = parseRepeatedExtglob(pattern.slice(index), false);
+        if (!match || match.type !== "*") {
+          return;
+        }
+        const branches = splitTopLevel(match.body).map((branch2) => branch2.trim());
+        if (branches.length !== 1) {
+          return;
+        }
+        const branch = normalizeSimpleBranch(branches[0]);
+        if (!branch || branch.length !== 1) {
+          return;
+        }
+        chars.push(branch);
+        index += match.end + 1;
+      }
+      if (chars.length < 1) {
+        return;
+      }
+      return chars;
+    };
+    var repeatedExtglobRecursion = (pattern) => {
+      let depth = 0;
+      let value = pattern.trim();
+      let match = parseRepeatedExtglob(value);
+      while (match) {
+        depth++;
+        value = match.body.trim();
+        match = parseRepeatedExtglob(value);
+      }
+      return depth;
+    };
+    var analyzeRepeatedExtglob = (body2, options) => {
+      if (options.maxExtglobRecursion === false) {
+        return { risky: false };
+      }
+      const max = typeof options.maxExtglobRecursion === "number" ? options.maxExtglobRecursion : constants5.DEFAULT_MAX_EXTGLOB_RECURSION;
+      const branches = splitTopLevel(body2).map((branch) => branch.trim());
+      if (branches.length > 1) {
+        if (branches.some((branch) => branch === "") || branches.some((branch) => /^[*?]+$/.test(branch)) || hasRepeatedCharPrefixOverlap(branches)) {
+          return { risky: true };
+        }
+      }
+      const safeChars = [];
+      let sawStarSequence = false;
+      let combinable = true;
+      for (const branch of branches) {
+        const chars = getStarExtglobSequenceChars(branch);
+        if (chars) {
+          sawStarSequence = true;
+          safeChars.push(...chars);
+          continue;
+        }
+        const literal = normalizeSimpleBranch(branch);
+        if (literal && literal.length === 1) {
+          safeChars.push(literal);
+          continue;
+        }
+        combinable = false;
+        if (repeatedExtglobRecursion(branch) > max) {
+          return { risky: true };
+        }
+      }
+      if (sawStarSequence) {
+        return combinable ? { risky: true, safeOutput: buildCharClassStar([...new Set(safeChars)]) } : { risky: true };
+      }
+      return { risky: false };
+    };
+    var parse = (input, options) => {
+      if (typeof input !== "string") {
+        throw new TypeError("Expected a string");
+      }
+      input = REPLACEMENTS[input] || input;
+      const opts = { ...options };
+      const max = typeof opts.maxLength === "number" ? Math.min(MAX_LENGTH, opts.maxLength) : MAX_LENGTH;
+      let len = input.length;
+      if (len > max) {
+        throw new SyntaxError(`Input length: ${len}, exceeds maximum allowed length: ${max}`);
+      }
+      const bos = { type: "bos", value: "", output: opts.prepend || "" };
+      const tokens = [bos];
+      const capture = opts.capture ? "" : "?:";
+      const PLATFORM_CHARS = constants5.globChars(opts.windows);
+      const EXTGLOB_CHARS = constants5.extglobChars(PLATFORM_CHARS);
+      const {
+        DOT_LITERAL,
+        PLUS_LITERAL,
+        SLASH_LITERAL,
+        ONE_CHAR,
+        DOTS_SLASH,
+        NO_DOT,
+        NO_DOT_SLASH,
+        NO_DOTS_SLASH,
+        QMARK,
+        QMARK_NO_DOT,
+        STAR,
+        START_ANCHOR
+      } = PLATFORM_CHARS;
+      const globstar = (opts2) => {
+        return `(${capture}(?:(?!${START_ANCHOR}${opts2.dot ? DOTS_SLASH : DOT_LITERAL}).)*?)`;
+      };
+      const nodot = opts.dot ? "" : NO_DOT;
+      const qmarkNoDot = opts.dot ? QMARK : QMARK_NO_DOT;
+      let star = opts.bash === true ? globstar(opts) : STAR;
+      if (opts.capture) {
+        star = `(${star})`;
+      }
+      if (typeof opts.noext === "boolean") {
+        opts.noextglob = opts.noext;
+      }
+      const state = {
+        input,
+        index: -1,
+        start: 0,
+        dot: opts.dot === true,
+        consumed: "",
+        output: "",
+        prefix: "",
+        backtrack: false,
+        negated: false,
+        brackets: 0,
+        braces: 0,
+        parens: 0,
+        quotes: 0,
+        globstar: false,
+        tokens
+      };
+      input = utils.removePrefix(input, state);
+      len = input.length;
+      const extglobs = [];
+      const braces = [];
+      const stack = [];
+      let prev = bos;
+      let value;
+      const eos = () => state.index === len - 1;
+      const peek = state.peek = (n = 1) => input[state.index + n];
+      const advance = state.advance = () => input[++state.index] || "";
+      const remaining = () => input.slice(state.index + 1);
+      const consume = (value2 = "", num = 0) => {
+        state.consumed += value2;
+        state.index += num;
+      };
+      const append = (token) => {
+        state.output += token.output != null ? token.output : token.value;
+        consume(token.value);
+      };
+      const negate = () => {
+        let count = 1;
+        while (peek() === "!" && (peek(2) !== "(" || peek(3) === "?")) {
+          advance();
+          state.start++;
+          count++;
+        }
+        if (count % 2 === 0) {
+          return false;
+        }
+        state.negated = true;
+        state.start++;
+        return true;
+      };
+      const increment = (type) => {
+        state[type]++;
+        stack.push(type);
+      };
+      const decrement = (type) => {
+        state[type]--;
+        stack.pop();
+      };
+      const push = (tok) => {
+        if (prev.type === "globstar") {
+          const isBrace = state.braces > 0 && (tok.type === "comma" || tok.type === "brace");
+          const isExtglob = tok.extglob === true || extglobs.length && (tok.type === "pipe" || tok.type === "paren");
+          if (tok.type !== "slash" && tok.type !== "paren" && !isBrace && !isExtglob) {
+            state.output = state.output.slice(0, -prev.output.length);
+            prev.type = "star";
+            prev.value = "*";
+            prev.output = star;
+            state.output += prev.output;
+          }
+        }
+        if (extglobs.length && tok.type !== "paren") {
+          extglobs[extglobs.length - 1].inner += tok.value;
+        }
+        if (tok.value || tok.output) append(tok);
+        if (prev && prev.type === "text" && tok.type === "text") {
+          prev.output = (prev.output || prev.value) + tok.value;
+          prev.value += tok.value;
+          return;
+        }
+        tok.prev = prev;
+        tokens.push(tok);
+        prev = tok;
+      };
+      const extglobOpen = (type, value2) => {
+        const token = { ...EXTGLOB_CHARS[value2], conditions: 1, inner: "" };
+        token.prev = prev;
+        token.parens = state.parens;
+        token.output = state.output;
+        token.startIndex = state.index;
+        token.tokensIndex = tokens.length;
+        const output = (opts.capture ? "(" : "") + token.open;
+        increment("parens");
+        push({ type, value: value2, output: state.output ? "" : ONE_CHAR });
+        push({ type: "paren", extglob: true, value: advance(), output });
+        extglobs.push(token);
+      };
+      const extglobClose = (token) => {
+        const literal = input.slice(token.startIndex, state.index + 1);
+        const body2 = input.slice(token.startIndex + 2, state.index);
+        const analysis = analyzeRepeatedExtglob(body2, opts);
+        if ((token.type === "plus" || token.type === "star") && analysis.risky) {
+          const safeOutput = analysis.safeOutput ? (token.output ? "" : ONE_CHAR) + (opts.capture ? `(${analysis.safeOutput})` : analysis.safeOutput) : void 0;
+          const open3 = tokens[token.tokensIndex];
+          open3.type = "text";
+          open3.value = literal;
+          open3.output = safeOutput || utils.escapeRegex(literal);
+          for (let i = token.tokensIndex + 1; i < tokens.length; i++) {
+            tokens[i].value = "";
+            tokens[i].output = "";
+            delete tokens[i].suffix;
+          }
+          state.output = token.output + open3.output;
+          state.backtrack = true;
+          push({ type: "paren", extglob: true, value, output: "" });
+          decrement("parens");
+          return;
+        }
+        let output = token.close + (opts.capture ? ")" : "");
+        let rest;
+        if (token.type === "negate") {
+          let extglobStar = star;
+          if (token.inner && token.inner.length > 1 && token.inner.includes("/")) {
+            extglobStar = globstar(opts);
+          }
+          if (extglobStar !== star || eos() || /^\)+$/.test(remaining())) {
+            output = token.close = `)$))${extglobStar}`;
+          }
+          if (token.inner.includes("*") && (rest = remaining()) && /^\.[^\\/.]+$/.test(rest)) {
+            const expression = parse(rest, { ...options, fastpaths: false }).output;
+            output = token.close = `)${expression})${extglobStar})`;
+          }
+          if (token.prev.type === "bos") {
+            state.negatedExtglob = true;
+          }
+        }
+        push({ type: "paren", extglob: true, value, output });
+        decrement("parens");
+      };
+      if (opts.fastpaths !== false && !/(^[*!]|[/()[\]{}"])/.test(input)) {
+        let backslashes = false;
+        let output = input.replace(REGEX_SPECIAL_CHARS_BACKREF, (m, esc, chars, first, rest, index) => {
+          if (first === "\\") {
+            backslashes = true;
+            return m;
+          }
+          if (first === "?") {
+            if (esc) {
+              return esc + first + (rest ? QMARK.repeat(rest.length) : "");
+            }
+            if (index === 0) {
+              return qmarkNoDot + (rest ? QMARK.repeat(rest.length) : "");
+            }
+            return QMARK.repeat(chars.length);
+          }
+          if (first === ".") {
+            return DOT_LITERAL.repeat(chars.length);
+          }
+          if (first === "*") {
+            if (esc) {
+              return esc + first + (rest ? star : "");
+            }
+            return star;
+          }
+          return esc ? m : `\\${m}`;
+        });
+        if (backslashes === true) {
+          if (opts.unescape === true) {
+            output = output.replace(/\\/g, "");
+          } else {
+            output = output.replace(/\\+/g, (m) => {
+              return m.length % 2 === 0 ? "\\\\" : m ? "\\" : "";
+            });
+          }
+        }
+        if (output === input && opts.contains === true) {
+          state.output = input;
+          return state;
+        }
+        state.output = utils.wrapOutput(output, state, options);
+        return state;
+      }
+      while (!eos()) {
+        value = advance();
+        if (value === "\0") {
+          continue;
+        }
+        if (value === "\\") {
+          const next = peek();
+          if (next === "/" && opts.bash !== true) {
+            continue;
+          }
+          if (next === "." || next === ";") {
+            continue;
+          }
+          if (!next) {
+            value += "\\";
+            push({ type: "text", value });
+            continue;
+          }
+          const match = /^\\+/.exec(remaining());
+          let slashes = 0;
+          if (match && match[0].length > 2) {
+            slashes = match[0].length;
+            state.index += slashes;
+            if (slashes % 2 !== 0) {
+              value += "\\";
+            }
+          }
+          if (opts.unescape === true) {
+            value = advance();
+          } else {
+            value += advance();
+          }
+          if (state.brackets === 0) {
+            push({ type: "text", value });
+            continue;
+          }
+        }
+        if (state.brackets > 0 && (value !== "]" || prev.value === "[" || prev.value === "[^")) {
+          if (opts.posix !== false && value === ":") {
+            const inner = prev.value.slice(1);
+            if (inner.includes("[")) {
+              prev.posix = true;
+              if (inner.includes(":")) {
+                const idx = prev.value.lastIndexOf("[");
+                const pre = prev.value.slice(0, idx);
+                const rest2 = prev.value.slice(idx + 2);
+                const posix = POSIX_REGEX_SOURCE[rest2];
+                if (posix) {
+                  prev.value = pre + posix;
+                  state.backtrack = true;
+                  advance();
+                  if (!bos.output && tokens.indexOf(prev) === 1) {
+                    bos.output = ONE_CHAR;
+                  }
+                  continue;
+                }
+              }
+            }
+          }
+          if (value === "[" && peek() !== ":" || value === "-" && peek() === "]") {
+            value = `\\${value}`;
+          }
+          if (value === "]" && (prev.value === "[" || prev.value === "[^")) {
+            value = `\\${value}`;
+          }
+          if (opts.posix === true && value === "!" && prev.value === "[") {
+            value = "^";
+          }
+          prev.value += value;
+          append({ value });
+          continue;
+        }
+        if (state.quotes === 1 && value !== '"') {
+          value = utils.escapeRegex(value);
+          prev.value += value;
+          append({ value });
+          continue;
+        }
+        if (value === '"') {
+          state.quotes = state.quotes === 1 ? 0 : 1;
+          if (opts.keepQuotes === true) {
+            push({ type: "text", value });
+          }
+          continue;
+        }
+        if (value === "(") {
+          increment("parens");
+          push({ type: "paren", value });
+          continue;
+        }
+        if (value === ")") {
+          if (state.parens === 0 && opts.strictBrackets === true) {
+            throw new SyntaxError(syntaxError("opening", "("));
+          }
+          const extglob = extglobs[extglobs.length - 1];
+          if (extglob && state.parens === extglob.parens + 1) {
+            extglobClose(extglobs.pop());
+            continue;
+          }
+          push({ type: "paren", value, output: state.parens ? ")" : "\\)" });
+          decrement("parens");
+          continue;
+        }
+        if (value === "[") {
+          if (opts.nobracket === true || !remaining().includes("]")) {
+            if (opts.nobracket !== true && opts.strictBrackets === true) {
+              throw new SyntaxError(syntaxError("closing", "]"));
+            }
+            value = `\\${value}`;
+          } else {
+            increment("brackets");
+          }
+          push({ type: "bracket", value });
+          continue;
+        }
+        if (value === "]") {
+          if (opts.nobracket === true || prev && prev.type === "bracket" && prev.value.length === 1) {
+            push({ type: "text", value, output: `\\${value}` });
+            continue;
+          }
+          if (state.brackets === 0) {
+            if (opts.strictBrackets === true) {
+              throw new SyntaxError(syntaxError("opening", "["));
+            }
+            push({ type: "text", value, output: `\\${value}` });
+            continue;
+          }
+          decrement("brackets");
+          const prevValue = prev.value.slice(1);
+          if (prev.posix !== true && prevValue[0] === "^" && !prevValue.includes("/")) {
+            value = `/${value}`;
+          }
+          prev.value += value;
+          append({ value });
+          if (opts.literalBrackets === false || utils.hasRegexChars(prevValue)) {
+            continue;
+          }
+          const escaped = utils.escapeRegex(prev.value);
+          state.output = state.output.slice(0, -prev.value.length);
+          if (opts.literalBrackets === true) {
+            state.output += escaped;
+            prev.value = escaped;
+            continue;
+          }
+          prev.value = `(${capture}${escaped}|${prev.value})`;
+          state.output += prev.value;
+          continue;
+        }
+        if (value === "{" && opts.nobrace !== true) {
+          increment("braces");
+          const open3 = {
+            type: "brace",
+            value,
+            output: "(",
+            outputIndex: state.output.length,
+            tokensIndex: state.tokens.length
+          };
+          braces.push(open3);
+          push(open3);
+          continue;
+        }
+        if (value === "}") {
+          const brace = braces[braces.length - 1];
+          if (opts.nobrace === true || !brace) {
+            push({ type: "text", value, output: value });
+            continue;
+          }
+          let output = ")";
+          if (brace.dots === true) {
+            const arr = tokens.slice();
+            const range = [];
+            for (let i = arr.length - 1; i >= 0; i--) {
+              tokens.pop();
+              if (arr[i].type === "brace") {
+                break;
+              }
+              if (arr[i].type !== "dots") {
+                range.unshift(arr[i].value);
+              }
+            }
+            output = expandRange(range, opts);
+            state.backtrack = true;
+          }
+          if (brace.comma !== true && brace.dots !== true) {
+            const out = state.output.slice(0, brace.outputIndex);
+            const toks = state.tokens.slice(brace.tokensIndex);
+            brace.value = brace.output = "\\{";
+            value = output = "\\}";
+            state.output = out;
+            for (const t of toks) {
+              state.output += t.output || t.value;
+            }
+          }
+          push({ type: "brace", value, output });
+          decrement("braces");
+          braces.pop();
+          continue;
+        }
+        if (value === "|") {
+          if (extglobs.length > 0) {
+            extglobs[extglobs.length - 1].conditions++;
+          }
+          push({ type: "text", value });
+          continue;
+        }
+        if (value === ",") {
+          let output = value;
+          const brace = braces[braces.length - 1];
+          if (brace && stack[stack.length - 1] === "braces") {
+            brace.comma = true;
+            output = "|";
+          }
+          push({ type: "comma", value, output });
+          continue;
+        }
+        if (value === "/") {
+          if (prev.type === "dot" && state.index === state.start + 1) {
+            state.start = state.index + 1;
+            state.consumed = "";
+            state.output = "";
+            tokens.pop();
+            prev = bos;
+            continue;
+          }
+          push({ type: "slash", value, output: SLASH_LITERAL });
+          continue;
+        }
+        if (value === ".") {
+          if (state.braces > 0 && prev.type === "dot") {
+            if (prev.value === ".") prev.output = DOT_LITERAL;
+            const brace = braces[braces.length - 1];
+            prev.type = "dots";
+            prev.output += value;
+            prev.value += value;
+            brace.dots = true;
+            continue;
+          }
+          if (state.braces + state.parens === 0 && prev.type !== "bos" && prev.type !== "slash") {
+            push({ type: "text", value, output: DOT_LITERAL });
+            continue;
+          }
+          push({ type: "dot", value, output: DOT_LITERAL });
+          continue;
+        }
+        if (value === "?") {
+          const isGroup = prev && prev.value === "(";
+          if (!isGroup && opts.noextglob !== true && peek() === "(" && peek(2) !== "?") {
+            extglobOpen("qmark", value);
+            continue;
+          }
+          if (prev && prev.type === "paren") {
+            const next = peek();
+            let output = value;
+            if (prev.value === "(" && !/[!=<:]/.test(next) || next === "<" && !/<([!=]|\w+>)/.test(remaining())) {
+              output = `\\${value}`;
+            }
+            push({ type: "text", value, output });
+            continue;
+          }
+          if (opts.dot !== true && (prev.type === "slash" || prev.type === "bos")) {
+            push({ type: "qmark", value, output: QMARK_NO_DOT });
+            continue;
+          }
+          push({ type: "qmark", value, output: QMARK });
+          continue;
+        }
+        if (value === "!") {
+          if (opts.noextglob !== true && peek() === "(") {
+            if (peek(2) !== "?" || !/[!=<:]/.test(peek(3))) {
+              extglobOpen("negate", value);
+              continue;
+            }
+          }
+          if (opts.nonegate !== true && state.index === 0) {
+            negate();
+            continue;
+          }
+        }
+        if (value === "+") {
+          if (opts.noextglob !== true && peek() === "(" && peek(2) !== "?") {
+            extglobOpen("plus", value);
+            continue;
+          }
+          if (prev && prev.value === "(" || opts.regex === false) {
+            push({ type: "plus", value, output: PLUS_LITERAL });
+            continue;
+          }
+          if (prev && (prev.type === "bracket" || prev.type === "paren" || prev.type === "brace") || state.parens > 0) {
+            push({ type: "plus", value });
+            continue;
+          }
+          push({ type: "plus", value: PLUS_LITERAL });
+          continue;
+        }
+        if (value === "@") {
+          if (opts.noextglob !== true && peek() === "(" && peek(2) !== "?") {
+            push({ type: "at", extglob: true, value, output: "" });
+            continue;
+          }
+          push({ type: "text", value });
+          continue;
+        }
+        if (value !== "*") {
+          if (value === "$" || value === "^") {
+            value = `\\${value}`;
+          }
+          const match = REGEX_NON_SPECIAL_CHARS.exec(remaining());
+          if (match) {
+            value += match[0];
+            state.index += match[0].length;
+          }
+          push({ type: "text", value });
+          continue;
+        }
+        if (prev && (prev.type === "globstar" || prev.star === true)) {
+          prev.type = "star";
+          prev.star = true;
+          prev.value += value;
+          prev.output = star;
+          state.backtrack = true;
+          state.globstar = true;
+          consume(value);
+          continue;
+        }
+        let rest = remaining();
+        if (opts.noextglob !== true && /^\([^?]/.test(rest)) {
+          extglobOpen("star", value);
+          continue;
+        }
+        if (prev.type === "star") {
+          if (opts.noglobstar === true) {
+            consume(value);
+            continue;
+          }
+          const prior = prev.prev;
+          const before = prior.prev;
+          const isStart = prior.type === "slash" || prior.type === "bos";
+          const afterStar = before && (before.type === "star" || before.type === "globstar");
+          if (opts.bash === true && (!isStart || rest[0] && rest[0] !== "/")) {
+            push({ type: "star", value, output: "" });
+            continue;
+          }
+          const isBrace = state.braces > 0 && (prior.type === "comma" || prior.type === "brace");
+          const isExtglob = extglobs.length && (prior.type === "pipe" || prior.type === "paren");
+          if (!isStart && prior.type !== "paren" && !isBrace && !isExtglob) {
+            push({ type: "star", value, output: "" });
+            continue;
+          }
+          while (rest.slice(0, 3) === "/**") {
+            const after = input[state.index + 4];
+            if (after && after !== "/") {
+              break;
+            }
+            rest = rest.slice(3);
+            consume("/**", 3);
+          }
+          const isEnd = eos() || state.parens > 0 && rest === ")".repeat(state.parens) && !extglobs.some((extglob) => extglob.type === "negate");
+          if (prior.type === "bos" && eos()) {
+            prev.type = "globstar";
+            prev.value += value;
+            prev.output = globstar(opts);
+            state.output = prev.output;
+            state.globstar = true;
+            consume(value);
+            continue;
+          }
+          if (prior.type === "slash" && prior.prev.type !== "bos" && !afterStar && isEnd) {
+            state.output = state.output.slice(0, -(prior.output + prev.output).length);
+            prior.output = `(?:${prior.output}`;
+            prev.type = "globstar";
+            prev.output = globstar(opts) + (opts.strictSlashes ? ")" : "|$)");
+            prev.value += value;
+            state.globstar = true;
+            state.output += prior.output + prev.output;
+            consume(value);
+            continue;
+          }
+          if (prior.type === "slash" && prior.prev.type !== "bos" && rest[0] === "/") {
+            const end = rest[1] !== void 0 ? "|$" : "";
+            state.output = state.output.slice(0, -(prior.output + prev.output).length);
+            prior.output = `(?:${prior.output}`;
+            prev.type = "globstar";
+            prev.output = `${globstar(opts)}${SLASH_LITERAL}|${SLASH_LITERAL}${end})`;
+            prev.value += value;
+            state.output += prior.output + prev.output;
+            state.globstar = true;
+            consume(value + advance());
+            push({ type: "slash", value: "/", output: "" });
+            continue;
+          }
+          if (prior.type === "bos" && rest[0] === "/") {
+            prev.type = "globstar";
+            prev.value += value;
+            prev.output = `(?:^|${SLASH_LITERAL}|${globstar(opts)}${SLASH_LITERAL})`;
+            state.output = prev.output;
+            state.globstar = true;
+            consume(value + advance());
+            push({ type: "slash", value: "/", output: "" });
+            continue;
+          }
+          state.output = state.output.slice(0, -prev.output.length);
+          prev.type = "globstar";
+          prev.output = globstar(opts);
+          prev.value += value;
+          state.output += prev.output;
+          state.globstar = true;
+          consume(value);
+          continue;
+        }
+        const token = { type: "star", value, output: star };
+        if (opts.bash === true) {
+          token.output = ".*?";
+          if (prev.type === "bos" || prev.type === "slash") {
+            token.output = nodot + token.output;
+          }
+          push(token);
+          continue;
+        }
+        if (prev && (prev.type === "bracket" || prev.type === "paren") && opts.regex === true) {
+          token.output = value;
+          push(token);
+          continue;
+        }
+        if (state.index === state.start || prev.type === "slash" || prev.type === "dot") {
+          if (prev.type === "dot") {
+            state.output += NO_DOT_SLASH;
+            prev.output += NO_DOT_SLASH;
+          } else if (opts.dot === true) {
+            state.output += NO_DOTS_SLASH;
+            prev.output += NO_DOTS_SLASH;
+          } else {
+            state.output += nodot;
+            prev.output += nodot;
+          }
+          if (peek() !== "*") {
+            state.output += ONE_CHAR;
+            prev.output += ONE_CHAR;
+          }
+        }
+        push(token);
+      }
+      while (state.brackets > 0) {
+        if (opts.strictBrackets === true) throw new SyntaxError(syntaxError("closing", "]"));
+        state.output = utils.escapeLast(state.output, "[");
+        decrement("brackets");
+      }
+      while (state.parens > 0) {
+        if (opts.strictBrackets === true) throw new SyntaxError(syntaxError("closing", ")"));
+        state.output = utils.escapeLast(state.output, "(");
+        decrement("parens");
+      }
+      while (state.braces > 0) {
+        if (opts.strictBrackets === true) throw new SyntaxError(syntaxError("closing", "}"));
+        state.output = utils.escapeLast(state.output, "{");
+        decrement("braces");
+      }
+      if (opts.strictSlashes !== true && (prev.type === "star" || prev.type === "bracket")) {
+        push({ type: "maybe_slash", value: "", output: `${SLASH_LITERAL}?` });
+      }
+      if (state.backtrack === true) {
+        state.output = "";
+        for (const token of state.tokens) {
+          state.output += token.output != null ? token.output : token.value;
+          if (token.suffix) {
+            state.output += token.suffix;
+          }
+        }
+      }
+      return state;
+    };
+    parse.fastpaths = (input, options) => {
+      const opts = { ...options };
+      const max = typeof opts.maxLength === "number" ? Math.min(MAX_LENGTH, opts.maxLength) : MAX_LENGTH;
+      const len = input.length;
+      if (len > max) {
+        throw new SyntaxError(`Input length: ${len}, exceeds maximum allowed length: ${max}`);
+      }
+      input = REPLACEMENTS[input] || input;
+      const {
+        DOT_LITERAL,
+        SLASH_LITERAL,
+        ONE_CHAR,
+        DOTS_SLASH,
+        NO_DOT,
+        NO_DOTS,
+        NO_DOTS_SLASH,
+        STAR,
+        START_ANCHOR
+      } = constants5.globChars(opts.windows);
+      const nodot = opts.dot ? NO_DOTS : NO_DOT;
+      const slashDot = opts.dot ? NO_DOTS_SLASH : NO_DOT;
+      const capture = opts.capture ? "" : "?:";
+      const state = { negated: false, prefix: "" };
+      let star = opts.bash === true ? ".*?" : STAR;
+      if (opts.capture) {
+        star = `(${star})`;
+      }
+      const globstar = (opts2) => {
+        if (opts2.noglobstar === true) return star;
+        return `(${capture}(?:(?!${START_ANCHOR}${opts2.dot ? DOTS_SLASH : DOT_LITERAL}).)*?)`;
+      };
+      const create = (str) => {
+        switch (str) {
+          case "*":
+            return `${nodot}${ONE_CHAR}${star}`;
+          case ".*":
+            return `${DOT_LITERAL}${ONE_CHAR}${star}`;
+          case "*.*":
+            return `${nodot}${star}${DOT_LITERAL}${ONE_CHAR}${star}`;
+          case "*/*":
+            return `${nodot}${star}${SLASH_LITERAL}${ONE_CHAR}${slashDot}${star}`;
+          case "**":
+            return nodot + globstar(opts);
+          case "**/*":
+            return `(?:${nodot}${globstar(opts)}${SLASH_LITERAL})?${slashDot}${ONE_CHAR}${star}`;
+          case "**/*.*":
+            return `(?:${nodot}${globstar(opts)}${SLASH_LITERAL})?${slashDot}${star}${DOT_LITERAL}${ONE_CHAR}${star}`;
+          case "**/.*":
+            return `(?:${nodot}${globstar(opts)}${SLASH_LITERAL})?${DOT_LITERAL}${ONE_CHAR}${star}`;
+          default: {
+            const match = /^(.*?)\.(\w+)$/.exec(str);
+            if (!match) return;
+            const source3 = create(match[1]);
+            if (!source3) return;
+            return source3 + DOT_LITERAL + match[2];
+          }
+        }
+      };
+      const output = utils.removePrefix(input, state);
+      let source2 = create(output);
+      if (source2 && opts.strictSlashes !== true) {
+        source2 += `${SLASH_LITERAL}?`;
+      }
+      return source2;
+    };
+    module.exports = parse;
+  }
+});
+
+// node_modules/picomatch/lib/picomatch.js
+var require_picomatch = __commonJS({
+  "node_modules/picomatch/lib/picomatch.js"(exports, module) {
+    "use strict";
+    var scan = require_scan();
+    var parse = require_parse2();
+    var utils = require_utils2();
+    var constants5 = require_constants6();
+    var isObject = (val) => val && typeof val === "object" && !Array.isArray(val);
+    var picomatch2 = (glob, options, returnState = false) => {
+      if (Array.isArray(glob)) {
+        const fns = glob.map((input) => picomatch2(input, options, returnState));
+        const arrayMatcher = (str) => {
+          for (const isMatch of fns) {
+            const state2 = isMatch(str);
+            if (state2) return state2;
+          }
+          return false;
+        };
+        return arrayMatcher;
+      }
+      const isState = isObject(glob) && glob.tokens && glob.input;
+      if (glob === "" || typeof glob !== "string" && !isState) {
+        throw new TypeError("Expected pattern to be a non-empty string");
+      }
+      const opts = options || {};
+      const posix = opts.windows;
+      const regex = isState ? picomatch2.compileRe(glob, options) : picomatch2.makeRe(glob, options, false, true);
+      const state = regex.state;
+      delete regex.state;
+      let isIgnored = () => false;
+      if (opts.ignore) {
+        const ignoreOpts = { ...options, ignore: null, onMatch: null, onResult: null };
+        isIgnored = picomatch2(opts.ignore, ignoreOpts, returnState);
+      }
+      const matcher = (input, returnObject = false) => {
+        const { isMatch, match, output } = picomatch2.test(input, regex, options, { glob, posix });
+        const result = { glob, state, regex, posix, input, output, match, isMatch };
+        if (typeof opts.onResult === "function") {
+          opts.onResult(result);
+        }
+        if (isMatch === false) {
+          result.isMatch = false;
+          return returnObject ? result : false;
+        }
+        if (isIgnored(input)) {
+          if (typeof opts.onIgnore === "function") {
+            opts.onIgnore(result);
+          }
+          result.isMatch = false;
+          return returnObject ? result : false;
+        }
+        if (typeof opts.onMatch === "function") {
+          opts.onMatch(result);
+        }
+        return returnObject ? result : true;
+      };
+      if (returnState) {
+        matcher.state = state;
+      }
+      return matcher;
+    };
+    picomatch2.test = (input, regex, options, { glob, posix } = {}) => {
+      if (typeof input !== "string") {
+        throw new TypeError("Expected input to be a string");
+      }
+      if (input === "") {
+        return { isMatch: false, output: "" };
+      }
+      const opts = options || {};
+      const format = opts.format || (posix ? utils.toPosixSlashes : null);
+      let match = input === glob;
+      let output = match && format ? format(input) : input;
+      if (match === false) {
+        output = format ? format(input) : input;
+        match = output === glob;
+      }
+      if (match === false || opts.capture === true) {
+        if (opts.matchBase === true || opts.basename === true) {
+          match = picomatch2.matchBase(input, regex, options, posix);
+        } else {
+          match = regex.exec(output);
+        }
+      }
+      return { isMatch: Boolean(match), match, output };
+    };
+    picomatch2.matchBase = (input, glob, options, posix = options && options.windows) => {
+      const regex = glob instanceof RegExp ? glob : picomatch2.makeRe(glob, options);
+      return regex.test(utils.basename(input, { windows: posix }));
+    };
+    picomatch2.isMatch = (str, patterns, options) => picomatch2(patterns, options)(str);
+    picomatch2.parse = (pattern, options) => {
+      if (Array.isArray(pattern)) return pattern.map((p) => picomatch2.parse(p, options));
+      return parse(pattern, { ...options, fastpaths: false });
+    };
+    picomatch2.scan = (input, options) => scan(input, options);
+    picomatch2.compileRe = (state, options, returnOutput = false, returnState = false) => {
+      if (returnOutput === true) {
+        return state.output;
+      }
+      const opts = options || {};
+      const prepend = opts.contains ? "" : "^";
+      const append = opts.contains ? "" : "$";
+      let source2 = `${prepend}(?:${state.output})${append}`;
+      if (state && state.negated === true) {
+        source2 = `^(?!${source2}).*$`;
+      }
+      const regex = picomatch2.toRegex(source2, options);
+      if (returnState === true) {
+        regex.state = state;
+      }
+      return regex;
+    };
+    picomatch2.makeRe = (input, options = {}, returnOutput = false, returnState = false) => {
+      if (!input || typeof input !== "string") {
+        throw new TypeError("Expected a non-empty string");
+      }
+      let parsed = { negated: false, fastpaths: true };
+      if (options.fastpaths !== false && (input[0] === "." || input[0] === "*")) {
+        parsed.output = parse.fastpaths(input, options);
+      }
+      if (!parsed.output) {
+        parsed = parse(input, options);
+      }
+      return picomatch2.compileRe(parsed, options, returnOutput, returnState);
+    };
+    picomatch2.toRegex = (source2, options) => {
+      try {
+        const opts = options || {};
+        return new RegExp(source2, opts.flags || (opts.nocase ? "i" : ""));
+      } catch (err) {
+        if (options && options.debug === true) throw err;
+        return /$^/;
+      }
+    };
+    picomatch2.constants = constants5;
+    module.exports = picomatch2;
+  }
+});
+
+// node_modules/picomatch/index.js
+var require_picomatch2 = __commonJS({
+  "node_modules/picomatch/index.js"(exports, module) {
+    "use strict";
+    var pico = require_picomatch();
+    var utils = require_utils2();
+    function picomatch2(glob, options, returnState = false) {
+      if (options && (options.windows === null || options.windows === void 0)) {
+        options = { ...options, windows: utils.isWindows() };
+      }
+      return pico(glob, options, returnState);
+    }
+    Object.assign(picomatch2, pico);
+    module.exports = picomatch2;
+  }
+});
+
 // node_modules/@actions/core/lib/command.js
 import * as os from "os";
 
@@ -19358,11 +22012,11 @@ import { EOL as EOL3 } from "os";
 import { constants, promises } from "fs";
 var __awaiter = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
-    return value instanceof P ? value : new P(function(resolve9) {
-      resolve9(value);
+    return value instanceof P ? value : new P(function(resolve8) {
+      resolve8(value);
     });
   }
-  return new (P || (P = Promise))(function(resolve9, reject) {
+  return new (P || (P = Promise))(function(resolve8, reject) {
     function fulfilled(value) {
       try {
         step(generator.next(value));
@@ -19378,7 +22032,7 @@ var __awaiter = function(thisArg, _arguments, P, generator) {
       }
     }
     function step(result) {
-      result.done ? resolve9(result.value) : adopt(result.value).then(fulfilled, rejected);
+      result.done ? resolve8(result.value) : adopt(result.value).then(fulfilled, rejected);
     }
     step((generator = generator.apply(thisArg, _arguments || [])).next());
   });
@@ -19698,7 +22352,7 @@ import { join as join8 } from "node:path";
 
 // src/runtime.ts
 import { spawn } from "node:child_process";
-import { constants as constants3 } from "node:fs";
+import { constants as constants3, statSync } from "node:fs";
 import { open as open2, realpath, stat as stat2 } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep, join } from "node:path";
 
@@ -19809,6 +22463,7 @@ function childEnvironment(env, { profile, dir, extra = [], gitRoot } = {}) {
   }
   if (profile === "go")
     Object.assign(result, { GOPROXY: "off", GOTOOLCHAIN: "local", GOENV: "off" });
+  if (profile === "custom") result.GOENV = "off";
   if (profile === "dotnet")
     Object.assign(result, {
       DOTNET_CLI_TELEMETRY_OPTOUT: "1",
@@ -19825,7 +22480,22 @@ function childEnvironment(env, { profile, dir, extra = [], gitRoot } = {}) {
   if (profile === "pytest") result.PYTHONUTF8 = "1";
   return result;
 }
+function savedGoOptions(env) {
+  if (env.GOENV === "off") return false;
+  const home = env.HOME;
+  const config2 = process.platform === "win32" ? env.APPDATA : process.platform === "darwin" ? home && join(home, "Library", "Application Support") : env.XDG_CONFIG_HOME || home && join(home, ".config");
+  const path = env.GOENV || config2 && join(config2, "go", "env");
+  if (!path) return false;
+  if (!isAbsolute(path)) return true;
+  try {
+    const info = statSync(path, { throwIfNoEntry: false });
+    return !!info && (!info.isFile() || info.size > 0);
+  } catch {
+    return true;
+  }
+}
 function incompatibleOptions(profile, env, extra) {
+  if ((profile === "go" || profile === "custom") && savedGoOptions(env)) return true;
   const flags = {
     go: ["GOFLAGS", "GOOS", "GOARCH", "CGO_ENABLED", "GOWORK"],
     pytest: ["PYTEST_ADDOPTS", "PYTEST_PLUGINS", "PYTEST_DISABLE_PLUGIN_AUTOLOAD", "PYTHONPATH"]
@@ -19838,7 +22508,7 @@ function incompatibleOptions(profile, env, extra) {
       "CARGO_BUILD_RUSTFLAGS"
     ];
     if (rust2.some((key) => env[key] !== void 0) || Object.keys(env).some(
-      (key) => /^CARGO_TARGET_.+_RUSTFLAGS$/i.test(key) && env[key] !== void 0
+      (key) => /^CARGO_(?:TARGET_.+_RUSTFLAGS|PROFILE_.+_DEBUG_ASSERTIONS)$/i.test(key) && env[key] !== void 0
     ))
       return true;
   }
@@ -20173,7 +22843,7 @@ function flat(data) {
     });
   });
 }
-function normalize(raw, native = false) {
+function normalize(raw, native = false, order = "id") {
   if (Buffer.byteLength(raw) > maxInventory) invalid();
   let rows;
   if (native || /^\s*[[{]/.test(raw)) {
@@ -20206,7 +22876,8 @@ function normalize(raw, native = false) {
       invalid();
     byId.set(id, { id, name, sourcePath, ...group && { group } });
   }
-  return [...byId.values()].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const tests = [...byId.values()];
+  return order === "collection" ? tests : tests.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
 
 // src/adapters/xcode.ts
@@ -20271,9 +22942,9 @@ async function xcodeArgs(x, cwd, output, run2) {
 var xcode = {
   id: "xcode",
   detect: ({ files }) => files.some((f) => /\.(?:xcworkspace|xcodeproj|xctestrun)$/.test(f) || f === "Package.swift"),
-  async list({ config, cwd, dir, run: run2 }) {
+  async list({ config: config2, cwd, dir, run: run2 }) {
     const path = join2(dir, "enumeration.json");
-    const args = await xcodeArgs(config.xcode, cwd, path, run2);
+    const args = await xcodeArgs(config2.xcode, cwd, path, run2);
     await run2("xcodebuild", args, cwd);
     return { kind: "xcode", tests: normalize(await readBounded(path, maxInventory, [dir]), true) };
   }
@@ -20292,9 +22963,9 @@ function asset(name) {
 
 // src/adapters/dotnet.ts
 async function assembly(ctx) {
-  const { cwd, config } = ctx;
+  const { cwd, config: config2 } = ctx;
   const matches = [];
-  if (config.assembly) matches.push(resolve2(cwd, config.assembly));
+  if (config2.assembly) matches.push(resolve2(cwd, config2.assembly));
   else {
     const projects = (await readdir3(cwd)).filter((name2) => name2.endsWith(".csproj"));
     if (projects.length !== 1) throw new Ambiguous();
@@ -20324,7 +22995,7 @@ async function assembly(ctx) {
   const mtp = libraries.some(
     (l) => /^Microsoft\.Testing\.Platform\/2\.(?:[3-9]|\d{2,})\./i.test(l)
   );
-  const kind = config.platform === "auto" ? vstest ? "vstest" : "mtp" : config.platform;
+  const kind = config2.platform === "auto" ? vstest ? "vstest" : "mtp" : config2.platform;
   if (kind === "mtp" ? !mtp : !vstest) throw new Unsupported();
   return { dll, kind };
 }
@@ -20335,6 +23006,12 @@ async function skippedMethods(ctx, dll) {
     "ExplicitAttribute",
     "Skip",
     "IgnoreMessage",
+    "IgnoreReason",
+    "ConditionAttribute",
+    "PlatformAttribute",
+    "CultureAttribute",
+    "IncludePlatform",
+    "ExcludePlatform",
     "Ignore",
     "\bExplicit"
   ].some((part) => image.includes(part)))
@@ -20451,6 +23128,30 @@ var dotnet = {
 // src/adapters/pytest.ts
 import { existsSync as existsSync2 } from "node:fs";
 import { join as join4, resolve as resolve3 } from "node:path";
+var configs = [
+  "pytest.toml",
+  ".pytest.toml",
+  "pytest.ini",
+  ".pytest.ini",
+  "pyproject.toml",
+  "tox.ini",
+  "setup.cfg"
+];
+function checkPytestRoots(tests, cwd) {
+  const visited = /* @__PURE__ */ new Set();
+  for (const test of tests) {
+    const file = test.id.split("::")[0];
+    if (!file || !validPath(file)) invalid();
+    const parts = file.split("/");
+    while (parts.length > 1) {
+      parts.pop();
+      const directory = parts.join("/");
+      if (visited.has(directory)) break;
+      visited.add(directory);
+      if (configs.some((name) => existsSync2(join4(cwd, directory, name)))) invalid();
+    }
+  }
+}
 var pytest = {
   id: "pytest",
   detect: (markers) => markers.pytest,
@@ -20461,9 +23162,17 @@ var pytest = {
       process.platform === "win32" ? "Scripts/python.exe" : "bin/python"
     );
     const python = existsSync2(local) ? local : process.platform === "win32" ? "python" : "python3";
-    const rows = normalize(await run2(python, [asset("list_pytest.py")], cwd));
+    const data = JSON.parse(
+      await run2(python, [asset("list_pytest.py"), "--selector"], cwd)
+    );
+    if (!record(data) || !Array.isArray(data.tests)) invalid();
+    const config2 = data.config;
+    if (config2 !== null && (typeof config2 !== "string" || !configs.includes(config2))) invalid();
+    const rows = normalize(JSON.stringify(data.tests), false, "collection");
+    if (!config2) checkPytestRoots(rows, cwd);
     return {
       kind: "pytest",
+      pytestConfig: config2 ?? void 0,
       tests: rows.map((t) => {
         if (!t.sourcePath || !t.id.startsWith(`${t.sourcePath}::`)) invalid();
         return { ...t, sourcePath: posixRelative(root, resolve3(cwd, t.sourcePath)) };
@@ -20723,7 +23432,7 @@ import { delimiter as delimiter2, join as join6, resolve as resolve5 } from "nod
 var junit = {
   id: "junit",
   detect: ({ files }) => files.some((f) => ["pom.xml", "build.gradle", "build.gradle.kts"].includes(f)),
-  async list({ config, cwd, run: run2 }) {
+  async list({ config: config2, cwd, run: run2 }) {
     const paths = [];
     for (const path of [
       "target/test-classes",
@@ -20749,8 +23458,8 @@ var junit = {
     if (paths[0].startsWith("build/"))
       classpath.push(join6(cwd, "build/resources/test"), join6(cwd, "build/resources/main"));
     if (classpath.some((p) => p.includes(delimiter2))) invalid();
-    if (config.classpath) {
-      const extra = (await readBounded(resolve5(cwd, config.classpath), 256 * 1024, [cwd])).trim();
+    if (config2.classpath) {
+      const extra = (await readBounded(resolve5(cwd, config2.classpath), 256 * 1024, [cwd])).trim();
       if (!extra || /[\r\n\0]/.test(extra) || extra.split(delimiter2).includes("")) invalid();
       classpath.push(extra);
     }
@@ -20809,13 +23518,13 @@ var rust = {
       ["test", ...options, "--tests", "--no-run", "--message-format=json"],
       cwd
     );
-    const messages = raw.trimEnd().split(/\r?\n/).map((line) => JSON.parse(line));
-    if (messages.at(-1)?.reason !== "build-finished" || messages.at(-1)?.success !== true)
+    const messages40 = raw.trimEnd().split(/\r?\n/).map((line) => JSON.parse(line));
+    if (messages40.at(-1)?.reason !== "build-finished" || messages40.at(-1)?.success !== true)
       invalid();
     const names = /* @__PURE__ */ new Map();
     let bytes = 0;
     let count = 0;
-    for (const row of messages) {
+    for (const row of messages40) {
       if (row.reason !== "compiler-artifact" || !row.profile?.test || !row.executable) continue;
       if (!manifests.has(row.manifest_path) || ++count > 100) invalid();
       const file = posixRelative(root, resolve6(field(row.target?.src_path)));
@@ -20875,7 +23584,7 @@ async function inspect(cwd) {
     if (pkg.jest !== void 0) packages.add("jest");
   }
   let python = files.some(
-    (f) => /^(?:pytest\.ini|\.pytest\.ini|pytest\.toml|conftest\.py|test_.*\.py|.*_test\.py)$/.test(f)
+    (f) => /^(?:\.?pytest\.(?:ini|toml)|conftest\.py|test_.*\.py|.*_test\.py)$/.test(f)
   );
   for (const name of files.filter(
     (f) => /^(?:pyproject\.toml|setup\.cfg|tox\.ini|requirements(?:[-_.]\w+)?\.txt)$/.test(f)
@@ -20889,8 +23598,8 @@ async function inspect(cwd) {
   }
   return { files, packages, pytest: python };
 }
-async function adapterFor(config, cwd) {
-  const requested = config.framework !== "auto" ? config.framework : Object.values(config.xcode).some(Boolean) ? "xcode" : config.classpath ? "junit" : config.assembly || config.platform !== "auto" ? "dotnet" : void 0;
+async function adapterFor(config2, cwd) {
+  const requested = config2.framework !== "auto" ? config2.framework : Object.values(config2.xcode).some(Boolean) ? "xcode" : config2.classpath ? "junit" : config2.assembly || config2.platform !== "auto" ? "dotnet" : void 0;
   if (requested) {
     const adapter = adapters.find((a) => a.id === requested);
     if (!adapter) throw new Unsupported();
@@ -21099,34 +23808,37 @@ function customShell(command, platform2 = process.platform) {
     ];
   return ["/bin/bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", command]];
 }
-async function inventory(config, root, temp, dir, execute, env = process.env) {
-  const cwd = await workingDir(root, config.workingDirectory);
-  if (config.file) {
-    const path = resolve7(cwd, config.file);
-    if (!isAbsolute5(config.file) && !inside(root, path)) invalid();
+async function inventory(config2, root, temp, dir, execute, env = process.env) {
+  const cwd = await workingDir(root, config2.workingDirectory);
+  if (config2.file) {
+    const path = resolve7(cwd, config2.file);
+    if (!isAbsolute5(config2.file) && !inside(root, path)) invalid();
     const tests = normalize(
-      await readBounded(path, maxInventory, isAbsolute5(config.file) ? [temp] : [root])
+      await readBounded(path, maxInventory, isAbsolute5(config2.file) ? [temp] : [root]),
+      false,
+      config2.framework === "pytest" ? "collection" : "id"
     );
-    if (config.framework === "jest") return jestInventory(config.jestInventory, tests, cwd, root);
-    const kind = config.framework === "auto" || config.framework === "custom" || config.framework === "dotnet" ? "custom" : config.framework;
+    if (config2.framework === "pytest") checkPytestRoots(tests, cwd);
+    if (config2.framework === "jest") return jestInventory(config2.jestInventory, tests, cwd, root);
+    const kind = config2.framework === "auto" || config2.framework === "custom" || config2.framework === "dotnet" ? "custom" : config2.framework;
     return { kind, tests };
   }
-  if (config.command) {
-    if (incompatibleOptions("custom", env, config.extraEnv)) throw new IncompatibleEnvironment();
-    const [shell, args] = customShell(config.command);
+  if (config2.command) {
+    if (incompatibleOptions("custom", env, config2.extraEnv)) throw new IncompatibleEnvironment();
+    const [shell, args] = customShell(config2.command);
     return {
       kind: "custom",
       tests: normalize(
-        await execute(shell, args, cwd, maxInventory, config.timeoutMs, {
+        await execute(shell, args, cwd, maxInventory, config2.timeoutMs, {
           profile: "custom",
-          extra: config.extraEnv
+          extra: config2.extraEnv
         })
       )
     };
   }
-  const adapter = await adapterFor(config, cwd);
-  if (incompatibleOptions(adapter.id, env, config.extraEnv)) throw new IncompatibleEnvironment();
-  let remaining = config.timeoutMs;
+  const adapter = await adapterFor(config2, cwd);
+  if (incompatibleOptions(adapter.id, env, config2.extraEnv)) throw new IncompatibleEnvironment();
+  let remaining = config2.timeoutMs;
   const run2 = async (program, args, path, limit) => {
     if (remaining <= 0) throw new Error("Discovery deadline expired");
     const start = Date.now();
@@ -21134,18 +23846,6264 @@ async function inventory(config, root, temp, dir, execute, env = process.env) {
       return await execute(program, args, path, limit, remaining, {
         profile: adapter.id,
         dir,
-        extra: config.extraEnv
+        extra: config2.extraEnv
       });
     } finally {
       remaining -= Math.max(0, Date.now() - start);
     }
   };
-  return adapter.list({ config, cwd, dir, root, run: run2 });
+  return adapter.list({ config: config2, cwd, dir, root, run: run2 });
 }
 
 // src/git.ts
 import { readFile } from "node:fs/promises";
 import { matchesGlob } from "node:path/posix";
+
+// node_modules/@secretlint/core/module/helper/normalize-keyword.js
+var UNSUPPORTED_CHARACTER = /[\p{Surrogate}\ufffd]/u;
+var toAsciiLowerCase = (text) => {
+  return text.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
+};
+var textEncoder = new TextEncoder();
+var keywordLength = (keyword) => textEncoder.encode(keyword).length;
+var normalizeKeyword = (keyword) => {
+  if (typeof keyword !== "string" || keyword.length === 0 || UNSUPPORTED_CHARACTER.test(keyword)) {
+    return void 0;
+  }
+  return toAsciiLowerCase(keyword);
+};
+
+// node_modules/@secretlint/core/module/helper/keyword-guard.js
+var ASCII_SIZE = 128;
+var MAX_GUARD_MIN = 255;
+var MIN_KEYWORD_LENGTH = 3;
+var isAscii = (text) => {
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) >= ASCII_SIZE) {
+      return false;
+    }
+  }
+  return true;
+};
+var SHORT_CLASSES = {
+  d: "0-9",
+  w: "A-Za-z0-9_"
+};
+var parseSet = (after) => {
+  if (after[0] !== "[") {
+    throw new Error("It should start with a set of characters, such as `[A-Za-z0-9]`.");
+  }
+  if (after[1] === "^") {
+    throw new Error("A set with `^` is not supported. Write the characters that follow the keyword.");
+  }
+  const items = [];
+  let index = 1;
+  for (; ; index++) {
+    const char = after[index];
+    if (char === void 0) {
+      throw new Error("The set has no `]`.");
+    }
+    if (char === "]") {
+      break;
+    }
+    if (char === "\\") {
+      const escaped = after[index + 1];
+      if (escaped === "\\" || escaped === "]") {
+        items.push(`\\${escaped}`);
+        index++;
+        continue;
+      }
+      const shortClass = escaped === void 0 ? void 0 : SHORT_CLASSES[escaped];
+      if (shortClass !== void 0) {
+        throw new Error(`\`\\${escaped}\` is not supported. Write \`${shortClass}\`.`);
+      }
+      if (escaped === "-") {
+        throw new Error("`\\-` is not supported. Write `-` as the last item of the set.");
+      }
+      throw new Error(`\`\\${escaped ?? ""}\` is not supported. In a set, \`\\\` is written only before \`\\\` and \`]\`.`);
+    }
+    items.push(char);
+  }
+  const end = index + 1;
+  const codes = [];
+  const add = (code) => {
+    if (codes.includes(code)) {
+      throw new Error(`The set has ${JSON.stringify(String.fromCharCode(code))} twice.`);
+    }
+    codes.push(code);
+  };
+  const codeOf = (item) => item.charCodeAt(item.length - 1);
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    if (item === "-") {
+      if (i !== items.length - 1) {
+        throw new Error("A `-` that is a character of the set should be the last item, such as `[A-Za-z0-9_-]`.");
+      }
+      add(codeOf(item));
+      continue;
+    }
+    const next = items[i + 1];
+    const last = items[i + 2];
+    if (next === "-" && last !== void 0) {
+      if (last === "-") {
+        throw new Error("A range can not end with `-`.");
+      }
+      const from = codeOf(item);
+      const to = codeOf(last);
+      if (from >= to) {
+        throw new Error(`The range \`${item}-${last}\` is not in order.`);
+      }
+      for (let code = from; code <= to; code++) {
+        add(code);
+      }
+      i += 2;
+      continue;
+    }
+    add(codeOf(item));
+  }
+  if (codes.length === 0) {
+    throw new Error("The set is empty.");
+  }
+  codes.sort((a, b) => a - b);
+  return { chars: String.fromCharCode(...codes), end };
+};
+var parseCount = (count) => {
+  const setExample = "[...]";
+  if (count === "+") {
+    throw new Error(`\`+\` is not supported. Write \`${setExample}{1,}\`.`);
+  }
+  const alwaysTrue = () => {
+    throw new Error(`\`${count}\` makes the guard always true. The count should be \`{n,}\`, and n is 1 or more.`);
+  };
+  if (count === "*" || count === "?") {
+    return alwaysTrue();
+  }
+  const matched = /^\{(\d+)(,(\d*))?\}$/.exec(count);
+  if (!matched) {
+    if (count === "") {
+      throw new Error("The set should be followed by a count, such as `{40,}`.");
+    }
+    throw new Error(`\`${count}\` is not supported. After the set, only a count such as \`{40,}\` is supported.`);
+  }
+  const least = matched[1];
+  if (Number(least) === 0) {
+    return alwaysTrue();
+  }
+  if (matched[2] === void 0) {
+    throw new Error(`\`${count}\` is not supported, because the guard does not check where the characters end. Write \`{${least},}\`.`);
+  }
+  if (matched[3] !== "") {
+    throw new Error(`\`${count}\` is not supported, because the guard does not check the most count. Write \`{${least},}\`.`);
+  }
+  if (least.startsWith("0")) {
+    throw new Error(`\`${count}\` is not supported. Write the count without \`0\` at its start.`);
+  }
+  const min = Number(least);
+  if (min > MAX_GUARD_MIN) {
+    throw new Error(`The count should be ${MAX_GUARD_MIN} or less.`);
+  }
+  return min;
+};
+var parseKeywordGuard = (after) => {
+  if (!isAscii(after)) {
+    throw new Error("It should have only ASCII characters.");
+  }
+  const { chars, end } = parseSet(after);
+  return { chars, min: parseCount(after.slice(end)) };
+};
+var KEYWORD_OBJECT_PROPERTIES = /* @__PURE__ */ new Set(["keyword", "after"]);
+var parseKeywordObject = (item) => {
+  const describe = () => {
+    try {
+      return JSON.stringify(item) ?? Object.prototype.toString.call(item);
+    } catch {
+      return Object.prototype.toString.call(item);
+    }
+  };
+  const fail = (reason, cause) => {
+    throw new Error(`The keyword ${describe()} is not supported. ${reason}
+A keyword with a guard is written as { keyword: "00", after: "[A-Za-z0-9_-]{40,}" }.`, cause === void 0 ? void 0 : { cause });
+  };
+  const unknownProperties = Object.keys(item).filter((property) => !KEYWORD_OBJECT_PROPERTIES.has(property));
+  if (unknownProperties.length > 0) {
+    return fail(`It has unknown properties: ${unknownProperties.join(", ")}. If they are properties of a newer secretlint, please update secretlint.`);
+  }
+  const { keyword, after } = item;
+  if (typeof keyword !== "string" || normalizeKeyword(keyword) === void 0) {
+    return fail("`keyword` should be a non-empty string without U+FFFD and lone surrogates.");
+  }
+  if (after === void 0) {
+    return fail(`\`after\` is required. A keyword without a guard is written as the string ${JSON.stringify(keyword)}.`);
+  }
+  if (typeof after !== "string") {
+    return fail("`after` should be a string.");
+  }
+  let guard;
+  try {
+    guard = parseKeywordGuard(after);
+  } catch (error2) {
+    return fail(`\`after\`: ${error2 instanceof Error ? error2.message : String(error2)}`, error2);
+  }
+  if (keywordLength(keyword) + guard.min < MIN_KEYWORD_LENGTH) {
+    return fail(`The keyword and the characters of its guard should be ${MIN_KEYWORD_LENGTH} or more characters together, counted as UTF-8 bytes.`);
+  }
+  return { keyword, after, guard };
+};
+var KeywordWithoutGuard = class {
+  keyword;
+  constructor(keyword) {
+    this.keyword = keyword;
+  }
+};
+var messageOfShortKeyword = (keyword) => {
+  if (keywordLength(keyword) >= MIN_KEYWORD_LENGTH) {
+    return void 0;
+  }
+  return `The keyword ${JSON.stringify(keyword)} is too short: a keyword without a guard should have ${MIN_KEYWORD_LENGTH} or more characters (UTF-8 bytes), because a shorter one is found in almost every file.
+Write the characters that follow it as a guard, such as { keyword: "00", after: "[A-Za-z0-9_-]{40,}" }.`;
+};
+var createGuardTable = (guard) => {
+  const table = new Uint8Array(256);
+  for (let i = 0; i < guard.chars.length; i++) {
+    table[guard.chars.charCodeAt(i)] = 1;
+  }
+  return table;
+};
+var isGuardMetInBytes = (bytes, start, table, min) => {
+  const end = start + min;
+  if (end > bytes.length) {
+    return false;
+  }
+  for (let i = start; i < end; i++) {
+    if (table[bytes[i]] !== 1) {
+      return false;
+    }
+  }
+  return true;
+};
+var isGuardMetInText = (text, start, table, min) => {
+  const end = start + min;
+  if (end > text.length) {
+    return false;
+  }
+  for (let i = start; i < end; i++) {
+    if (table[text.charCodeAt(i)] !== 1) {
+      return false;
+    }
+  }
+  return true;
+};
+var formatGuardedKeyword = (keyword, guard) => {
+  const codes = Array.from(guard.chars, (char) => char.charCodeAt(0)).filter((code) => code !== 45);
+  const write = (code) => {
+    const char = String.fromCharCode(code);
+    return char === "\\" || char === "]" ? `\\${char}` : char;
+  };
+  let set = "";
+  for (let i = 0; i < codes.length; ) {
+    let end = i;
+    while (end + 1 < codes.length && codes[end + 1] === codes[end] + 1) {
+      end++;
+    }
+    if (end - i >= 2) {
+      set += `${write(codes[i])}-${write(codes[end])}`;
+    } else {
+      for (let j = i; j <= end; j++) {
+        set += write(codes[j]);
+      }
+    }
+    i = end + 1;
+  }
+  return `${keyword} [${set}${guard.chars.includes("-") ? "-" : ""}]{${guard.min},}`;
+};
+var keywordGuardKey = (guard) => {
+  return guard === void 0 ? "" : `${guard.min}:${guard.chars}`;
+};
+
+// node_modules/@secretlint/core/module/SecretLintSourceCodeImpl.js
+var import_structured_source = __toESM(require_structured_source(), 1);
+
+// node_modules/@secretlint/core/module/helper/invariant.js
+function invariant(condition, message) {
+  if (!condition)
+    throw new Error(message);
+}
+
+// node_modules/@secretlint/core/module/SecretLintSourceCodeImpl.js
+var SecretLintSourceCodeImpl = class {
+  filePath;
+  physicalFilePath;
+  contentType;
+  ext;
+  _getContentBytes;
+  _getRawContent;
+  _rawContent;
+  _content;
+  _structuredSource;
+  constructor({
+    // oxlint-disable-next-line typescript/no-useless-default-assignment -- keep the default for JavaScript callers
+    content = "",
+    ext,
+    filePath,
+    physicalFilePath,
+    contentType,
+    contentBytes
+  }) {
+    invariant(ext || filePath, "should be set either of fileExt or filePath.");
+    if (typeof content === "function") {
+      this._getRawContent = content;
+    } else {
+      this._rawContent = content;
+    }
+    this.filePath = filePath;
+    this.physicalFilePath = physicalFilePath;
+    this.contentType = contentType;
+    this.ext = ext;
+    this._getContentBytes = typeof contentBytes === "function" ? contentBytes : () => contentBytes;
+  }
+  get contentBytes() {
+    return this._getContentBytes();
+  }
+  get rawContent() {
+    if (this._rawContent === void 0) {
+      this._rawContent = this._getRawContent?.() ?? "";
+      this._getRawContent = void 0;
+    }
+    return this._rawContent;
+  }
+  get hasBOM() {
+    return this.rawContent.charCodeAt(0) === 65279;
+  }
+  get content() {
+    if (this._content === void 0) {
+      this._content = this.hasBOM ? this.rawContent.slice(1) : this.rawContent;
+    }
+    return this._content;
+  }
+  /**
+   * StructuredSource builds the line index of the content.
+   * It is created lazily because most files do not have any report and do not need location info.
+   */
+  get structuredSource() {
+    if (this._structuredSource === void 0) {
+      this._structuredSource = new import_structured_source.StructuredSource(this.content);
+    }
+    return this._structuredSource;
+  }
+  /**
+   * get file path
+   * This return `undefined` if the source code is created without file path.
+   * For example, use core API to create a source code directly.
+   *
+   * You can use this path to detect file type.
+   * However, if you want to read the file content, use `getPhysicalFilePath` instead.
+   * @returns {string|undefined}
+   */
+  getFilePath() {
+    return this.filePath;
+  }
+  /**
+   * get physical file path
+   * This return `undefined` if the source code is not related to file.
+   * For example, the source code is given from the stdin.
+   *
+   * You can use this path to read the file content.
+   */
+  getPhysicalFilePath() {
+    return this.physicalFilePath;
+  }
+  /**
+   * @param {SecretLintSourceNodeLocation} loc - location indicator.
+   * @return {[ number, number ]} range.
+   */
+  locationToRange(loc) {
+    return this.structuredSource.locationToRange(loc);
+  }
+  /**
+   * @param {[ number, number ]} range - pair of indice.
+   * @return {SecretLintSourceNodeLocation} location.
+   */
+  rangeToLocation(range) {
+    const location = this.structuredSource.rangeToLocation(range);
+    return {
+      start: {
+        line: location.start.line,
+        column: location.start.column
+      },
+      end: {
+        line: location.end.line,
+        column: location.end.column
+      }
+    };
+  }
+  /**
+   * @param {Position} pos - position indicator.
+   * @return {number} index.
+   */
+  positionToIndex(pos) {
+    return this.structuredSource.positionToIndex(pos);
+  }
+  /**
+   * @param {number} index - index to the source code.
+   * @return {Position} position.
+   */
+  indexToPosition(index) {
+    const position = this.structuredSource.indexToPosition(index);
+    return {
+      line: position.line,
+      column: position.column
+    };
+  }
+};
+
+// node_modules/@secretlint/core/module/helper/SecretLintRuleMessageTranslator.js
+var DEFAULT_LOCAL = "en";
+var formatMessage = (messageHandler, props) => {
+  if (typeof props !== "object" || props === null) {
+    return messageHandler();
+  }
+  return messageHandler(props);
+};
+var getMatchedLocaleMessage = (locale, locales) => {
+  const localKeys = Object.keys(locales);
+  const matchLocale = localKeys.find((key) => {
+    return key === locale;
+  });
+  if (matchLocale) {
+    return matchLocale;
+  }
+  const [lang] = locale.split("-");
+  if (!lang) {
+    return DEFAULT_LOCAL;
+  }
+  const fallbackMatchLocal = localKeys.find((key) => {
+    return key === lang;
+  });
+  if (fallbackMatchLocal) {
+    return fallbackMatchLocal;
+  }
+  return DEFAULT_LOCAL;
+};
+var createTranslator = (messages40, options) => {
+  return (messageId, props) => {
+    const messageHandler = messages40[messageId];
+    if (!messageHandler) {
+      throw new Error(`messages:${String(messageId)} is missing in messages.`);
+    }
+    if (typeof messageHandler === "function") {
+      if (typeof messageId !== "string") {
+        throw new Error(`message's key:${String(messageId)} should be string`);
+      }
+      return {
+        message: formatMessage(messageHandler, props),
+        messageId,
+        data: props
+      };
+    }
+    const defaultLocal = options && options.defaultLocale ? options.defaultLocale : DEFAULT_LOCAL;
+    const locale = getMatchedLocaleMessage(defaultLocal, messageHandler);
+    const localizedMessage = messageHandler[locale];
+    if (!localizedMessage) {
+      if (messageHandler[DEFAULT_LOCAL]) {
+        throw new Error(`messages${String(messageId)}.${locale} is missing in messages.`);
+      }
+      throw new Error(`message's key:${String(messageId)}.${DEFAULT_LOCAL} should be defined in messages.`);
+    }
+    if (typeof messageId !== "string") {
+      throw new Error(`message's key:${String(messageId)}.${DEFAULT_LOCAL} should be string`);
+    }
+    return {
+      message: formatMessage(localizedMessage, props),
+      messageId,
+      data: props
+    };
+  };
+};
+
+// node_modules/@secretlint/core/module/RuleContext.js
+var createRuleContext = ({ ruleId, ruleParentId, meta, severity, sourceCode, contextEvents, sharedOptions, locale }) => {
+  return {
+    sharedOptions,
+    createTranslator: (messages40) => {
+      return createTranslator(messages40, {
+        defaultLocale: locale
+      });
+    },
+    ignore(descriptor) {
+      const { message } = descriptor.message;
+      contextEvents.ignore({
+        type: "ignore",
+        ruleId,
+        ruleParentId,
+        range: descriptor.range,
+        targetRuleId: descriptor.targetRuleId,
+        loc: sourceCode.rangeToLocation(descriptor.range),
+        message
+      });
+    },
+    report(descriptor) {
+      const { message, messageId, data } = descriptor.message;
+      const severityLevel = severity ?? "error";
+      if (ruleParentId) {
+        contextEvents.report({
+          ...descriptor,
+          type: "message",
+          ruleId,
+          ruleParentId,
+          loc: sourceCode.rangeToLocation(descriptor.range),
+          severity: severityLevel,
+          message,
+          messageId,
+          docsUrl: meta.docs?.url ? `${meta.docs.url}#${messageId}` : void 0,
+          data
+        });
+      } else {
+        contextEvents.report({
+          ...descriptor,
+          type: "message",
+          ruleId,
+          loc: sourceCode.rangeToLocation(descriptor.range),
+          severity: severityLevel,
+          message,
+          messageId,
+          docsUrl: meta.docs?.url ? `${meta.docs.url}#${messageId}` : void 0,
+          data
+        });
+      }
+    }
+  };
+};
+
+// node_modules/@secretlint/profiler/module/index.js
+var NO_ID = "";
+var SecretLintProfiler = class {
+  nowFn;
+  enabled;
+  /**
+   * type -> id -> total. The id of a type without a target is ""
+   */
+  stats = /* @__PURE__ */ new Map();
+  /**
+   * The start time of the spans that are started by `mark()` and not ended yet
+   */
+  startTimes = /* @__PURE__ */ new Map();
+  constructor(options) {
+    this.nowFn = options.now;
+    this.enabled = options.enabled ?? false;
+  }
+  get isEnabled() {
+    return this.enabled;
+  }
+  /**
+   * Enable or Disable the profiler.
+   * If the profiler is disabled, it records nothing and the collected totals are cleared.
+   * @param enabled
+   */
+  setEnabled(enabled) {
+    if (this.enabled === enabled) {
+      return;
+    }
+    this.enabled = enabled;
+    if (!enabled) {
+      this.stats.clear();
+      this.startTimes.clear();
+    }
+  }
+  statOf(type, id) {
+    let statsOfType = this.stats.get(type);
+    if (!statsOfType) {
+      statsOfType = /* @__PURE__ */ new Map();
+      this.stats.set(type, statsOfType);
+    }
+    const key = id ?? NO_ID;
+    let stat5 = statsOfType.get(key);
+    if (!stat5) {
+      stat5 = { count: 0, duration: 0, maxDuration: 0, startTime: void 0 };
+      statsOfType.set(key, stat5);
+    }
+    return stat5;
+  }
+  /**
+   * Mark the start or the end of a span: `{span}::start` and `{span}::end`.
+   * The time between the start and the end is recorded for the span and the id.
+   * `::end` without `::start` is ignored.
+   * A span is found by its type and id, so the spans of the same type and id should not overlap.
+   * Use `now()` and `record()` for the code that can run again before it ends.
+   */
+  mark(marker) {
+    if (!this.enabled) {
+      return;
+    }
+    const now = this.nowFn();
+    const id = "id" in marker ? marker.id : void 0;
+    const isStart = marker.type.endsWith("::start");
+    const span = marker.type.slice(0, isStart ? -"::start".length : -"::end".length);
+    const name = id === void 0 ? span : `${span}||${id}`;
+    if (isStart) {
+      this.startTimes.set(name, now);
+      return;
+    }
+    const startTime = this.startTimes.get(name);
+    if (startTime === void 0) {
+      return;
+    }
+    this.startTimes.delete(name);
+    this.add(span, id, startTime, now);
+  }
+  /**
+   * Return the current time for `record()`. It is 0 if the profiler is disabled.
+   */
+  now() {
+    return this.enabled ? this.nowFn() : 0;
+  }
+  /**
+   * Record the time from `startTime` to now. `startTime` is the result of `now()`.
+   * It is for code that runs many times: check `isEnabled` first, and call `now()` and `record()` only if it is true.
+   */
+  record(type, id, startTime) {
+    if (!this.enabled) {
+      return;
+    }
+    this.add(type, id, startTime, this.nowFn());
+  }
+  /**
+   * Add a total that was measured somewhere else, such as in a worker thread
+   */
+  addTotal(type, id, total) {
+    if (!this.enabled) {
+      return;
+    }
+    const stat5 = this.statOf(type, id);
+    stat5.count += total.count;
+    stat5.duration += total.duration;
+    stat5.maxDuration = Math.max(stat5.maxDuration, total.maxDuration ?? total.duration);
+    stat5.startTime ??= total.startTime;
+  }
+  /**
+   * Count something that has no duration
+   */
+  count(type, id, count = 1) {
+    if (!this.enabled) {
+      return;
+    }
+    this.statOf(type, id).count += count;
+  }
+  add(type, id, startTime, endTime) {
+    const stat5 = this.statOf(type, id);
+    const duration = endTime - startTime;
+    stat5.startTime ??= startTime;
+    stat5.count++;
+    stat5.duration += duration;
+    if (duration > stat5.maxDuration) {
+      stat5.maxDuration = duration;
+    }
+  }
+  /**
+   * Return the totals for each type and id, in the order of the first record
+   */
+  getStats() {
+    const results = [];
+    for (const [type, statsOfType] of this.stats) {
+      for (const [id, stat5] of statsOfType) {
+        results.push({ type, id: id === NO_ID ? void 0 : id, ...stat5 });
+      }
+    }
+    return results;
+  }
+};
+
+// node_modules/@secretlint/profiler/module/node.js
+import perf_hooks from "node:perf_hooks";
+var secretLintProfiler = new SecretLintProfiler({
+  now: () => perf_hooks.performance.now()
+});
+
+// node_modules/@secretlint/core/module/messages/filter-ignored-process.js
+var isContainedRange = (index, range) => {
+  const [start, end] = range;
+  return start <= index && index <= end;
+};
+function filterIgnoredMessages(options) {
+  const reportedMessages = options.reportedMessages;
+  const ignoreMessages = options.ignoredMessages;
+  return reportedMessages.filter((message) => {
+    return !ignoreMessages.some((ignoreMessage) => {
+      const isInIgnoringRange = isContainedRange(message.range[0], ignoreMessage.range) && isContainedRange(message.range[1], ignoreMessage.range);
+      if (isInIgnoringRange && ignoreMessage.targetRuleId) {
+        if (ignoreMessage.targetRuleId === "*") {
+          return true;
+        }
+        return message.ruleId === ignoreMessage.targetRuleId;
+      }
+      return isInIgnoringRange;
+    });
+  });
+}
+
+// node_modules/@secretlint/core/module/messages/MessageProcessManager.js
+var createMessageProcessor = (processors) => {
+  return {
+    /**
+     * process `messages` with registered processes
+     */
+    process(messages40) {
+      const originalMessages = messages40;
+      if (processors.length === 0) {
+        throw new Error("processors should be > 0");
+      }
+      return processors.reduce((messages41, filter) => {
+        return filter(messages41);
+      }, originalMessages);
+    }
+  };
+};
+
+// node_modules/@secretlint/core/module/messages/filter-duplicated-process.js
+var isEqualMessage = (aMessage, bMessage) => {
+  return aMessage.range[0] === bMessage.range[0] && aMessage.range[1] === bMessage.range[1] && "severity" in aMessage && "severity" in bMessage && aMessage.severity === bMessage.severity && aMessage.message === bMessage.message;
+};
+function filterDuplicatedMessages(messages40 = []) {
+  return messages40.filter((message, index) => {
+    const restMessages = messages40.slice(index + 1);
+    return !restMessages.some((restMessage) => {
+      return isEqualMessage(message, restMessage);
+    });
+  });
+}
+
+// node_modules/@secretlint/core/module/messages/sort-messages-process.js
+function sortMessagesByLocation(messages40) {
+  return messages40.sort(function(a, b) {
+    const startIndexDiff = a.range[0] - b.range[0];
+    if (startIndexDiff === 0) {
+      return a.range[1] - b.range[1];
+    } else {
+      return startIndexDiff;
+    }
+  });
+}
+
+// node_modules/@secretlint/core/module/messages/filter-message-id.js
+var filterByAllowMessageIds = (messages40, allowMessageIds) => {
+  const disabledSet = new Set(allowMessageIds.map((allowMessage) => {
+    return `${allowMessage.ruleId}--${allowMessage.messageId}`;
+  }));
+  return messages40.filter((message) => {
+    return !disabledSet.has(`${message.ruleId}--${message.messageId}`);
+  });
+};
+
+// node_modules/@secretlint/core/module/messages/filter-mask-secrets.js
+var deepMask = (object, handler) => {
+  for (const key of Object.keys(object)) {
+    if (typeof object[key] === "object" && object[key] !== null) {
+      object[key] = deepMask(object[key], handler);
+    } else if (typeof object[key] === "string") {
+      object[key] = handler(object[key]);
+    }
+  }
+  return object;
+};
+var createMaskValue = (value) => {
+  return "*".repeat(value.length);
+};
+var maskWithValues = (str, maskedValues) => {
+  let result = str;
+  for (const maskValue of maskedValues) {
+    result = result.replaceAll(maskValue, "*".repeat(maskValue.length));
+  }
+  return result;
+};
+var filterMaskSecretsData = (messages40 = []) => {
+  return messages40.map((message) => {
+    if (message.type !== "message") {
+      return message;
+    }
+    const maskedValues = [];
+    const maskedData = message.data ? deepMask(message.data, (value) => {
+      maskedValues.push(value);
+      return createMaskValue(value);
+    }) : void 0;
+    if (!maskedData) {
+      return message;
+    }
+    const maskedMessage = maskWithValues(message.message, maskedValues);
+    return {
+      ...message,
+      message: maskedMessage,
+      data: maskedData
+    };
+  });
+};
+
+// node_modules/@secretlint/core/module/messages/index.js
+var cleanupMessages = (options) => {
+  const reportedMessages = filterIgnoredMessages(options);
+  const reportedMessagesWithoutAllowMessageIds = filterByAllowMessageIds(reportedMessages, options.allowMessageIds);
+  const filters = options.maskSecrets ? [filterDuplicatedMessages, filterMaskSecretsData] : [filterDuplicatedMessages];
+  const filterProcess = createMessageProcessor(filters);
+  return sortMessagesByLocation(filterProcess.process(reportedMessagesWithoutAllowMessageIds));
+};
+
+// node_modules/@secretlint/core/module/helper/dummy-value.js
+var MIN_RUN_LENGTH = 16;
+var MIN_RUN_RATIO = 1 / 4;
+var HYPHEN = 45;
+var URL_WITH_CREDENTIALS = /:\/\/[^/?#]*@/;
+var SEQUENCES = [
+  "0123456789".repeat(2),
+  "123456789".repeat(2),
+  "0123456789abcdef".repeat(2),
+  "1234567890abcdef".repeat(2),
+  "abcdefghijklmnopqrstuvwxyz".repeat(2),
+  "abcdefghijklmnopqrstuvwxyz0123456789",
+  "abcdefghijklmnopqrstuvwxyz1234567890"
+];
+var CODE_SIZE = 128;
+var CONTINUES_RUN = new Uint8Array(CODE_SIZE * CODE_SIZE);
+var setContinuesRun = (previous, next) => {
+  for (const a of [previous, previous.toUpperCase()]) {
+    for (const b of [next, next.toUpperCase()]) {
+      CONTINUES_RUN[a.charCodeAt(0) * CODE_SIZE + b.charCodeAt(0)] = 1;
+    }
+  }
+};
+for (let code = 0; code < CODE_SIZE; code++) {
+  const character = String.fromCharCode(code).toLowerCase();
+  setContinuesRun(character, character);
+}
+for (const sequence of SEQUENCES) {
+  for (let i = 1; i < sequence.length; i++) {
+    setContinuesRun(sequence.charAt(i - 1), sequence.charAt(i));
+  }
+}
+var isDummyValue = (value) => {
+  let longestRun = 0;
+  let run2 = 0;
+  let length = 0;
+  let previous = HYPHEN;
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code === HYPHEN) {
+      continue;
+    }
+    length++;
+    const continuesRun = code === previous || code < CODE_SIZE && CONTINUES_RUN[previous * CODE_SIZE + code] === 1;
+    run2 = continuesRun ? run2 + 1 : 1;
+    previous = code;
+    if (run2 > longestRun) {
+      longestRun = run2;
+    }
+  }
+  return longestRun >= MIN_RUN_LENGTH && longestRun >= length * MIN_RUN_RATIO && !URL_WITH_CREDENTIALS.test(value);
+};
+
+// node_modules/@secretlint/core/module/LintPlan.js
+var import_debug = __toESM(require_src(), 1);
+
+// node_modules/@secretlint/core/module/helper/lazy.js
+var lazy = (create) => {
+  let value;
+  return () => value ??= create();
+};
+
+// node_modules/@secretlint/core/module/helper/table-buffer.js
+var createTableBuffer = (byteLength) => {
+  return typeof SharedArrayBuffer === "undefined" ? new ArrayBuffer(byteLength) : new SharedArrayBuffer(byteLength);
+};
+
+// node_modules/@secretlint/core/module/helper/keyword-prefilter.js
+var WORD_SIZE = 4;
+var GROUP_COUNT = 16;
+var HALF_COUNT = 4;
+var FOLD_BYTE = 223;
+var FOLD_WORD = 3755991007;
+var FOLDED_BYTES = Array.from({ length: 256 }, (_, byte) => byte).filter((byte) => (byte & FOLD_BYTE) === byte);
+var HASH_BITS = 17;
+var HASH_SHIFT = 32 - HASH_BITS;
+var HASH_MULTIPLIER = 2654435761;
+var MAX_START_COUNT = 1 << 20;
+var isLittleEndian = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+var assignGroups = (entries, idCount) => {
+  const product = (shares) => shares.reduce((total, share) => total * Math.min(share, 1), 1);
+  const groups = Array.from({ length: GROUP_COUNT }, () => ({
+    hasId: Array.from({ length: HALF_COUNT }, () => new Uint8Array(idCount)),
+    shares: Array.from({ length: HALF_COUNT }, () => 0),
+    product: 0
+  }));
+  const sorted = entries.map((halves) => ({ halves, share: product(halves.map((half) => half.share)) })).sort((a, b) => b.share - a.share);
+  const groupOf = /* @__PURE__ */ new Map();
+  for (const { halves } of sorted) {
+    let bestGroup = 0;
+    let bestGrowth = Number.POSITIVE_INFINITY;
+    let bestProduct = 0;
+    for (let index = 0; index < GROUP_COUNT; index++) {
+      const group2 = groups[index];
+      let grown = 1;
+      for (let i = 0; i < HALF_COUNT; i++) {
+        const half = halves[i];
+        const share = group2.shares[i];
+        grown *= Math.min(group2.hasId[i][half.id] === 1 ? share : share + half.share, 1);
+      }
+      if (grown - group2.product < bestGrowth) {
+        bestGrowth = grown - group2.product;
+        bestGroup = index;
+        bestProduct = grown;
+      }
+    }
+    const group = groups[bestGroup];
+    group.product = bestProduct;
+    halves.forEach((half, i) => {
+      const hasId = group.hasId[i];
+      if (hasId[half.id] === 0) {
+        hasId[half.id] = 1;
+        group.shares[i] += half.share;
+      }
+    });
+    groupOf.set(halves, bestGroup);
+  }
+  return groupOf;
+};
+var hashOf = (word) => Math.imul(word, HASH_MULTIPLIER) >>> HASH_SHIFT;
+var createEmptyPrefilter = () => {
+  if (!isLittleEndian) {
+    return void 0;
+  }
+  return {
+    firstHalves: new Int32Array(createTableBuffer((1 << 16) * Int32Array.BYTES_PER_ELEMENT)),
+    lastHalves: new Int32Array(createTableBuffer((1 << 16) * Int32Array.BYTES_PER_ELEMENT)),
+    starts: new Uint8Array(createTableBuffer(1 << HASH_BITS))
+  };
+};
+var writeKeywordPrefilter = ({ firstHalves, lastHalves, starts }, keywords, guards) => {
+  let startCount = 0;
+  const entries = [];
+  const halfIds = /* @__PURE__ */ new Map();
+  const createHalf = (low, high) => {
+    const key = JSON.stringify([low, high]);
+    const id = halfIds.get(key) ?? halfIds.size;
+    halfIds.set(key, id);
+    const shareOf = (set) => set === void 0 ? 1 : set.length / FOLDED_BYTES.length;
+    return { low, high, id, share: shareOf(low) * shareOf(high) };
+  };
+  for (let index = 0; index < keywords.length; index++) {
+    const keyword = keywords[index];
+    const guard = guards[index];
+    const guardBytes = guard ? [...new Set(Array.from(guard.chars, (char) => char.charCodeAt(0) & FOLD_BYTE))] : void 0;
+    const bytesAt = (place) => {
+      if (place < 0) {
+        return void 0;
+      }
+      if (place < keyword.length) {
+        return [keyword[place] & FOLD_BYTE];
+      }
+      return guard && place < keyword.length + guard.min ? guardBytes : void 0;
+    };
+    const [set0, set1, set2, set3] = [0, 1, 2, 3].map((place) => bytesAt(place) ?? FOLDED_BYTES);
+    startCount += set0.length * set1.length * set2.length * set3.length;
+    if (startCount <= MAX_START_COUNT) {
+      for (const byte0 of set0) {
+        for (const byte1 of set1) {
+          for (const byte2 of set2) {
+            for (const byte3 of set3) {
+              starts[hashOf(byte0 | byte1 << 8 | byte2 << 16 | byte3 << 24)] = 1;
+            }
+          }
+        }
+      }
+    }
+    for (let start = 0; start < WORD_SIZE; start++) {
+      entries.push([0, 2, 4, 6].map((place) => createHalf(bytesAt(place - start), bytesAt(place + 1 - start))));
+    }
+  }
+  if (startCount > MAX_START_COUNT) {
+    starts.fill(1);
+  }
+  const groupOf = assignGroups(entries, halfIds.size);
+  const bitsOf = [/* @__PURE__ */ new Map(), /* @__PURE__ */ new Map()];
+  for (const halves of entries) {
+    const group = groupOf.get(halves);
+    halves.forEach((half, i) => {
+      const bit = 1 << (i < 2 ? group : group + GROUP_COUNT);
+      const map = bitsOf[i % 2];
+      const collected = map.get(half.id);
+      if (collected) {
+        collected.bits |= bit;
+      } else {
+        map.set(half.id, { half, bits: bit });
+      }
+    });
+  }
+  bitsOf.forEach((map, i) => {
+    const table = i === 0 ? firstHalves : lastHalves;
+    for (const { half, bits } of map.values()) {
+      for (const high of half.high ?? FOLDED_BYTES) {
+        for (const low of half.low ?? FOLDED_BYTES) {
+          table[high << 8 | low] |= bits;
+        }
+      }
+    }
+  });
+};
+var collectWords = (firstHalves, lastHalves, words, from, to, candidates) => {
+  let count = 0;
+  let index = from | 0;
+  const end = to | 0;
+  let word = words[index] & FOLD_WORD | 0;
+  let bits = firstHalves[word & 65535] & lastHalves[word >>> 16] | 0;
+  while (index < end) {
+    candidates[count] = index;
+    index = index + 1 | 0;
+    word = words[index] & FOLD_WORD | 0;
+    const nextBits = firstHalves[word & 65535] & lastHalves[word >>> 16] | 0;
+    count = count + (-(bits & nextBits >>> 16) >>> 31) | 0;
+    bits = nextBits;
+  }
+  return count;
+};
+var keepStarts = (starts, words, candidates, length) => {
+  let count = 0;
+  for (let i = 0; i < length; i = i + 1 | 0) {
+    const index = candidates[i] | 0;
+    candidates[count] = index;
+    const word = words[index] & FOLD_WORD | 0;
+    const next = words[index + 1 | 0] & FOLD_WORD | 0;
+    const isStart = starts[Math.imul(word, HASH_MULTIPLIER) >>> HASH_SHIFT] | starts[Math.imul(word >>> 8 | next << 24, HASH_MULTIPLIER) >>> HASH_SHIFT] | starts[Math.imul(word >>> 16 | next << 16, HASH_MULTIPLIER) >>> HASH_SHIFT] | starts[Math.imul(word >>> 24 | next << 8, HASH_MULTIPLIER) >>> HASH_SHIFT];
+    count = count + isStart | 0;
+  }
+  return count;
+};
+var findCandidateWords = ({ firstHalves, lastHalves, starts }, words, from, to, candidates) => {
+  const count = collectWords(firstHalves, lastHalves, words, from, to, candidates);
+  return count === 0 ? 0 : keepStarts(starts, words, candidates, count);
+};
+
+// node_modules/@secretlint/core/module/helper/keyword-matcher.js
+var PrefilterState = { Empty: 0, Writing: 1, Ready: 2 };
+var ASCII_SIZE2 = 128;
+var BYTE_SIZE = 256;
+var INITIAL_POSITIONS_SIZE = 64;
+var PREFILTER_MIN_BYTES = 8 * 1024 * 1024;
+var WORD_SIZE2 = 4;
+var textEncoder2 = new TextEncoder();
+var PREFILTER_CHUNK_WORDS = 4096;
+var MIN_CHUNK_WORDS_PER_CANDIDATE = 4;
+var MIN_WINDOW_WORDS_PER_CANDIDATE = 8;
+var PREFILTER_WINDOW_WORDS = 256 * 1024;
+var PREFILTER_PAUSE_BYTES = 32 * 1024 * 1024;
+var GUARD_COUNT_SAMPLE_INTERVAL = 32;
+var scanToOutput = (table, classes, bytes, start, end, startOffset, outputStart, lastOffset) => {
+  let offset = startOffset | 0;
+  let i = start;
+  for (; i < end; i++) {
+    offset = table[offset + classes[bytes[i]] | 0] | 0;
+    if (offset >= outputStart) {
+      break;
+    }
+  }
+  lastOffset[0] = offset;
+  return i;
+};
+var scanCandidate = (table, classes, depths, depthShift, bytes, start, startOffset, startLimit, outputStart, lastOffset) => {
+  const length = bytes.length;
+  let offset = startOffset | 0;
+  for (let i = start; i < length; i++) {
+    if (i - depths[offset >> depthShift] >= startLimit) {
+      return -1;
+    }
+    offset = table[offset + classes[bytes[i]] | 0] | 0;
+    if (offset >= outputStart) {
+      lastOffset[0] = offset;
+      return i;
+    }
+  }
+  return -1;
+};
+var createInt32Table = (length) => {
+  return new Int32Array(createTableBuffer(length * Int32Array.BYTES_PER_ELEMENT));
+};
+var createAutomaton = (trieKeywords) => {
+  const charClass = new Uint8Array(createTableBuffer(BYTE_SIZE));
+  let classCount = 1;
+  let maxStateCount = 1;
+  for (const keyword of trieKeywords) {
+    maxStateCount += keyword.length;
+    for (const byte of keyword) {
+      if (charClass[byte] === 0) {
+        charClass[byte] = classCount++;
+      }
+    }
+  }
+  for (let code = 65; code <= 90; code++) {
+    charClass[code] = charClass[code + 32] ?? 0;
+  }
+  const trie = new Int32Array(maxStateCount * classCount);
+  const trieDepths = new Uint32Array(maxStateCount);
+  const noOutput = [];
+  const trieOutputs = [noOutput];
+  trieKeywords.forEach((keyword, keywordIndex) => {
+    let state = 0;
+    for (let i = 0; i < keyword.length; i++) {
+      const index = state * classCount + charClass[keyword[i]];
+      let next = trie[index];
+      if (next === 0) {
+        next = trieOutputs.length;
+        trie[index] = next;
+        trieDepths[next] = i + 1;
+        trieOutputs.push(noOutput);
+      }
+      state = next;
+    }
+    trieOutputs[state] = [...trieOutputs[state], keywordIndex];
+  });
+  const stateCount = trieOutputs.length;
+  const failure = new Int32Array(stateCount);
+  const queue = new Int32Array(stateCount);
+  let queueLength = 1;
+  for (let head = 0; head < queueLength; head++) {
+    const state = queue[head];
+    const fail = failure[state];
+    const failOutput = trieOutputs[fail];
+    if (state !== 0 && failOutput.length > 0) {
+      trieOutputs[state] = trieOutputs[state].concat(failOutput);
+    }
+    for (let cls = 0; cls < classCount; cls++) {
+      const index = state * classCount + cls;
+      const next = trie[index];
+      const failTransition = state === 0 ? 0 : trie[fail * classCount + cls];
+      if (next === 0) {
+        trie[index] = failTransition;
+      } else {
+        failure[next] = failTransition;
+        queue[queueLength++] = next;
+      }
+    }
+  }
+  const newState = new Int32Array(stateCount);
+  let numberedCount = 0;
+  for (let state = 0; state < stateCount; state++) {
+    if (trieOutputs[state].length === 0) {
+      newState[state] = numberedCount++;
+    }
+  }
+  const firstOutputOffset = numberedCount * classCount;
+  const outputs = [];
+  for (let state = 0; state < stateCount; state++) {
+    const output = trieOutputs[state];
+    if (output.length > 0) {
+      newState[state] = numberedCount++;
+      outputs.push(output);
+    }
+  }
+  const outputEnds = createInt32Table(outputs.length);
+  const outputIndexes = createInt32Table(outputs.reduce((total, output) => total + output.length, 0));
+  let outputEnd = 0;
+  outputs.forEach((output, index) => {
+    outputIndexes.set(output, outputEnd);
+    outputEnd += output.length;
+    outputEnds[index] = outputEnd;
+  });
+  const transitions = createInt32Table(stateCount * classCount);
+  const depthShift = 31 - Math.clz32(classCount);
+  const depths = new Uint32Array(createTableBuffer(((transitions.length >> depthShift) + 1) * Uint32Array.BYTES_PER_ELEMENT));
+  for (let state = 0; state < stateCount; state++) {
+    const offset = newState[state] * classCount;
+    for (let cls = 0; cls < classCount; cls++) {
+      transitions[offset + cls] = newState[trie[state * classCount + cls]] * classCount;
+    }
+    depths[offset >> depthShift] = trieDepths[state];
+  }
+  return { charClass, transitions, classCount, firstOutputOffset, outputEnds, outputIndexes, depths, depthShift };
+};
+var createKeywordMatcher = (keywords, guards = [], options = {}) => {
+  const trieKeywords = keywords.map((keyword) => textEncoder2.encode(toAsciiLowerCase(keyword)));
+  const automaton = options.tables?.automaton ?? createAutomaton(trieKeywords);
+  const { charClass, transitions, classCount, firstOutputOffset, depths, depthShift } = automaton;
+  const hasNonAsciiKeyword = charClass.subarray(ASCII_SIZE2).some((cls) => cls !== 0);
+  const firstOutputState = firstOutputOffset / classCount;
+  const outputs = Array.from(automaton.outputEnds, (end, index) => Array.from(automaton.outputIndexes.subarray(automaton.outputEnds[index - 1] ?? 0, end)));
+  const outputOf = (id) => outputs[id - firstOutputState];
+  const guardTables = keywords.map((_, index) => {
+    const guard = guards[index];
+    return guard === void 0 ? void 0 : createGuardTable(guard);
+  });
+  const guardMins = keywords.map((_, index) => guards[index]?.min ?? 0);
+  const hasGuards = guardTables.some((table) => table !== void 0);
+  const needsCheck = Uint8Array.from(outputs, (output) => {
+    return output.some((keywordIndex) => guardTables[keywordIndex] !== void 0) ? 1 : 0;
+  });
+  let guardCounts = options.countGuards ? new Float64Array(keywords.length * 2) : void 0;
+  let unmetWeight = 1;
+  let prefilteredInputCount = 0;
+  const subsetIds = /* @__PURE__ */ new Map();
+  const checkGuards = (input, state, lastIndex2) => {
+    const output = outputOf(state);
+    const isText = typeof input === "string";
+    let metCount = 0;
+    for (let i = 0; i < output.length; i++) {
+      const keywordIndex = output[i];
+      const table = guardTables[keywordIndex];
+      if (table === void 0) {
+        metCount++;
+        continue;
+      }
+      const min = guardMins[keywordIndex];
+      const met = isText ? isGuardMetInText(input, lastIndex2 + 1, table, min) : isGuardMetInBytes(input, lastIndex2 + 1, table, min);
+      if (guardCounts) {
+        if (met) {
+          guardCounts[keywordIndex * 2 + 1]++;
+        } else {
+          guardCounts[keywordIndex * 2] += unmetWeight;
+        }
+      }
+      if (met) {
+        metCount++;
+      }
+    }
+    if (metCount === output.length) {
+      return state;
+    }
+    if (metCount === 0) {
+      return -1;
+    }
+    const matched = output.filter((keywordIndex) => {
+      const table = guardTables[keywordIndex];
+      if (table === void 0) {
+        return true;
+      }
+      const min = guardMins[keywordIndex];
+      return isText ? isGuardMetInText(input, lastIndex2 + 1, table, min) : isGuardMetInBytes(input, lastIndex2 + 1, table, min);
+    });
+    const key = `${state}:${matched.join(",")}`;
+    const knownId = subsetIds.get(key);
+    if (knownId !== void 0) {
+      return knownId;
+    }
+    const id = firstOutputState + outputs.length;
+    outputs.push(matched);
+    subsetIds.set(key, id);
+    return id;
+  };
+  const getSharedPrefilter = lazy(() => {
+    if (options.tables) {
+      return { shared: options.tables.prefilter };
+    }
+    const tables = createEmptyPrefilter();
+    return { shared: tables && { state: createInt32Table(1), tables } };
+  });
+  let isShared = options.tables !== void 0;
+  let prefilter;
+  const getPrefilter = () => {
+    if (prefilter !== void 0) {
+      return prefilter;
+    }
+    const mayWrite = scannedBytes >= (options.prefilterMinBytes ?? PREFILTER_MIN_BYTES);
+    if (!mayWrite && !isShared) {
+      return void 0;
+    }
+    const { shared } = getSharedPrefilter();
+    if (shared === void 0) {
+      return void 0;
+    }
+    if (Atomics.load(shared.state, 0) !== PrefilterState.Ready) {
+      if (!mayWrite || Atomics.compareExchange(shared.state, 0, PrefilterState.Empty, PrefilterState.Writing) !== PrefilterState.Empty) {
+        return void 0;
+      }
+      writeKeywordPrefilter(shared.tables, trieKeywords, guards);
+      Atomics.store(shared.state, 0, PrefilterState.Ready);
+    }
+    prefilter = { tables: shared.tables, candidates: new Int32Array(PREFILTER_CHUNK_WORDS + 1) };
+    return prefilter;
+  };
+  let scannedBytes = 0;
+  let windowWords = 0;
+  let windowCandidates = 0;
+  let pauseBytes = 0;
+  const judgePrefilter = (words, candidates) => {
+    windowWords += words;
+    windowCandidates += candidates;
+    if (windowWords < PREFILTER_WINDOW_WORDS) {
+      return;
+    }
+    if (windowCandidates * MIN_WINDOW_WORDS_PER_CANDIDATE > windowWords) {
+      pauseBytes = PREFILTER_PAUSE_BYTES;
+    }
+    windowWords = 0;
+    windowCandidates = 0;
+  };
+  const choosePrefilter = (bytes) => {
+    unmetWeight = 1;
+    if (bytes.byteOffset % WORD_SIZE2 !== 0) {
+      return void 0;
+    }
+    scannedBytes += bytes.length;
+    if (pauseBytes > 0) {
+      pauseBytes -= bytes.length;
+      return void 0;
+    }
+    const found = getPrefilter();
+    if (found === void 0 || guardCounts === void 0) {
+      return found;
+    }
+    const isSample = ++prefilteredInputCount % GUARD_COUNT_SAMPLE_INTERVAL === 0;
+    unmetWeight = isSample ? GUARD_COUNT_SAMPLE_INTERVAL : 0;
+    return isSample ? void 0 : found;
+  };
+  let buffer = new Int32Array(INITIAL_POSITIONS_SIZE);
+  let writtenLength = 0;
+  let lastIndex = -1;
+  const recordHit = (input, offset, index) => {
+    if (index <= lastIndex) {
+      return;
+    }
+    let id = offset / classCount;
+    if (hasGuards && needsCheck[id - firstOutputState] === 1) {
+      id = checkGuards(input, id, index);
+      if (id < 0) {
+        return;
+      }
+    }
+    if (writtenLength >= buffer.length) {
+      const grown = new Int32Array(buffer.length * 2);
+      grown.set(buffer);
+      buffer = grown;
+    }
+    buffer[writtenLength] = id;
+    buffer[writtenLength + 1] = index;
+    writtenLength += 2;
+  };
+  const lastOffsets = new Int32Array(1);
+  const scanCandidates = (bytes) => {
+    const filter = choosePrefilter(bytes);
+    if (filter === void 0) {
+      return 0;
+    }
+    const { tables, candidates } = filter;
+    const words = new Int32Array(bytes.buffer, bytes.byteOffset, Math.floor(bytes.length / WORD_SIZE2));
+    const wordCount = words.length - 1;
+    let rest = 0;
+    for (let from = 0; from < wordCount; from += PREFILTER_CHUNK_WORDS) {
+      const to = Math.min(from + PREFILTER_CHUNK_WORDS, wordCount);
+      const count = findCandidateWords(tables, words, from, to, candidates);
+      judgePrefilter(to - from, count);
+      if (pauseBytes > 0 || count * MIN_CHUNK_WORDS_PER_CANDIDATE > PREFILTER_CHUNK_WORDS) {
+        break;
+      }
+      for (let i = 0; i < count; i++) {
+        const wordStart = candidates[i] * WORD_SIZE2;
+        const startLimit = wordStart + WORD_SIZE2;
+        let offset = 0;
+        for (let index = wordStart; ; index++) {
+          index = scanCandidate(transitions, charClass, depths, depthShift, bytes, index, offset, startLimit, firstOutputOffset, lastOffsets);
+          if (index < 0) {
+            break;
+          }
+          offset = lastOffsets[0];
+          if (index > lastIndex) {
+            recordHit(bytes, offset, index);
+            lastIndex = index;
+          }
+        }
+      }
+      rest = to * WORD_SIZE2;
+    }
+    return rest;
+  };
+  const scanBytes = (bytes, start) => {
+    const end = bytes.length;
+    let offset = 0;
+    for (let i = start === 0 ? scanCandidates(bytes) : start; i < end; i++) {
+      i = scanToOutput(transitions, charClass, bytes, i, end, offset, firstOutputOffset, lastOffsets);
+      offset = lastOffsets[0];
+      if (offset >= firstOutputOffset) {
+        recordHit(bytes, offset, i);
+      }
+    }
+  };
+  const readNonAscii = (codePoint, startOffset) => {
+    const read = (offset2, byte) => {
+      return transitions[offset2 + charClass[byte]];
+    };
+    let offset = startOffset;
+    if (codePoint < 2048) {
+      offset = read(offset, 192 | codePoint >> 6);
+    } else {
+      if (codePoint < 65536) {
+        offset = read(offset, 224 | codePoint >> 12);
+      } else {
+        offset = read(offset, 240 | codePoint >> 18);
+        offset = read(offset, 128 | codePoint >> 12 & 63);
+      }
+      offset = read(offset, 128 | codePoint >> 6 & 63);
+    }
+    return read(offset, 128 | codePoint & 63);
+  };
+  const scanText = (text, start) => {
+    const table = transitions;
+    const classes = charClass;
+    const outputStart = firstOutputOffset | 0;
+    let offset = 0;
+    for (let i = start, length = text.length; i < length; i++) {
+      const code = text.charCodeAt(i);
+      if (code < ASCII_SIZE2) {
+        offset = table[offset + classes[code] | 0];
+      } else if (!hasNonAsciiKeyword) {
+        offset = 0;
+        continue;
+      } else {
+        const codePoint = text.codePointAt(i);
+        offset = readNonAscii(codePoint, offset);
+        if (codePoint > 65535) {
+          i++;
+        }
+      }
+      if (offset >= outputStart) {
+        recordHit(text, offset, i);
+      }
+    }
+  };
+  const noHits = {
+    found: new Uint8Array(keywords.length),
+    positions: new Int32Array(0),
+    count: 0
+  };
+  const scan = (input, start = 0) => {
+    if (keywords.length === 0) {
+      return noHits;
+    }
+    writtenLength = 0;
+    lastIndex = -1;
+    unmetWeight = 1;
+    if (typeof input === "string") {
+      scanText(input, start);
+    } else {
+      scanBytes(input, start);
+    }
+    const length = writtenLength;
+    if (length === 0) {
+      return noHits;
+    }
+    const positions = buffer.slice(0, length);
+    const found = new Uint8Array(keywords.length);
+    for (let i = 0; i < length; i += 2) {
+      const output = outputOf(positions[i]);
+      for (let j = 0; j < output.length; j++) {
+        found[output[j]] = 1;
+      }
+    }
+    return { found, positions, count: length / 2 };
+  };
+  return {
+    keywords,
+    guards: keywords.map((_, index) => guards[index]),
+    setGuardCounting(enabled) {
+      if (enabled === (guardCounts !== void 0)) {
+        return;
+      }
+      guardCounts = enabled && hasGuards ? new Float64Array(keywords.length * 2) : void 0;
+    },
+    getTables() {
+      isShared = true;
+      return { automaton, prefilter: getSharedPrefilter().shared };
+    },
+    takeGuardCounts() {
+      if (!guardCounts) {
+        return [];
+      }
+      const counts = [];
+      for (let keywordIndex = 0; keywordIndex < keywords.length; keywordIndex++) {
+        const met = guardCounts[keywordIndex * 2 + 1];
+        const found = guardCounts[keywordIndex * 2] + met;
+        if (found > 0) {
+          counts.push({ keywordIndex, found, met });
+        }
+      }
+      guardCounts.fill(0);
+      return counts;
+    },
+    match(text) {
+      return scan(text).found;
+    },
+    scan,
+    keywordsOfState(state) {
+      return outputOf(state) ?? [];
+    }
+  };
+};
+var MAX_CACHE_SIZE = 32;
+var matcherCache = /* @__PURE__ */ new Map();
+var getKeywordMatcher = (keywords, guards = []) => {
+  const key = JSON.stringify([keywords, keywords.map((_, index) => keywordGuardKey(guards[index]))]);
+  const cached = matcherCache.get(key);
+  if (cached) {
+    return cached;
+  }
+  if (matcherCache.size >= MAX_CACHE_SIZE) {
+    matcherCache.clear();
+  }
+  const matcher = createKeywordMatcher(keywords, guards);
+  matcherCache.set(key, matcher);
+  return matcher;
+};
+
+// node_modules/@secretlint/core/module/helper/line-check.js
+var LINE_FEED = 10;
+var textDecoder = new TextDecoder("utf-8", { ignoreBOM: true });
+var decodeBytes = (bytes, start, end) => {
+  const utf8Slice = bytes.utf8Slice;
+  if (typeof utf8Slice === "function") {
+    return utf8Slice.call(bytes, start, end);
+  }
+  return textDecoder.decode(bytes.subarray(start, end));
+};
+var groupPatternsByKeyword = (keywordCount, patterns) => {
+  const patternsOfKeyword = Array.from({ length: keywordCount }, () => []);
+  for (const pattern of patterns) {
+    for (const keywordIndex of new Set(pattern.keywordIndexes)) {
+      patternsOfKeyword[keywordIndex].push(pattern);
+    }
+  }
+  return patternsOfKeyword;
+};
+var isKeywordFound = (keywordIndexes, found) => {
+  return keywordIndexes.some((keywordIndex) => found[keywordIndex] === 1);
+};
+var someKeywordLine = (view, hits, lineStartOf, lineEndOf, visit) => {
+  const { matcher, linePatternsOfKeyword } = view;
+  if (!matcher) {
+    return false;
+  }
+  const positions = hits.positions;
+  const end = hits.count * 2;
+  const addLinePatterns = (patterns, state) => {
+    const keywordIndexes = matcher.keywordsOfState(state);
+    for (let i = 0; i < keywordIndexes.length; i++) {
+      const linePatterns = linePatternsOfKeyword[keywordIndexes[i]];
+      for (let j = 0; j < linePatterns.length; j++) {
+        const pattern = linePatterns[j];
+        if (!patterns.includes(pattern)) {
+          patterns.push(pattern);
+        }
+      }
+    }
+  };
+  for (let cursor = 0; cursor < end; ) {
+    const patterns = [];
+    addLinePatterns(patterns, positions[cursor]);
+    if (patterns.length === 0) {
+      cursor += 2;
+      continue;
+    }
+    const index = positions[cursor + 1];
+    const lineStart = lineStartOf(index);
+    const lineEnd = lineEndOf(index);
+    cursor += 2;
+    for (; cursor < end && positions[cursor + 1] < lineEnd; cursor += 2) {
+      addLinePatterns(patterns, positions[cursor]);
+    }
+    if (visit(lineStart, lineEnd, patterns)) {
+      return true;
+    }
+  }
+  return false;
+};
+var hasLineMatchInBytes = (view, hits, bytes, contentStart, test = (pattern, line) => pattern.getTester().test(line)) => {
+  return someKeywordLine(view, hits, (index) => Math.max((index === 0 ? -1 : bytes.lastIndexOf(LINE_FEED, index - 1)) + 1, contentStart), (index) => {
+    const nextLineFeed = bytes.indexOf(LINE_FEED, index);
+    return nextLineFeed < 0 ? bytes.length : nextLineFeed + 1;
+  }, (lineStart, lineEnd, patterns) => {
+    const line = decodeBytes(bytes, lineStart, lineEnd);
+    return patterns.some((pattern) => test(pattern, line));
+  });
+};
+
+// node_modules/@secretlint/core/module/keyword-scan.js
+var createKeywordScanPlan = ({ keywords, guards, requiresKeyword, alwaysRunsRules, ruleCheck }) => {
+  const planGuards = keywords.map((_, index) => {
+    const guard = guards[index];
+    return guard ? { chars: guard.chars, min: guard.min } : void 0;
+  });
+  return {
+    id: JSON.stringify([keywords, planGuards, ruleCheck]),
+    keywords: [...keywords],
+    guards: planGuards,
+    requiresKeyword,
+    alwaysRunsRules,
+    ruleCheck
+  };
+};
+var hasUtf8BOM = (bytes) => {
+  return bytes.length >= 3 && bytes[0] === 239 && bytes[1] === 187 && bytes[2] === 191;
+};
+
+// node_modules/@secretlint/core/module/builtin/rules/pattern/user-patterns.js
+var import_regexp_string_matcher = __toESM(require_regexp_string_matcher(), 1);
+var import_picomatch = __toESM(require_picomatch2(), 1);
+
+// node_modules/@secretlint/core/module/builtin/path-util.js
+var basename = (filePath) => {
+  let end = filePath.length;
+  while (end > 0 && (filePath[end - 1] === "/" || filePath[end - 1] === "\\")) {
+    end--;
+  }
+  const trimmed = filePath.slice(0, end);
+  const index = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
+  return index === -1 ? trimmed : trimmed.slice(index + 1);
+};
+
+// node_modules/@secretlint/core/module/helper/extract-keywords.js
+var CASED_CHARACTER = /[\p{Changes_When_Casemapped}\p{Changes_When_Casefolded}]/u;
+var toKeywordCharacter = (char, ignoreCase) => {
+  if (ignoreCase && char.charCodeAt(0) >= 128 && CASED_CHARACTER.test(char)) {
+    return void 0;
+  }
+  return ignoreCase ? normalizeKeyword(char) : normalizeKeyword(char) && char;
+};
+var UnsupportedSyntax = class extends Error {
+};
+var scoreOf = (set) => {
+  let min = Infinity;
+  for (const keyword of set) {
+    min = Math.min(min, keywordLength(keyword));
+  }
+  return min;
+};
+var bestSet = (sets) => {
+  let best;
+  for (const set of sets) {
+    if (scoreOf(set) < MIN_KEYWORD_LENGTH) {
+      continue;
+    }
+    if (best === void 0 || scoreOf(set) > scoreOf(best)) {
+      best = set;
+    }
+  }
+  return best;
+};
+var unionOfAlternatives = (alternatives) => {
+  const union = /* @__PURE__ */ new Set();
+  for (const sets of alternatives) {
+    const best = bestSet(sets);
+    if (best === void 0) {
+      return void 0;
+    }
+    best.forEach((keyword) => union.add(keyword));
+  }
+  return [...union];
+};
+var parseAlternatives = (parser) => {
+  const alternatives = [parseSequence(parser)];
+  while (parser.source[parser.index] === "|") {
+    parser.index++;
+    alternatives.push(parseSequence(parser));
+  }
+  return alternatives;
+};
+var indexAfter = (parser, char, from) => {
+  const index = parser.source.indexOf(char, from);
+  if (index < 0) {
+    throw new UnsupportedSyntax();
+  }
+  return index + 1;
+};
+var parseEscape = (parser) => {
+  const { source: source2 } = parser;
+  const start = parser.index;
+  const escaped = source2[start + 1];
+  if (escaped === void 0) {
+    throw new UnsupportedSyntax();
+  }
+  if (!/[0-9A-Za-z]/.test(escaped)) {
+    parser.index = start + 2;
+    return { kind: "char", char: escaped };
+  }
+  switch (escaped) {
+    case "x":
+      parser.index = start + 4;
+      break;
+    case "u":
+      parser.index = source2[start + 2] === "{" ? indexAfter(parser, "}", start) : start + 6;
+      break;
+    case "c":
+      parser.index = start + 3;
+      break;
+    case "p":
+    case "P":
+      parser.index = indexAfter(parser, "}", start);
+      break;
+    case "k":
+      parser.index = indexAfter(parser, ">", start);
+      break;
+    default: {
+      let next = start + 2;
+      if (/[0-9]/.test(escaped)) {
+        while (/[0-9]/.test(source2[next] ?? "")) {
+          next++;
+        }
+      }
+      parser.index = next;
+    }
+  }
+  return { kind: "other" };
+};
+var skipClass = (parser) => {
+  const { source: source2 } = parser;
+  let index = parser.index + 1;
+  while (index < source2.length && source2[index] !== "]") {
+    index += source2[index] === "\\" ? 2 : 1;
+  }
+  if (index >= source2.length) {
+    throw new UnsupportedSyntax();
+  }
+  parser.index = index + 1;
+  return { kind: "other" };
+};
+var parseGroup = (parser) => {
+  const { source: source2 } = parser;
+  let index = parser.index + 1;
+  let negative = false;
+  if (source2[index] === "?") {
+    const next = source2[index + 1];
+    const afterNext = source2[index + 2];
+    if (next === ":" || next === "=") {
+      index += 2;
+    } else if (next === "!") {
+      negative = true;
+      index += 2;
+    } else if (next === "<" && afterNext === "=") {
+      index += 3;
+    } else if (next === "<" && afterNext === "!") {
+      negative = true;
+      index += 3;
+    } else if (next === "<") {
+      index = indexAfter(parser, ">", index);
+    } else {
+      throw new UnsupportedSyntax();
+    }
+  }
+  parser.index = index;
+  const alternatives = parseAlternatives(parser);
+  if (source2[parser.index] !== ")") {
+    throw new UnsupportedSyntax();
+  }
+  parser.index++;
+  return negative ? { kind: "other" } : { kind: "group", alternatives };
+};
+var parseQuantifier = (parser) => {
+  const { source: source2 } = parser;
+  const char = source2[parser.index];
+  let min;
+  if (char === "?" || char === "*") {
+    min = 0;
+    parser.index++;
+  } else if (char === "+") {
+    min = 1;
+    parser.index++;
+  } else if (char === "{") {
+    const matched = /^\{(\d+)(?:,\d*)?\}/.exec(source2.slice(parser.index));
+    if (!matched) {
+      throw new UnsupportedSyntax();
+    }
+    min = Number(matched[1]);
+    parser.index += matched[0].length;
+  }
+  if (min !== void 0 && source2[parser.index] === "?") {
+    parser.index++;
+  }
+  return min;
+};
+var parseSequence = (parser) => {
+  const { source: source2, ignoreCase } = parser;
+  const sets = [];
+  let run2 = "";
+  const endRun = () => {
+    if (run2.length > 0) {
+      sets.push([run2]);
+    }
+    run2 = "";
+  };
+  while (parser.index < source2.length && source2[parser.index] !== "|" && source2[parser.index] !== ")") {
+    const char = source2[parser.index];
+    let atom;
+    if (char === "\\") {
+      atom = parseEscape(parser);
+    } else if (char === "[") {
+      atom = skipClass(parser);
+    } else if (char === "(") {
+      atom = parseGroup(parser);
+    } else if (char === "." || char === "^" || char === "$") {
+      parser.index++;
+      atom = { kind: "other" };
+    } else if (char === "?" || char === "*" || char === "+" || char === "{" || char === "}" || char === "]") {
+      throw new UnsupportedSyntax();
+    } else {
+      const literal = parser.isUnicode ? String.fromCodePoint(source2.codePointAt(parser.index)) : char;
+      parser.index += literal.length;
+      atom = { kind: "char", char: literal };
+    }
+    const min = parseQuantifier(parser);
+    if (atom.kind === "char") {
+      const keywordCharacter = toKeywordCharacter(atom.char, ignoreCase);
+      if (keywordCharacter === void 0 || min === 0) {
+        endRun();
+      } else {
+        run2 += keywordCharacter;
+        if (min !== void 0) {
+          endRun();
+        }
+      }
+    } else if (atom.kind === "group") {
+      endRun();
+      if (min === void 0 || min >= 1) {
+        const union = unionOfAlternatives(atom.alternatives);
+        if (union !== void 0) {
+          sets.push(union);
+        }
+      }
+    } else {
+      endRun();
+    }
+  }
+  endRun();
+  return sets;
+};
+var extractKeywords = (regex) => {
+  if (regex.flags.includes("v")) {
+    return void 0;
+  }
+  const parser = {
+    source: regex.source,
+    ignoreCase: regex.flags.includes("i"),
+    isUnicode: regex.flags.includes("u"),
+    index: 0
+  };
+  try {
+    const alternatives = parseAlternatives(parser);
+    if (parser.index !== regex.source.length) {
+      return void 0;
+    }
+    return unionOfAlternatives(alternatives);
+  } catch (error2) {
+    if (error2 instanceof UnsupportedSyntax) {
+      return void 0;
+    }
+    throw error2;
+  }
+};
+
+// node_modules/@secretlint/core/module/helper/matches-in-line.js
+var SAFE_ESCAPES = new Set("dwSbBtrfv");
+var CODE_ESCAPE = /^(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4}))/;
+var LINE_FEED2 = 10;
+var skipSafeEscape = (source2, index) => {
+  const escaped = source2[index + 1];
+  if (escaped === void 0) {
+    return -1;
+  }
+  if (SAFE_ESCAPES.has(escaped) || /[^0-9A-Za-z\n]/.test(escaped)) {
+    return index + 2;
+  }
+  const code = CODE_ESCAPE.exec(source2.slice(index + 1, index + 6));
+  if (code !== null && Number.parseInt(code[1] ?? code[2], 16) !== LINE_FEED2) {
+    return index + 1 + code[0].length;
+  }
+  return -1;
+};
+var skipSafeClass = (source2, index, isUnicode) => {
+  let end = index + 1;
+  while (end < source2.length && source2[end] !== "]") {
+    end += source2[end] === "\\" ? 2 : 1;
+  }
+  if (end >= source2.length) {
+    return -1;
+  }
+  const characterClass = source2.slice(index, end + 1);
+  return new RegExp(characterClass, isUnicode ? "u" : "").test("\n") ? -1 : end + 1;
+};
+var matchesInLine = (regex) => {
+  const { source: source2, flags } = regex;
+  if (/[syv]/.test(flags)) {
+    return false;
+  }
+  let index = 0;
+  while (index < source2.length) {
+    const char = source2[index];
+    if (char === "\\") {
+      index = skipSafeEscape(source2, index);
+    } else if (char === "[") {
+      index = skipSafeClass(source2, index, flags.includes("u"));
+    } else if ((char === "^" || char === "$") && !flags.includes("m")) {
+      return false;
+    } else if (char === "(" && /^\(\?[a-z-]*[a-z][a-z-]*:/.test(source2.slice(index, index + 12))) {
+      return false;
+    } else if (char === "\n") {
+      return false;
+    } else {
+      index++;
+    }
+    if (index < 0) {
+      return false;
+    }
+  }
+  return true;
+};
+
+// node_modules/@secretlint/core/module/builtin/rules/pattern/user-patterns.js
+var matchFilePathGlobs = (filePath, globs) => {
+  let kept = false;
+  let omitted = false;
+  let negatives = 0;
+  for (const glob of globs) {
+    const isMatch = (0, import_picomatch.default)(glob, { dot: true }, true);
+    const negated = Boolean(isMatch.state?.negated || isMatch.state?.negatedExtglob);
+    if (negated) {
+      negatives++;
+    }
+    const matched = isMatch(filePath);
+    const match = negated ? !matched : matched;
+    if (!match) {
+      continue;
+    }
+    if (negated) {
+      omitted = true;
+    } else {
+      omitted = false;
+      kept = true;
+    }
+  }
+  return (negatives === globs.length || kept) && !omitted;
+};
+var messages = {
+  PATTERN: {
+    en: (props) => `found matching ${props.PATTERN_NAME}: ${props.CREDENTIAL}`,
+    ja: (props) => `${props.PATTERN_NAME}\u306B\u30DE\u30C3\u30C1\u3059\u308B\u30D1\u30BF\u30FC\u30F3\u304C\u898B\u3064\u304B\u308A\u307E\u3057\u305F: ${props.CREDENTIAL}`
+  }
+};
+var collectPatternStrings = (entry) => {
+  if (entry.patterns && entry.patterns.length > 0) {
+    return entry.patterns;
+  }
+  if (entry.pattern) {
+    return [entry.pattern];
+  }
+  return [];
+};
+var keywordsOfEntry = (entry) => {
+  const keywords = entry.keywords;
+  if (keywords === void 0) {
+    return void 0;
+  }
+  if (!Array.isArray(keywords)) {
+    throw new Error(`Pattern "${entry.name}" has "keywords" that is not an array.`);
+  }
+  return keywords.map((keyword) => {
+    if (keyword instanceof KeywordWithoutGuard) {
+      return keyword;
+    }
+    if (typeof keyword === "object" && keyword !== null) {
+      try {
+        const guarded = parseKeywordObject(keyword);
+        return { keyword: guarded.keyword, after: guarded.after };
+      } catch (error2) {
+        throw new Error(`Pattern "${entry.name}" has a keyword that is not supported.
+${error2 instanceof Error ? error2.message : String(error2)}`, { cause: error2 });
+      }
+    }
+    if (normalizeKeyword(keyword) === void 0) {
+      throw new Error(`Pattern "${entry.name}" has a keyword that is not supported: ${JSON.stringify(keyword)}
+A keyword is a non-empty string without U+FFFD and lone surrogates, or a keyword with a guard.`);
+    }
+    const shortMessage = messageOfShortKeyword(keyword);
+    if (shortMessage !== void 0) {
+      throw new Error(`Pattern "${entry.name}" has a keyword that is not supported.
+${shortMessage}`);
+    }
+    return keyword;
+  });
+};
+var assertEntry = (entry) => {
+  if (entry.patterns && entry.patterns.length > 0 && entry.pattern) {
+    throw new Error(`Pattern "${entry.name}" cannot have both "patterns" and "pattern" specified. Use "patterns" array instead.`);
+  }
+  const hasPatterns = entry.patterns && entry.patterns.length > 0 || entry.pattern;
+  const hasFilePathGlobs = entry.filePathGlobs && entry.filePathGlobs.length > 0;
+  if (!hasPatterns && !hasFilePathGlobs) {
+    throw new Error(`Pattern "${entry.name}" must have either "patterns", "pattern" (deprecated), or "filePathGlobs" specified`);
+  }
+};
+var compileUserPatterns = (options) => {
+  const globalAllows = options.allows ?? [];
+  const entries = options.patterns ?? [];
+  return entries.flatMap((entry) => {
+    assertEntry(entry);
+    const entryKeywords = keywordsOfEntry(entry);
+    const filePathGlobs = entry.filePathGlobs && entry.filePathGlobs.length > 0 ? entry.filePathGlobs : void 0;
+    const filePathFilter = filePathGlobs ? (filePath) => !filePath || matchFilePathGlobs(filePath, filePathGlobs) : void 0;
+    const patternStrings = collectPatternStrings(entry);
+    if (patternStrings.length === 0) {
+      return [
+        {
+          name: entry.name,
+          filePathFilter,
+          pathOnly: true,
+          pattern: {
+            pattern: /(?:)/,
+            report(_match, context2) {
+              const t = context2.createTranslator(messages);
+              context2.report({
+                message: t("PATTERN", {
+                  PATTERN_NAME: entry.name,
+                  CREDENTIAL: basename(context2.source.filePath || "")
+                }),
+                range: [0, context2.source.content.length]
+              });
+            }
+          }
+        }
+      ];
+    }
+    const allows = [...globalAllows, ...entry.allows ?? []];
+    return patternStrings.map((patternString) => {
+      const regex = (0, import_regexp_string_matcher.createRegExp)(patternString);
+      const keywords = entryKeywords ?? extractKeywords(regex);
+      const scope = entryKeywords === void 0 && matchesInLine(regex) ? "line" : "file";
+      return {
+        name: entry.name,
+        filePathFilter,
+        pathOnly: false,
+        pattern: {
+          pattern: regex,
+          // `[]` disables the pre-filter, so the pattern runs on every file
+          ...keywords && keywords.length > 0 ? { keywords } : {},
+          scope,
+          report(match, context2) {
+            if (allows.length > 0 && (0, import_regexp_string_matcher.matchPatterns)(match.text, allows).length > 0) {
+              return;
+            }
+            const t = context2.createTranslator(messages);
+            context2.report({
+              message: t("PATTERN", { PATTERN_NAME: entry.name, CREDENTIAL: match.text }),
+              range: match.range
+            });
+          }
+        }
+      };
+    });
+  });
+};
+
+// node_modules/@secretlint/core/module/builtin/rules/pattern/index.js
+var creator = {
+  messages,
+  meta: {
+    id: "@secretlint/secretlint-rule-pattern",
+    recommended: false,
+    type: "scanner",
+    supportedContentTypes: ["text"]
+  },
+  patterns: []
+};
+
+// node_modules/@secretlint/core/module/LintPlan.js
+var debug2 = (0, import_debug.default)("@secretlint/core");
+var PROVIDED_RULE_ID_PREFIX = "@secretlint/secretlint-rule-";
+var ignoresDummyValue = (rule) => {
+  return rule !== creator && rule.patterns !== void 0 && rule.meta.id.startsWith(PROVIDED_RULE_ID_PREFIX);
+};
+var isRulePreset = (ruleDescriptor) => {
+  return ruleDescriptor.rule.meta.type === "preset";
+};
+var isRule = (ruleDescriptor) => {
+  return ruleDescriptor.rule.meta.type === "scanner";
+};
+var normalizeKeywords = (keywords) => {
+  if (!Array.isArray(keywords) || keywords.length === 0) {
+    return void 0;
+  }
+  const normalized = [];
+  for (const keyword of keywords) {
+    const normalizedKeyword = normalizeKeyword(keyword);
+    if (normalizedKeyword === void 0 || keywordLength(normalizedKeyword) < MIN_KEYWORD_LENGTH) {
+      return void 0;
+    }
+    normalized.push(normalizedKeyword);
+  }
+  return normalized;
+};
+var normalizePatternKeywords = (ruleId, keywords) => {
+  if (!Array.isArray(keywords) || keywords.length === 0) {
+    return void 0;
+  }
+  const normalized = keywords.map((item) => {
+    if (item instanceof KeywordWithoutGuard) {
+      return { keyword: toAsciiLowerCase(item.keyword), guard: void 0, after: void 0 };
+    }
+    if (typeof item === "object" && item !== null) {
+      try {
+        const guarded = parseKeywordObject(item);
+        return { keyword: toAsciiLowerCase(guarded.keyword), guard: guarded.guard, after: guarded.after };
+      } catch (error2) {
+        throw new Error(`The rule "${ruleId}" has a pattern with a keyword that is not supported.
+${error2 instanceof Error ? error2.message : String(error2)}`, { cause: error2 });
+      }
+    }
+    const keyword = normalizeKeyword(item);
+    const shortMessage = keyword === void 0 ? void 0 : messageOfShortKeyword(keyword);
+    if (shortMessage !== void 0) {
+      throw new Error(`The rule "${ruleId}" has a pattern with a keyword that is not supported.
+${shortMessage}`);
+    }
+    return keyword === void 0 ? void 0 : { keyword, guard: void 0, after: void 0 };
+  });
+  if (normalized.includes(void 0)) {
+    return void 0;
+  }
+  return normalized;
+};
+var toGlobalRegExp = (pattern) => {
+  return new RegExp(pattern.source, pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`);
+};
+var toStatelessFlags = (flags) => {
+  return flags.replace(/[gy]/g, "");
+};
+var toStatelessRegExp = (pattern) => {
+  return new RegExp(pattern.source, toStatelessFlags(pattern.flags));
+};
+var KNOWN_PATTERN_PROPERTIES = /* @__PURE__ */ new Set([
+  "pattern",
+  "keywords",
+  "scope",
+  "when",
+  "report"
+]);
+var assertKnownPatternProperties = (rule, pattern) => {
+  const unknownProperties = Object.keys(pattern).filter((property) => !KNOWN_PATTERN_PROPERTIES.has(property));
+  if (unknownProperties.length > 0) {
+    throw new Error(`The rule "${rule.meta.id}" has a pattern with unknown properties: ${unknownProperties.join(", ")}
+This version of secretlint does not support the properties. Please update secretlint.`);
+  }
+  const scope = pattern.scope;
+  if (scope !== void 0 && scope !== "line" && scope !== "file") {
+    throw new Error(`The rule "${rule.meta.id}" has a pattern with unknown scope: ${JSON.stringify(scope)}
+The scope should be "line" or "file". If it is a scope of a newer secretlint, please update secretlint.`);
+  }
+};
+var WHEN_PATTERN = /^(!?)options\.([A-Za-z_$][A-Za-z0-9_$]*)$/;
+var isEnabledPattern = (rule, pattern, options) => {
+  const when = pattern.when;
+  if (when === void 0) {
+    return true;
+  }
+  const matched = typeof when === "string" ? WHEN_PATTERN.exec(when) : null;
+  if (!matched) {
+    throw new Error(`The rule "${rule.meta.id}" has a pattern whose \`when\` is not supported: ${JSON.stringify(when) ?? typeof when}
+\`when\` should be "options.<name>" or "!options.<name>", where <name> is a boolean option of the rule.
+If it is a \`when\` of a newer secretlint, please update secretlint.`);
+  }
+  const isNegated = matched[1] === "!";
+  const optionName = matched[2];
+  const value = Object.hasOwn(options, optionName) ? options[optionName] : void 0;
+  if (value !== void 0 && typeof value !== "boolean") {
+    throw new Error(`The option "${optionName}" of the rule "${rule.meta.id}" should be a boolean, but it is ${value === null ? "null" : typeof value}.`);
+  }
+  const optionValue = value === true;
+  return isNegated ? !optionValue : optionValue;
+};
+var compilePattern = (ruleId, pattern) => {
+  const keywords = normalizePatternKeywords(ruleId, pattern.keywords);
+  const canUseLineScope = pattern.scope === "line" && keywords !== void 0 && keywords.every((keyword) => !keyword.keyword.includes("\n"));
+  return {
+    source: pattern,
+    getRegex: lazy(() => toGlobalRegExp(pattern.pattern)),
+    getTester: lazy(() => toStatelessRegExp(pattern.pattern)),
+    scope: canUseLineScope ? "line" : "file",
+    keywords,
+    name: void 0,
+    filePathFilter: void 0,
+    pathOnly: false
+  };
+};
+var compilePatterns = (rule, options) => {
+  if (rule === creator) {
+    return compileUserPatterns(options).map((userPattern) => {
+      return {
+        ...compilePattern(rule.meta.id, userPattern.pattern),
+        name: userPattern.name,
+        filePathFilter: userPattern.filePathFilter,
+        pathOnly: userPattern.pathOnly
+      };
+    });
+  }
+  const patterns = rule.patterns;
+  if (!Array.isArray(patterns)) {
+    return void 0;
+  }
+  patterns.forEach((pattern) => assertKnownPatternProperties(rule, pattern));
+  return patterns.filter((pattern) => isEnabledPattern(rule, pattern, options)).map((pattern) => compilePattern(rule.meta.id, pattern));
+};
+var createConfigSnapshot = (config2) => {
+  const snapshot = [config2.sharedOptions, config2.rules, config2.rules.length];
+  for (const descriptor of config2.rules) {
+    snapshot.push(descriptor, descriptor.id, descriptor.rule, descriptor.options, descriptor.disabled);
+    if (isRulePreset(descriptor)) {
+      const presetRules = descriptor.rules;
+      snapshot.push(presetRules);
+      if (Array.isArray(presetRules)) {
+        snapshot.push(presetRules.length);
+        for (const presetRule of presetRules) {
+          snapshot.push(presetRule, presetRule.id, presetRule.options, presetRule.disabled, presetRule.severity, presetRule.allowMessageIds);
+        }
+      }
+    } else {
+      const rule = descriptor;
+      snapshot.push(rule.severity, rule.allowMessageIds);
+    }
+  }
+  return snapshot;
+};
+var isFreshPlan = (plan, config2) => {
+  const rules = plan.rules;
+  for (let i = 0; i < rules.length; i++) {
+    const planRule = rules[i];
+    const creator40 = planRule.descriptorRule.rule;
+    if (creator40.meta.keywords !== planRule.metaKeywords || creator40.patterns !== planRule.metaPatterns) {
+      return false;
+    }
+  }
+  const snapshot = plan.snapshot;
+  const current = createConfigSnapshot(config2);
+  if (snapshot.length !== current.length) {
+    return false;
+  }
+  for (let i = 0; i < snapshot.length; i++) {
+    if (snapshot[i] !== current[i]) {
+      return false;
+    }
+  }
+  return true;
+};
+var createLintPlan = (config2, locale) => {
+  const registered = /* @__PURE__ */ new Set();
+  const rules = [];
+  const sharedOptions = config2.sharedOptions ?? {};
+  const registerRule = (descriptorRule, ruleParentId) => {
+    if (registered.has(descriptorRule.id)) {
+      throw new Error(`rule.id:${descriptorRule.id} is already registered.
+
+Duplicated rule.id is something wrong in .secretlintrc.
+`);
+    }
+    registered.add(descriptorRule.id);
+    rules.push({
+      descriptorRule,
+      ruleParentId,
+      keywords: normalizeKeywords(descriptorRule.rule.meta.keywords),
+      // If option is not defined Options is {} by default
+      patterns: compilePatterns(descriptorRule.rule, descriptorRule.options || {}),
+      metaKeywords: descriptorRule.rule.meta.keywords,
+      metaPatterns: descriptorRule.rule.patterns
+    });
+  };
+  secretLintProfiler.mark({
+    type: "@core>setup-rules::start"
+  });
+  for (const descriptor of config2.rules) {
+    const ruleId = descriptor.id;
+    if (descriptor.disabled) {
+      debug2("Skip registerRule %s, because it is disabled", ruleId);
+      continue;
+    }
+    debug2("registerRule %s", ruleId);
+    secretLintProfiler.mark({
+      type: "@core>setup-rule::start",
+      id: descriptor.rule.meta.id
+    });
+    if (isRulePreset(descriptor)) {
+      const presetRules = descriptor.rules || [];
+      if (!Array.isArray(presetRules)) {
+        console.error(`${descriptor.id}:PresetRules is invalid format`, presetRules);
+        throw new Error("preset's rules should be an array of rule definitions");
+      }
+      const context2 = {
+        sharedOptions,
+        registerRule(rule, defaultValue) {
+          const descriptorRule = presetRules.find((descriptorRule2) => {
+            return descriptorRule2.id === rule.meta.id;
+          });
+          if (descriptorRule?.disabled) {
+            debug2("Skip registerRule %s in %s, because it is disabled", rule.meta.id, descriptor.id);
+            return;
+          }
+          registerRule(
+            {
+              // options and disabled ...
+              ...defaultValue,
+              // Prefer to use user setting
+              // User can override preset setting
+              ...descriptorRule,
+              id: rule.meta.id,
+              // Use undefined instead of {}
+              options: descriptorRule ? descriptorRule.options : void 0,
+              rule,
+              disabled: descriptorRule ? descriptorRule.disabled : void 0,
+              allowMessageIds: descriptorRule ? descriptorRule.allowMessageIds : void 0,
+              severity: descriptorRule ? descriptorRule.severity : void 0
+            },
+            // parent rule id is rule preset id
+            descriptor.id
+          );
+        }
+      };
+      descriptor.rule.create(context2, descriptor.options || []);
+    } else if (isRule(descriptor)) {
+      registerRule(descriptor, void 0);
+    } else {
+      throw new Error(`Unknown descriptor type: ${String(descriptor)}`);
+    }
+    secretLintProfiler.mark({
+      type: "@core>setup-rule::end",
+      id: descriptor.rule.meta.id
+    });
+  }
+  secretLintProfiler.mark({
+    type: "@core>setup-rules::end"
+  });
+  const allowMessageIds = [];
+  for (const { descriptorRule } of rules) {
+    const ruleId = descriptorRule.rule.meta.id;
+    descriptorRule.allowMessageIds?.forEach((messageId) => {
+      allowMessageIds.push({ messageId, ruleId });
+    });
+  }
+  return {
+    config: config2,
+    locale,
+    rules,
+    allowMessageIds,
+    views: /* @__PURE__ */ new Map(),
+    snapshot: createConfigSnapshot(config2)
+  };
+};
+var supportContentType = (rule, contentType) => {
+  if (contentType === "unknown") {
+    return true;
+  }
+  const supportedContentTypes = rule.descriptorRule.rule.meta.supportedContentTypes;
+  return supportedContentTypes.includes("all") || supportedContentTypes.includes(contentType);
+};
+var createView = (plan, contentType) => {
+  const targets = plan.rules.filter((rule) => supportContentType(rule, contentType));
+  const keywordsOfRule = (rule) => {
+    return contentType === "text" ? rule.keywords : void 0;
+  };
+  const keywordKey = (keyword) => JSON.stringify([keyword.keyword, keywordGuardKey(keyword.guard)]);
+  const withoutGuard = (keywords) => {
+    return keywords?.map((keyword) => ({ keyword, guard: void 0, after: void 0 }));
+  };
+  const allKeywords = /* @__PURE__ */ new Map();
+  const addKeywords = (keywords) => {
+    keywords?.forEach((keyword) => {
+      allKeywords.set(keywordKey(keyword), keyword);
+    });
+  };
+  for (const rule of targets) {
+    if (rule.patterns) {
+      rule.patterns.forEach((pattern) => addKeywords(pattern.keywords));
+    } else {
+      addKeywords(withoutGuard(keywordsOfRule(rule)));
+    }
+  }
+  const sortedKeys = [...allKeywords.keys()].sort();
+  const matcherKeywords = sortedKeys.map((key) => allKeywords.get(key).keyword);
+  const matcherGuards = sortedKeys.map((key) => allKeywords.get(key).guard);
+  const matcher = sortedKeys.length > 0 ? getKeywordMatcher(matcherKeywords, matcherGuards) : void 0;
+  const indexOf = new Map(sortedKeys.map((key, index) => [key, index]));
+  const toIndexes = (keywords) => {
+    return keywords?.map((keyword) => indexOf.get(keywordKey(keyword)));
+  };
+  const patternIndexes = new Map(targets.flatMap((rule) => rule.patterns ?? []).filter((pattern) => pattern.keywords !== void 0).map((pattern, index) => [pattern, index]));
+  const rules = targets.map((rule) => {
+    if (!rule.patterns) {
+      return { rule, keywordIndexes: toIndexes(withoutGuard(keywordsOfRule(rule))), patterns: void 0 };
+    }
+    const patterns = rule.patterns.map((pattern, patternNumber) => {
+      const patternLabel = pattern.name === void 0 ? String(pattern.source.pattern) : `${pattern.name}${pattern.keywords === void 0 && !pattern.pathOnly ? " (no keywords)" : ""}`;
+      return {
+        // the id of the rule itself: the id of the config can be a short id such as "@secretlint/aws"
+        profileId: `${rule.descriptorRule.rule.meta.id}#${patternNumber} ${patternLabel}`,
+        index: patternIndexes.get(pattern) ?? -1,
+        source: pattern.source.pattern,
+        getRegex: pattern.getRegex,
+        getTester: pattern.getTester,
+        scope: pattern.scope,
+        keywordIndexes: toIndexes(pattern.keywords),
+        report: pattern.source.report,
+        ignoresDummyValue: ignoresDummyValue(rule.descriptorRule.rule),
+        filePathFilter: pattern.filePathFilter,
+        pathOnly: pattern.pathOnly
+      };
+    });
+    return { rule, keywordIndexes: void 0, patterns };
+  });
+  const allPatterns = rules.flatMap((rule) => rule.patterns ?? []).filter((pattern) => !pattern.pathOnly);
+  const keywordPatterns = allPatterns.filter((pattern) => pattern.keywordIndexes !== void 0);
+  const linePatternsOfKeyword = groupPatternsByKeyword(matcherKeywords.length, keywordPatterns.filter((pattern) => pattern.scope === "line"));
+  const hasAlwaysPattern = allPatterns.some((pattern) => pattern.keywordIndexes === void 0);
+  const hasAlwaysRule = rules.some((rule) => rule.patterns === void 0 && rule.keywordIndexes === void 0);
+  const pathPatterns = rules.flatMap((rule) => rule.patterns ?? []).filter((pattern) => pattern.pathOnly);
+  return {
+    rules,
+    matcher,
+    // The scanner of the plan uses the same matcher: the matcher is cached by its keywords and guards
+    keywordScanPlan: matcher !== void 0 ? createKeywordScanPlan({
+      keywords: matcherKeywords,
+      guards: matcherGuards,
+      // A path pattern runs by the file path, which the scan does not check
+      requiresKeyword: !hasAlwaysPattern && !hasAlwaysRule && pathPatterns.length === 0,
+      alwaysRunsRules: hasAlwaysRule || pathPatterns.length > 0,
+      ruleCheck: {
+        contentKeywordIndexes: rules.flatMap((rule) => rule.patterns === void 0 ? rule.keywordIndexes ?? [] : []),
+        contentPatterns: allPatterns.filter((pattern) => pattern.keywordIndexes === void 0 || pattern.scope === "file").map((pattern) => ({
+          source: pattern.source.source,
+          flags: toStatelessFlags(pattern.source.flags),
+          keywordIndexes: pattern.keywordIndexes,
+          profileId: pattern.profileId
+        })),
+        linePatterns: keywordPatterns.filter((pattern) => pattern.scope === "line").map((pattern) => ({
+          source: pattern.source.source,
+          flags: toStatelessFlags(pattern.source.flags),
+          keywordIndexes: pattern.keywordIndexes,
+          profileId: pattern.profileId
+        }))
+      }
+    }) : void 0,
+    keywordPatterns,
+    linePatternsOfKeyword,
+    hasAlwaysPattern,
+    hasAlwaysRule,
+    hasFilePattern: keywordPatterns.some((pattern) => pattern.scope === "file"),
+    pathPatterns
+  };
+};
+var getPlanView = (plan, contentType) => {
+  const cached = plan.views.get(contentType);
+  if (cached) {
+    return cached;
+  }
+  const view = createView(plan, contentType);
+  plan.views.set(contentType, view);
+  return view;
+};
+var planCache = /* @__PURE__ */ new WeakMap();
+var getLintPlan = (config2, locale) => {
+  const plans = planCache.get(config2);
+  const cached = plans?.get(locale);
+  if (cached && isFreshPlan(cached, config2)) {
+    return cached;
+  }
+  const plan = createLintPlan(config2, locale);
+  if (plans) {
+    plans.set(locale, plan);
+  } else {
+    planCache.set(config2, /* @__PURE__ */ new Map([[locale, plan]]));
+  }
+  return plan;
+};
+
+// node_modules/@secretlint/core/module/apply-mask.js
+var textDecoder2 = new TextDecoder("utf-8", { ignoreBOM: true });
+
+// node_modules/@secretlint/core/module/index.js
+var import_debug2 = __toESM(require_src(), 1);
+var debug3 = (0, import_debug2.default)("@secretlint/core");
+var NO_KEYWORD_LINES = [];
+var collectKeywordLines = (view, hits, text) => {
+  const lines = view.keywordPatterns.map(() => []);
+  someKeywordLine(view, hits, (index) => index === 0 ? 0 : text.lastIndexOf("\n", index - 1) + 1, (index) => {
+    const nextLineFeed = text.indexOf("\n", index);
+    return nextLineFeed < 0 ? text.length : nextLineFeed + 1;
+  }, (lineStart, lineEnd, patterns) => {
+    patterns.forEach((pattern) => lines[pattern.index].push(lineStart, lineEnd));
+    return false;
+  });
+  return lines;
+};
+var runPattern = (pattern, text, offset, context2) => {
+  const profiling = secretLintProfiler.isEnabled;
+  const startTime = profiling ? secretLintProfiler.now() : 0;
+  let matchCount = 0;
+  for (const match of text.matchAll(pattern.getRegex())) {
+    matchCount++;
+    const matchedText = match[0];
+    if (pattern.ignoresDummyValue && isDummyValue(match.groups?.["secret"] ?? matchedText)) {
+      continue;
+    }
+    const startIndex = offset + match.index;
+    pattern.report({
+      text: matchedText,
+      range: [startIndex, startIndex + matchedText.length],
+      captures: match,
+      groups: match.groups
+    }, context2);
+  }
+  if (profiling) {
+    secretLintProfiler.record("@core>pattern", pattern.profileId, startTime);
+    if (matchCount > 0) {
+      secretLintProfiler.count("@core>pattern-match", pattern.profileId, matchCount);
+    }
+  }
+};
+var reportPath = (pattern, content, context2) => {
+  const startTime = secretLintProfiler.isEnabled ? secretLintProfiler.now() : 0;
+  pattern.report({
+    text: content,
+    range: [0, content.length],
+    captures: [content],
+    groups: void 0
+  }, context2);
+  secretLintProfiler.record("@core>pattern", pattern.profileId, startTime);
+};
+var recordGuardCounts = (matcher) => {
+  for (const { keywordIndex, found, met } of matcher.takeGuardCounts()) {
+    const id = formatGuardedKeyword(matcher.keywords[keywordIndex], matcher.guards[keywordIndex]);
+    secretLintProfiler.count("@core>keyword-guard", id, found);
+    secretLintProfiler.count("@core>keyword-guard-met", id, met);
+  }
+};
+var checkBytes = (view, bytes, keywordScanResult) => {
+  const matcher = view.matcher;
+  if (!matcher) {
+    return void 0;
+  }
+  const profiling = secretLintProfiler.isEnabled;
+  const found = (keywordIndexes) => {
+    return () => {
+      return view.keywordPatterns.some((pattern) => {
+        return pattern.scope === "file" && isKeywordFound(pattern.keywordIndexes, keywordIndexes);
+      });
+    };
+  };
+  if (keywordScanResult !== void 0 && keywordScanResult.planId === view.keywordScanPlan?.id) {
+    const hasFilePatternKeyword2 = found(keywordScanResult.found);
+    return {
+      found: keywordScanResult.found,
+      hasKeyword: keywordScanResult.hasKeyword,
+      runsKeywordPatterns: keywordScanResult.hasKeyword && (view.hasFilePattern && hasFilePatternKeyword2() || keywordScanResult.lineMatched)
+    };
+  }
+  const contentStart = hasUtf8BOM(bytes) ? 3 : 0;
+  const scanStartTime = profiling ? secretLintProfiler.now() : 0;
+  matcher.setGuardCounting(profiling);
+  const hits = matcher.scan(bytes, contentStart);
+  if (profiling) {
+    secretLintProfiler.record("@core>keyword-scan", void 0, scanStartTime);
+    recordGuardCounts(matcher);
+  }
+  const hasKeyword = hits.count > 0;
+  const hasFilePatternKeyword = found(hits.found);
+  const hasLineMatch = () => {
+    if (!profiling) {
+      return hasLineMatchInBytes(view, hits, bytes, contentStart);
+    }
+    const startTime = secretLintProfiler.now();
+    const matched = hasLineMatchInBytes(view, hits, bytes, contentStart, (pattern, line) => {
+      const testStartTime = secretLintProfiler.now();
+      const lineMatched = pattern.getTester().test(line);
+      secretLintProfiler.record("@core>pattern-line-test", pattern.profileId, testStartTime);
+      return lineMatched;
+    });
+    secretLintProfiler.record("@core>line-check", void 0, startTime);
+    return matched;
+  };
+  const runsKeywordPatterns = hasKeyword && (view.hasFilePattern && hasFilePatternKeyword() || hasLineMatch());
+  return { found: hits.found, hasKeyword, runsKeywordPatterns };
+};
+var createResult = (source2, messages40) => {
+  return {
+    filePath: source2.filePath,
+    sourceContentType: source2.contentType,
+    messages: messages40
+  };
+};
+var createHandler = (descriptorRule, context2) => {
+  const create = descriptorRule.rule.create;
+  if (typeof create !== "function") {
+    throw new Error(`The rule should have \`create\` function or \`patterns\`: ${descriptorRule.id}`);
+  }
+  return create.call(descriptorRule.rule, context2, descriptorRule.options || {});
+};
+var lintWithPlan = (plan, source2, options, keywordScanResult) => {
+  const contentType = source2.contentType;
+  const view = getPlanView(plan, contentType);
+  const matcher = view.matcher;
+  const bytes = matcher === void 0 ? void 0 : source2.contentBytes;
+  const bytesCheck = bytes === void 0 ? void 0 : checkBytes(view, bytes, keywordScanResult);
+  const isPathPatternTarget = (pattern) => {
+    return pattern.filePathFilter === void 0 || pattern.filePathFilter(source2.filePath);
+  };
+  const hasPathMatch = view.pathPatterns.some(isPathPatternTarget);
+  const hasNoKeyword = matcher === void 0 || bytesCheck !== void 0 && !bytesCheck.hasKeyword;
+  if (hasNoKeyword && !view.hasAlwaysPattern && !view.hasAlwaysRule && !hasPathMatch) {
+    return Promise.resolve(createResult(source2, []));
+  }
+  const sourceCode = new SecretLintSourceCodeImpl({
+    content: () => source2.content,
+    filePath: source2.filePath,
+    physicalFilePath: options.noPhysicFilePath ? void 0 : source2.filePath,
+    ext: source2.ext || "",
+    contentType,
+    contentBytes: () => bytes ?? source2.contentBytes
+  });
+  const needsTextHits = bytes === void 0 || bytesCheck?.runsKeywordPatterns === true;
+  const scanText = () => {
+    if (matcher === void 0 || !needsTextHits) {
+      return void 0;
+    }
+    matcher.setGuardCounting(secretLintProfiler.isEnabled);
+    if (!secretLintProfiler.isEnabled) {
+      return matcher.scan(sourceCode.content);
+    }
+    const content = sourceCode.content;
+    const startTime = secretLintProfiler.now();
+    const hits = matcher.scan(content);
+    secretLintProfiler.record("@core>keyword-scan", void 0, startTime);
+    if (bytes === void 0) {
+      recordGuardCounts(matcher);
+    } else {
+      matcher.takeGuardCounts();
+    }
+    return hits;
+  };
+  const textHits = scanText();
+  const found = textHits?.found ?? bytesCheck?.found;
+  const runsContentPatterns = view.hasAlwaysPattern || (bytes === void 0 ? textHits !== void 0 && textHits.count > 0 : bytesCheck?.runsKeywordPatterns === true);
+  const runsPatterns = runsContentPatterns || hasPathMatch;
+  const keywordLines = runsContentPatterns && textHits !== void 0 ? collectKeywordLines(view, textHits, sourceCode.content) : NO_KEYWORD_LINES;
+  const reportedMessages = [];
+  const ignoredMessages = [];
+  const contextEvents = {
+    report(message) {
+      reportedMessages.push(message);
+    },
+    ignore(message) {
+      ignoredMessages.push(message);
+    }
+  };
+  const sharedOptions = plan.config.sharedOptions ?? {};
+  const createContext = (viewRule) => {
+    const { descriptorRule, ruleParentId } = viewRule.rule;
+    return createRuleContext({
+      ruleId: descriptorRule.id,
+      ruleParentId,
+      severity: descriptorRule.severity,
+      meta: descriptorRule.rule.meta,
+      sourceCode,
+      contextEvents,
+      sharedOptions,
+      locale: plan.locale
+    });
+  };
+  const isKeywordInContent = (keywordIndexes) => {
+    return found !== void 0 && isKeywordFound(keywordIndexes, found);
+  };
+  const rulesToRun = view.rules.filter((viewRule) => {
+    if (viewRule.patterns) {
+      return runsPatterns;
+    }
+    return viewRule.keywordIndexes === void 0 || isKeywordInContent(viewRule.keywordIndexes);
+  }).map((viewRule) => {
+    if (viewRule.patterns) {
+      return { type: "patterns", viewRule, patterns: viewRule.patterns };
+    }
+    const descriptorRule = viewRule.rule.descriptorRule;
+    return {
+      type: "handler",
+      viewRule,
+      // If option is not defined Options is {} by default
+      handler: createHandler(descriptorRule, createContext(viewRule))
+    };
+  });
+  if (rulesToRun.length === 0) {
+    return Promise.resolve(createResult(source2, []));
+  }
+  const targetsOfPattern = (pattern) => {
+    if (pattern.filePathFilter !== void 0 && !pattern.filePathFilter(source2.filePath)) {
+      return [];
+    }
+    if (pattern.pathOnly) {
+      return "path";
+    }
+    if (!runsContentPatterns) {
+      return [];
+    }
+    if (pattern.keywordIndexes === void 0) {
+      return "content";
+    }
+    if (pattern.scope === "file") {
+      return isKeywordInContent(pattern.keywordIndexes) ? "content" : [];
+    }
+    return keywordLines[pattern.index] ?? [];
+  };
+  const promises3 = [];
+  const rulesStartTime = secretLintProfiler.isEnabled ? secretLintProfiler.now() : 0;
+  try {
+    for (const ruleToRun of rulesToRun) {
+      const viewRule = ruleToRun.viewRule;
+      const ruleId = viewRule.rule.descriptorRule.rule.meta.id;
+      const ruleStartTime = secretLintProfiler.isEnabled ? secretLintProfiler.now() : 0;
+      if (ruleToRun.type === "patterns") {
+        const targets = ruleToRun.patterns.map((pattern) => ({ pattern, target: targetsOfPattern(pattern) })).filter(({ target }) => target.length > 0);
+        if (targets.length > 0) {
+          const content = sourceCode.content;
+          const context2 = {
+            ...createContext(viewRule),
+            options: viewRule.rule.descriptorRule.options || {},
+            source: sourceCode
+          };
+          for (const { pattern, target } of targets) {
+            if (target === "path") {
+              reportPath(pattern, content, context2);
+              continue;
+            }
+            if (target === "content") {
+              runPattern(pattern, content, 0, context2);
+              continue;
+            }
+            for (let i = 0; i < target.length; i += 2) {
+              const lineStart = target[i];
+              const lines = content.slice(lineStart, target[i + 1]);
+              runPattern(pattern, lines, lineStart, context2);
+            }
+          }
+        }
+        secretLintProfiler.record("@core>rule-handler", ruleId, ruleStartTime);
+      } else {
+        const file = ruleToRun.handler.file;
+        const returned = file ? file(sourceCode) : void 0;
+        if (returned !== void 0 && typeof returned.then === "function") {
+          promises3.push(Promise.resolve(returned).then(() => {
+            secretLintProfiler.record("@core>rule-handler", ruleId, ruleStartTime);
+          }));
+        } else {
+          secretLintProfiler.record("@core>rule-handler", ruleId, ruleStartTime);
+        }
+      }
+    }
+  } catch (error2) {
+    return Promise.allSettled(promises3).then(() => {
+      secretLintProfiler.record("@core>rules", void 0, rulesStartTime);
+      throw error2;
+    });
+  }
+  const finish = () => {
+    secretLintProfiler.record("@core>rules", void 0, rulesStartTime);
+    if (reportedMessages.length === 0) {
+      return createResult(source2, []);
+    }
+    return createResult(source2, cleanupMessages({
+      reportedMessages,
+      ignoredMessages,
+      allowMessageIds: plan.allowMessageIds,
+      maskSecrets: options.maskSecrets
+    }));
+  };
+  if (promises3.length === 0) {
+    return Promise.resolve(finish());
+  }
+  return Promise.all(promises3).then(finish);
+};
+var lintSource = ({ source: source2, options, keywordScanResult }) => {
+  const startTime = secretLintProfiler.isEnabled ? secretLintProfiler.now() : 0;
+  debug3(`source filePath: %O`, source2.filePath);
+  debug3(`options: %O`, options);
+  const plan = getLintPlan(options.config, options.locale ?? "en");
+  const promise = lintWithPlan(plan, source2, {
+    maskSecrets: options.maskSecrets ?? false,
+    noPhysicFilePath: options.noPhysicFilePath ?? false
+  }, keywordScanResult);
+  if (!secretLintProfiler.isEnabled) {
+    return promise;
+  }
+  return promise.finally(() => {
+    secretLintProfiler.record("@core>lint", source2.filePath, startTime);
+  });
+};
+
+// node_modules/@secretlint/core/module/builtin/rules/aws/index.js
+var import_regexp_string_matcher2 = __toESM(require_regexp_string_matcher(), 1);
+var BUILTIN_IGNORED = {
+  AWSAccountID: [],
+  AWSSecretAccessKey: []
+};
+var messages2 = {
+  AWSAccountID: {
+    en: (props) => `found AWS Account ID: ${props.ID}`,
+    ja: (props) => `AWS Account ID: ${props.ID} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  AWSSecretAccessKey: {
+    en: (props) => `found AWS Secret Access Key: ${props.KEY}`,
+    ja: (props) => `AWS Secret Access Key: ${props.KEY} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  AWSAccessKeyID: {
+    en: (props) => `found AWS Access Key ID: ${props.ID}`,
+    ja: (props) => `AWS Access Key Id: ${props.ID} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  AWSBedrockAPIKey: {
+    en: (props) => `found Amazon Bedrock API key: ${props.KEY}`,
+    ja: (props) => `Amazon Bedrock API\u30AD\u30FC: ${props.KEY} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  }
+};
+var AWSAccessKeyIDPattern = /\b(A3T[A-Z0-9]|AKIA|AGPA|AIDA|AROA|AIPA|ANPA|ANVA|ASIA)[A-Z0-9]{16}\b/g;
+var AWSSecretAccessKeyPattern = (() => {
+  const AWS = "(?:AWS|aws|Aws)?_?";
+  const QUOTE = `["']?`;
+  const CONNECT = "\\s*(?::|=>|=)\\s*";
+  return new RegExp(String.raw`${QUOTE}${AWS}(?:SECRET|secret|Secret)_?(?:ACCESS|access|Access)_?(?:KEY|key|Key)${QUOTE}${CONNECT}${QUOTE}(?<secret>[A-Za-z0-9/\+=]{40})${QUOTE}\b`, "g");
+})();
+var AWSAccountIDPattern = (() => {
+  const AWS = "(AWS|aws|Aws)?_?";
+  const QUOTE = `("|')?`;
+  const CONNECT = "\\s*(:|=>|=)\\s*";
+  return new RegExp(String.raw`${QUOTE}${AWS}(ACCOUNT|account|Account)_?(ID|id|Id)?${QUOTE}${CONNECT}${QUOTE}[0-9]{4}\-?[0-9]{4}\-?[0-9]{4}${QUOTE}\b`, "g");
+})();
+var creator2 = {
+  messages: messages2,
+  meta: {
+    id: "@secretlint/secretlint-rule-aws",
+    recommended: true,
+    type: "scanner",
+    supportedContentTypes: ["text"],
+    docs: {
+      url: "https://github.com/secretlint/secretlint/blob/HEAD/docs/rules/aws.md"
+    }
+  },
+  patterns: [
+    {
+      pattern: AWSAccessKeyIDPattern,
+      // "asia" and "aida" appear often as words, so each prefix has a guard:
+      // the upper case letters and digits that follow it in the ID
+      keywords: [
+        { keyword: "A3T", after: "[A-Z0-9]{17,}" },
+        ...["AKIA", "AGPA", "AIDA", "AROA", "AIPA", "ANPA", "ANVA", "ASIA"].map((keyword) => {
+          return { keyword, after: "[A-Z0-9]{16,}" };
+        })
+      ],
+      scope: "line",
+      // "AKIA..." is an ID, not a secret, so it is reported only if the option is set
+      when: "options.enableIDScanRule",
+      report(match, context2) {
+        if (BUILTIN_IGNORED.AWSAccountID.includes(match.text)) {
+          return;
+        }
+        const allowedResults = (0, import_regexp_string_matcher2.matchPatterns)(match.text, context2.options.allows ?? []);
+        if (allowedResults.length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages2);
+        context2.report({
+          message: t("AWSAccessKeyID", {
+            ID: match.text
+          }),
+          range: match.range
+        });
+      }
+    },
+    {
+      // The connector between the name and the value may include line breaks, so the scope is "file"
+      pattern: AWSAccountIDPattern,
+      keywords: ["account"],
+      scope: "file",
+      // The keywords are common words, so the pattern should not run unless the option is set
+      when: "options.enableIDScanRule",
+      report(match, context2) {
+        const allowedResults = (0, import_regexp_string_matcher2.matchPatterns)(match.text, context2.options.allows ?? []);
+        if (allowedResults.length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages2);
+        context2.report({
+          message: t("AWSAccountID", {
+            ID: match.text
+          }),
+          range: match.range
+        });
+      }
+    },
+    {
+      // The connector between the name and the value may include line breaks, so the scope is "file"
+      pattern: AWSSecretAccessKeyPattern,
+      // SECRET_?ACCESS of the pattern
+      keywords: ["secret_access", "secretaccess"],
+      scope: "file",
+      report(match, context2) {
+        const key = match.captures[1] || "";
+        if (BUILTIN_IGNORED.AWSSecretAccessKey.includes(key)) {
+          return;
+        }
+        const allowedResults = (0, import_regexp_string_matcher2.matchPatterns)(key, context2.options.allows ?? []);
+        if (allowedResults.length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages2);
+        const startIndex = match.range[0] + match.text.lastIndexOf(key);
+        context2.report({
+          message: t("AWSSecretAccessKey", {
+            KEY: key
+          }),
+          range: [startIndex, startIndex + key.length]
+        });
+      }
+    },
+    {
+      // Amazon Bedrock long-term API keys: "ABSK" + 109 or more characters of Base64.
+      // https://github.com/awslabs/git-secrets/blob/7d6b970cbd3c216353cb22b383b70c150140662e/git-secrets
+      // https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys.html
+      pattern: /(?<![\p{Alphabetic}0-9_+/-])ABSK[A-Za-z0-9+/]{109,269}={0,2}(?![A-Za-z0-9+/=])/gu,
+      keywords: [{ keyword: "ABSK", after: "[A-Za-z0-9+/]{109,}" }],
+      scope: "line",
+      report(match, context2) {
+        if ((0, import_regexp_string_matcher2.matchPatterns)(match.text, context2.options.allows ?? []).length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages2);
+        context2.report({
+          message: t("AWSBedrockAPIKey", { KEY: match.text }),
+          range: match.range
+        });
+      }
+    },
+    {
+      // Amazon Bedrock short-term API keys: "bedrock-api-key-" + Base64 of a presigned URL of "bedrock.amazonaws.com".
+      // https://github.com/awslabs/git-secrets/blob/7d6b970cbd3c216353cb22b383b70c150140662e/git-secrets
+      pattern: /(?<![\p{Alphabetic}0-9_-])bedrock-api-key-YmVkcm9jay5hbWF6b25hd3MuY29t[A-Za-z0-9+/]{100,5000}={0,2}(?![A-Za-z0-9+/=])/gu,
+      keywords: ["bedrock-api-key-YmVkcm9jay5hbWF6b25hd3MuY29t"],
+      scope: "line",
+      report(match, context2) {
+        if ((0, import_regexp_string_matcher2.matchPatterns)(match.text, context2.options.allows ?? []).length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages2);
+        context2.report({
+          message: t("AWSBedrockAPIKey", { KEY: match.text }),
+          range: match.range
+        });
+      }
+    }
+  ]
+};
+
+// node_modules/@secretlint/core/module/builtin/rules/gcp/index.js
+var import_regexp_string_matcher4 = __toESM(require_regexp_string_matcher(), 1);
+
+// node_modules/@secretlint/core/module/builtin/rules/gcp/reportIfFoundPrivateKeyP12Format.js
+var import_regexp_string_matcher3 = __toESM(require_regexp_string_matcher(), 1);
+
+// node_modules/@secretlint/core/module/builtin/rules/gcp/pkcs12Mac.js
+var TAG_INTEGER = 2;
+var TAG_OCTET_STRING = 4;
+var TAG_NULL = 5;
+var TAG_OID = 6;
+var TAG_SEQUENCE = 48;
+var TAG_CONTEXT_0 = 160;
+function readTlv(buf, offset) {
+  if (offset + 2 > buf.length) {
+    throw new Error("PKCS12: truncated TLV header");
+  }
+  const tag = buf[offset];
+  const lenByte = buf[offset + 1];
+  let length;
+  let contentStart;
+  if (lenByte < 128) {
+    length = lenByte;
+    contentStart = offset + 2;
+  } else {
+    const lenBytes = lenByte & 127;
+    if (lenBytes === 0 || lenBytes > 4) {
+      throw new Error("PKCS12: unsupported ASN.1 length encoding");
+    }
+    if (offset + 2 + lenBytes > buf.length) {
+      throw new Error("PKCS12: truncated ASN.1 length");
+    }
+    length = 0;
+    for (let i = 0; i < lenBytes; i++) {
+      length = length * 256 + buf[offset + 2 + i];
+    }
+    contentStart = offset + 2 + lenBytes;
+  }
+  const end = contentStart + length;
+  if (end > buf.length) {
+    throw new Error("PKCS12: TLV extends past buffer");
+  }
+  return { tag, content: buf.subarray(contentStart, end), end };
+}
+function expectTag(tlv, tag, label) {
+  if (tlv.tag !== tag) {
+    throw new Error(`PKCS12: expected ${label} tag 0x${tag.toString(16)} but got 0x${tlv.tag.toString(16)}`);
+  }
+}
+function readInteger(tlv) {
+  expectTag(tlv, TAG_INTEGER, "INTEGER");
+  let value = 0;
+  for (const byte of tlv.content) {
+    value = value * 256 + byte;
+  }
+  return value;
+}
+function bytesEqual(a, b) {
+  if (a.length !== b.length)
+    return false;
+  let diff2 = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff2 |= a[i] ^ b[i];
+  }
+  return diff2 === 0;
+}
+var OID_DATA = new Uint8Array([42, 134, 72, 134, 247, 13, 1, 7, 1]);
+var OID_SHA1 = new Uint8Array([43, 14, 3, 2, 26]);
+var OID_SHA256 = new Uint8Array([96, 134, 72, 1, 101, 3, 4, 2, 1]);
+var OID_SHA384 = new Uint8Array([96, 134, 72, 1, 101, 3, 4, 2, 2]);
+var OID_SHA512 = new Uint8Array([96, 134, 72, 1, 101, 3, 4, 2, 3]);
+var MAC_HASHES = [
+  { oid: OID_SHA1, hash: { name: "SHA-1", outputSize: 20, blockSize: 64 } },
+  { oid: OID_SHA256, hash: { name: "SHA-256", outputSize: 32, blockSize: 64 } },
+  { oid: OID_SHA384, hash: { name: "SHA-384", outputSize: 48, blockSize: 128 } },
+  { oid: OID_SHA512, hash: { name: "SHA-512", outputSize: 64, blockSize: 128 } }
+];
+function matchHash(oidBytes) {
+  for (const { oid, hash } of MAC_HASHES) {
+    if (bytesEqual(oidBytes, oid))
+      return hash;
+  }
+  return void 0;
+}
+var MAX_MAC_ITERATIONS = 1e5;
+function parsePkcs12(buf) {
+  const pfx = readTlv(buf, 0);
+  expectTag(pfx, TAG_SEQUENCE, "PFX SEQUENCE");
+  const version = readTlv(pfx.content, 0);
+  if (readInteger(version) !== 3) {
+    throw new Error("PKCS12: unsupported version");
+  }
+  const authSafeInfo = readTlv(pfx.content, version.end);
+  expectTag(authSafeInfo, TAG_SEQUENCE, "ContentInfo SEQUENCE");
+  const contentType = readTlv(authSafeInfo.content, 0);
+  expectTag(contentType, TAG_OID, "contentType OID");
+  if (!bytesEqual(contentType.content, OID_DATA)) {
+    throw new Error("PKCS12: unsupported authSafe contentType");
+  }
+  const explicit0 = readTlv(authSafeInfo.content, contentType.end);
+  expectTag(explicit0, TAG_CONTEXT_0, "[0] EXPLICIT");
+  const authSafeOctet = readTlv(explicit0.content, 0);
+  expectTag(authSafeOctet, TAG_OCTET_STRING, "authSafe OCTET STRING");
+  const macData = readTlv(pfx.content, authSafeInfo.end);
+  expectTag(macData, TAG_SEQUENCE, "MacData SEQUENCE");
+  const digestInfo = readTlv(macData.content, 0);
+  expectTag(digestInfo, TAG_SEQUENCE, "DigestInfo SEQUENCE");
+  const alg = readTlv(digestInfo.content, 0);
+  expectTag(alg, TAG_SEQUENCE, "AlgorithmIdentifier SEQUENCE");
+  const algOid = readTlv(alg.content, 0);
+  expectTag(algOid, TAG_OID, "algorithm OID");
+  const macHash = matchHash(algOid.content);
+  if (!macHash) {
+    throw new Error("PKCS12: unsupported MAC digest algorithm");
+  }
+  if (algOid.end < alg.content.length) {
+    const params = readTlv(alg.content, algOid.end);
+    if (params.tag !== TAG_NULL) {
+      throw new Error("PKCS12: unexpected MAC algorithm parameters");
+    }
+  }
+  const digest = readTlv(digestInfo.content, alg.end);
+  expectTag(digest, TAG_OCTET_STRING, "digest OCTET STRING");
+  const salt = readTlv(macData.content, digestInfo.end);
+  expectTag(salt, TAG_OCTET_STRING, "macSalt OCTET STRING");
+  let iterations = 1;
+  if (salt.end < macData.content.length) {
+    const iter = readTlv(macData.content, salt.end);
+    iterations = readInteger(iter);
+  }
+  if (iterations < 1 || iterations > MAX_MAC_ITERATIONS) {
+    throw new Error("PKCS12: MAC iteration count out of range");
+  }
+  return {
+    authSafe: authSafeOctet.content,
+    macHash,
+    macSalt: salt.content,
+    macDigest: digest.content,
+    iterations
+  };
+}
+function toBufferSource(data) {
+  const copy = new Uint8Array(data.length);
+  copy.set(data);
+  return copy;
+}
+var NODE_HASH_NAMES = {
+  "SHA-1": "sha1",
+  "SHA-256": "sha256",
+  "SHA-384": "sha384",
+  "SHA-512": "sha512"
+};
+async function createDigest(hash) {
+  try {
+    const { createHash } = await import("node:crypto");
+    const algorithm = NODE_HASH_NAMES[hash.name];
+    return (data) => new Uint8Array(createHash(algorithm).update(data).digest());
+  } catch {
+    return async (data) => new Uint8Array(await globalThis.crypto.subtle.digest(hash.name, toBufferSource(data)));
+  }
+}
+function padToMultipleOf(src, blockSize) {
+  if (src.length === 0)
+    return new Uint8Array(0);
+  const padded = new Uint8Array(Math.ceil(src.length / blockSize) * blockSize);
+  for (let i = 0; i < padded.length; i++) {
+    padded[i] = src[i % src.length];
+  }
+  return padded;
+}
+function encodePasswordAsBmpString(password) {
+  if (password.length === 0)
+    return new Uint8Array(0);
+  const bytes = new Uint8Array(password.length * 2 + 2);
+  for (let i = 0; i < password.length; i++) {
+    const code = password.charCodeAt(i);
+    bytes[i * 2] = code >> 8 & 255;
+    bytes[i * 2 + 1] = code & 255;
+  }
+  return bytes;
+}
+async function deriveMacKey(hash, password, salt, iterations) {
+  const v = hash.blockSize;
+  const u = hash.outputSize;
+  const ID_MAC = 3;
+  const D = new Uint8Array(v).fill(ID_MAC);
+  const P = padToMultipleOf(encodePasswordAsBmpString(password), v);
+  const S = padToMultipleOf(salt, v);
+  const DI = new Uint8Array(D.length + S.length + P.length);
+  DI.set(D, 0);
+  DI.set(S, D.length);
+  DI.set(P, D.length + S.length);
+  const digest = await createDigest(hash);
+  let A = await digest(DI);
+  for (let i = 1; i < iterations; i++) {
+    A = await digest(A);
+  }
+  return A.subarray(0, u);
+}
+async function verifyPkcs12Mac(pfxBytes, password) {
+  let parsed;
+  try {
+    parsed = parsePkcs12(pfxBytes);
+  } catch {
+    return false;
+  }
+  try {
+    const key = await deriveMacKey(parsed.macHash, password, parsed.macSalt, parsed.iterations);
+    const cryptoKey = await globalThis.crypto.subtle.importKey("raw", toBufferSource(key), { name: "HMAC", hash: parsed.macHash.name }, false, ["sign"]);
+    const mac = new Uint8Array(await globalThis.crypto.subtle.sign("HMAC", cryptoKey, toBufferSource(parsed.authSafe)));
+    return bytesEqual(mac, parsed.macDigest);
+  } catch {
+    return false;
+  }
+}
+
+// node_modules/@secretlint/core/module/builtin/rules/gcp/reportIfFoundPrivateKeyP12Format.js
+var GCP_SERVICE_ACCOUNT_P12_PASSWORD = "notasecret";
+async function reportIfFoundPrivateKeyP12Format({ source: source2, options, context: context2, t }) {
+  const pfxBytes = source2.contentBytes;
+  if (pfxBytes === void 0) {
+    return;
+  }
+  const fileName = source2.filePath ? basename(source2.filePath) : "";
+  if ((0, import_regexp_string_matcher3.matchPatterns)(fileName, options.allows).length > 0) {
+    return;
+  }
+  try {
+    const isGcpServiceAccountP12 = await verifyPkcs12Mac(pfxBytes, GCP_SERVICE_ACCOUNT_P12_PASSWORD);
+    if (!isGcpServiceAccountP12) {
+      return;
+    }
+    context2.report({
+      message: t("PrivateKeyP12", {
+        FILE_NAME: fileName
+      }),
+      range: [0, source2.content.length]
+    });
+  } catch {
+  }
+}
+
+// node_modules/@secretlint/core/module/builtin/rules/gcp/index.js
+var messages3 = {
+  PrivateKeyP12: {
+    en: (props) => `found GCP Service Account's private key(p12): ${props.FILE_NAME}`,
+    ja: (props) => `GCP\u30B5\u30FC\u30D3\u30B9\u30A2\u30AB\u30A6\u30F3\u30C8\u306E\u79D8\u5BC6\u9375(p12) ${props.FILE_NAME} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  PrivateKeyJSON: {
+    en: (props) => `found GCP Service Account's private key(json): ${props.FILE_NAME}`,
+    ja: (props) => `GCP\u30B5\u30FC\u30D3\u30B9\u30A2\u30AB\u30A6\u30F3\u30C8\u306E\u79D8\u5BC6\u9375(json): ${props.FILE_NAME} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  }
+};
+function reportIfFoundPrivateKeyJSONFormat({ source: source2, options, context: context2, t }) {
+  if (!source2.content.includes("private_key_id")) {
+    return;
+  }
+  try {
+    const credentialObject = JSON.parse(source2.content);
+    const PRIVATE_KEY_PATTERN = /-----BEGIN\s?(DSA|RSA|EC|PGP|OPENSSH)?\s?PRIVATE KEY/gm;
+    const isGCPServiceAccountPrivateKeyJSON = "private_key_id" in credentialObject && "private_key" in credentialObject && PRIVATE_KEY_PATTERN.test(credentialObject["private_key"]);
+    if (!isGCPServiceAccountPrivateKeyJSON) {
+      return;
+    }
+    const allowCandidates = [credentialObject["private_key_id"], credentialObject["private_key"]].filter((value) => typeof value === "string");
+    if (allowCandidates.some((value) => (0, import_regexp_string_matcher4.matchPatterns)(value, options.allows).length > 0)) {
+      return;
+    }
+    context2.report({
+      message: t("PrivateKeyJSON", {
+        FILE_NAME: source2.filePath ? basename(source2.filePath) : ""
+      }),
+      range: [0, source2.content.length]
+    });
+  } catch {
+  }
+}
+var creator3 = {
+  messages: messages3,
+  meta: {
+    id: "@secretlint/secretlint-rule-gcp",
+    recommended: true,
+    type: "scanner",
+    supportedContentTypes: ["text", "binary"],
+    // For text content: a service account key JSON has "private_key_id".
+    // Keywords are not checked for binary content, so the rule always runs for a binary file.
+    keywords: ["private_key_id"],
+    docs: {
+      url: "https://github.com/secretlint/secretlint/blob/HEAD/docs/rules/gcp.md"
+    }
+  },
+  create(context2, options) {
+    const t = context2.createTranslator(messages3);
+    const normalizedOptions = {
+      allows: options?.allows ?? []
+    };
+    return {
+      file(source2) {
+        if (source2.ext === ".p12") {
+          return reportIfFoundPrivateKeyP12Format({ source: source2, options: normalizedOptions, context: context2, t });
+        } else if (source2.ext === ".json") {
+          return reportIfFoundPrivateKeyJSONFormat({ source: source2, options: normalizedOptions, context: context2, t });
+        }
+      }
+    };
+  }
+};
+
+// node_modules/@secretlint/core/module/builtin/rules/privatekey/index.js
+var import_regexp_string_matcher5 = __toESM(require_regexp_string_matcher(), 1);
+var messages4 = {
+  PrivateKey: {
+    en: (props) => `found private key: ${props.KEY}`,
+    ja: (props) => `\u79D8\u5BC6\u9375: ${props.KEY} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  }
+};
+var PEM_CONTENT_PATTERN = /-----BEGIN[ ]?(?:(?:RSA|DSA|EC|OPENSSH|PGP) )?PRIVATE KEY(?: BLOCK)?-----\n?([A-Za-z0-9+/=\s\\]{100,10000})\n?-----END[ ]?(?:(?:RSA|DSA|EC|OPENSSH|PGP) )?PRIVATE KEY(?: BLOCK)?-----/gm;
+function validateBase64KeyContent(base64Content) {
+  if (!/^[A-Za-z0-9+/]+=*$/.test(base64Content)) {
+    return false;
+  }
+  if (base64Content.length < 100) {
+    return false;
+  }
+  const validMagicBytes = /^(MI|b3BlbnNzaC1rZXktdjE)/;
+  if (!validMagicBytes.test(base64Content)) {
+    return false;
+  }
+  return true;
+}
+var creator4 = {
+  messages: messages4,
+  meta: {
+    id: "@secretlint/secretlint-rule-privatekey",
+    recommended: true,
+    type: "scanner",
+    supportedContentTypes: ["text"],
+    docs: {
+      url: "https://github.com/secretlint/secretlint/blob/HEAD/docs/rules/privatekey.md"
+    }
+  },
+  patterns: [
+    {
+      // A private key has multiple lines, so the scope is "file"
+      pattern: PEM_CONTENT_PATTERN,
+      keywords: ["PRIVATE KEY"],
+      scope: "file",
+      report(match, context2) {
+        const base64Raw = match.captures[1] || "";
+        const allowedResults = (0, import_regexp_string_matcher5.matchPatterns)(match.text, context2.options.allows ?? []);
+        if (allowedResults.length > 0) {
+          return;
+        }
+        const base64Content = base64Raw.replace(/\s|\\n/g, "");
+        if (!validateBase64KeyContent(base64Content)) {
+          return;
+        }
+        const t = context2.createTranslator(messages4);
+        context2.report({
+          message: t("PrivateKey", {
+            KEY: match.text
+          }),
+          range: match.range
+        });
+      }
+    }
+  ]
+};
+
+// node_modules/@secretlint/core/module/builtin/rules/npm/index.js
+var import_regexp_string_matcher6 = __toESM(require_regexp_string_matcher(), 1);
+var messages5 = {
+  PackageJSON_xOauthToken: {
+    en: (props) => `found GitHub Token: ${props.TOKEN}`,
+    ja: (props) => `GitHub Token: ${props.TOKEN} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  Npmrc_authToken: {
+    en: (props) => `found npmrc authToken: ${props.TOKEN}`,
+    ja: (props) => `npmrc authToken: ${props.TOKEN} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  NPM_ACCESS_TOKEN: {
+    en: (props) => `found npm access token: ${props.TOKEN}`,
+    ja: (props) => `npm access token: ${props.TOKEN} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  }
+};
+function validChecksum(_token) {
+  return true;
+}
+var isPackageFile = (filePath) => {
+  if (!filePath) {
+    return true;
+  }
+  return filePath.endsWith("package.json") || filePath.endsWith("package-lock.json");
+};
+var isNpmrc = (filePath) => {
+  if (!filePath) {
+    return true;
+  }
+  return filePath.endsWith(".npmrc");
+};
+var creator5 = {
+  messages: messages5,
+  meta: {
+    id: "@secretlint/secretlint-rule-npm",
+    recommended: true,
+    type: "scanner",
+    supportedContentTypes: ["text"],
+    docs: {
+      url: "https://github.com/secretlint/secretlint/blob/HEAD/docs/rules/npm.md"
+    }
+  },
+  patterns: [
+    {
+      // https://github.blog/2012-09-21-easier-builds-and-deployments-using-git-over-https-and-oauth/
+      // https://stackoverflow.com/questions/14402407/maximum-length-of-a-domain-name-without-the-http-www-com-parts
+      pattern: /https?:\/\/(?<secret>.{1,256}):x-oauth-basic@github.com\//g,
+      keywords: [":x-oauth-basic@github"],
+      scope: "line",
+      report(match, context2) {
+        if (!isPackageFile(context2.source.filePath)) {
+          return;
+        }
+        const token = match.captures[1] || "";
+        const allowedResults = (0, import_regexp_string_matcher6.matchPatterns)(token, context2.options.allows ?? []);
+        if (allowedResults.length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages5);
+        const startIndex = match.range[0] + match.text.indexOf("://") + "://".length;
+        context2.report({
+          message: t("PackageJSON_xOauthToken", {
+            TOKEN: token
+          }),
+          range: [startIndex, startIndex + token.length]
+        });
+      }
+    },
+    {
+      // https://blog.npmjs.org/post/118393368555/deploying-with-npm-private-modules
+      // allow _authToken=${NPM_TOKEN}
+      // https://github.com/secretlint/secretlint/issues/302
+      // `[^$]` may match a line break, so the scope is "file"
+      pattern: /_authToken=(?<secret>[^$].*)/g,
+      keywords: ["_authToken="],
+      scope: "file",
+      report(match, context2) {
+        const filePath = context2.source.filePath;
+        if (isPackageFile(filePath) || !isNpmrc(filePath)) {
+          return;
+        }
+        const token = match.captures[1] || "";
+        const allowedResults = (0, import_regexp_string_matcher6.matchPatterns)(token, context2.options.allows ?? []);
+        if (allowedResults.length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages5);
+        const startIndex = match.range[0] + "_authToken=".length;
+        context2.report({
+          message: t("Npmrc_authToken", {
+            TOKEN: token
+          }),
+          range: [startIndex, startIndex + token.length]
+        });
+      }
+    },
+    {
+      // https://github.blog/2021-09-23-announcing-npms-new-access-token-format/
+      // https://github.blog/2021-04-05-behind-githubs-new-authentication-token-formats/
+      // token length should be 40
+      pattern: new RegExp("(?<!\\p{L})npm_[A-Za-z0-9_]{36}(?![A-Za-z0-9_])", "gu"),
+      keywords: ["npm_"],
+      scope: "line",
+      report(match, context2) {
+        const allowedResults = (0, import_regexp_string_matcher6.matchPatterns)(match.text, context2.options.allows ?? []);
+        if (allowedResults.length > 0) {
+          return;
+        }
+        if (!validChecksum(match.text)) {
+          return;
+        }
+        const t = context2.createTranslator(messages5);
+        context2.report({
+          message: t("NPM_ACCESS_TOKEN", {
+            TOKEN: match.text
+          }),
+          range: match.range
+        });
+      }
+    }
+  ]
+};
+
+// node_modules/@secretlint/core/module/builtin/rules/basicauth/index.js
+var import_regexp_string_matcher7 = __toESM(require_regexp_string_matcher(), 1);
+var messages6 = {
+  BasicAuth: {
+    en: (props) => `found basic auth credential: ${props.CREDENTIAL}`,
+    ja: (props) => `\u30D9\u30FC\u30B7\u30C3\u30AF\u8A8D\u8A3C\u60C5\u5831: ${props.CREDENTIAL} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  }
+};
+var BUILTIN_IGNORED_PATTERNS = [
+  "localhost",
+  "127.0.0.1",
+  "password",
+  "mypassword",
+  "myusername",
+  "{password}",
+  "${password}",
+  "{{password}}",
+  "{username}",
+  "${username}",
+  "{{username}}",
+  "YOUR_PASSWORD",
+  "YOUR_USERNAME",
+  "REPLACE_WITH_PASSWORD",
+  "REPLACE_WITH_USERNAME"
+];
+function isVariableLikeString(str) {
+  const variablePatterns = [
+    /\$\{[^}]{1,50}\}/,
+    // ${var}
+    /\{\{[^}]{1,50}\}\}/,
+    // {{var}}
+    /\{[^}]{1,50}\}/,
+    // {var}
+    /%[A-Z_]{1,30}%/,
+    // %VAR%
+    /\$[A-Z_]{1,30}/
+    // $VAR
+  ];
+  return variablePatterns.some((pattern) => pattern.test(str));
+}
+function isLikelyRealUsername(username) {
+  if (username.length < 2)
+    return false;
+  if (isVariableLikeString(username))
+    return false;
+  if (BUILTIN_IGNORED_PATTERNS.some((pattern) => username.toLowerCase().includes(pattern.toLowerCase()))) {
+    return false;
+  }
+  return true;
+}
+function isLikelyRealPassword(password) {
+  if (password.length < 4)
+    return false;
+  if (isVariableLikeString(password))
+    return false;
+  if (BUILTIN_IGNORED_PATTERNS.some((pattern) => password.toLowerCase().includes(pattern.toLowerCase()))) {
+    return false;
+  }
+  if (/^(.)\1{3,}$/.test(password))
+    return false;
+  return true;
+}
+var creator6 = {
+  messages: messages6,
+  meta: {
+    id: "@secretlint/secretlint-rule-basicauth",
+    recommended: true,
+    type: "scanner",
+    supportedContentTypes: ["text"],
+    docs: {
+      url: "https://github.com/secretlint/secretlint/blob/HEAD/docs/rules/basicauth.md"
+    }
+  },
+  patterns: [
+    {
+      // https://developer.mozilla.org/docs/Web/HTTP/Authentication
+      // https://ihateregex.io/expr/url
+      // Using possessive quantifiers to prevent ReDoS
+      pattern: /(?<protocol>(?:https?|ftp|ftps)):\/\/(?<user>[-a-zA-Z0-9_]{1,256}):(?<password>[-a-zA-Z0-9_]{1,256})@[-a-zA-Z0-9%._+~#=]{1,256}\.[a-zA-Z0-9()]{1,6}\b/g,
+      // every match starts with one of the protocols
+      keywords: ["http://", "https://", "ftp://", "ftps://"],
+      scope: "line",
+      report(match, context2) {
+        const username = match.groups?.user;
+        const password = match.groups?.password;
+        if (!username || !password)
+          return;
+        if (!isLikelyRealUsername(username))
+          return;
+        if (!isLikelyRealPassword(password))
+          return;
+        const allowedResults = (0, import_regexp_string_matcher7.matchPatterns)(match.text, context2.options.allows ?? []);
+        if (allowedResults.length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages6);
+        context2.report({
+          message: t("BasicAuth", {
+            CREDENTIAL: match.text
+          }),
+          range: match.range
+        });
+      }
+    }
+  ]
+};
+
+// node_modules/@secretlint/core/module/builtin/rules/slack/index.js
+var import_regexp_string_matcher8 = __toESM(require_regexp_string_matcher(), 1);
+var messages7 = {
+  SLACK_TOKEN: {
+    en: (props) => `found slack token: ${props.TOKEN}`,
+    ja: (props) => `Slack\u30C8\u30FC\u30AF\u30F3: ${props.TOKEN} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  IncomingWebhook: {
+    en: (props) => `found Slack Incoming Webhook: ${props.URL}`,
+    ja: (props) => `Slack\u306EIncoming Webhooks: ${props.URL} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  SLACK_ROTATION_TOKEN: {
+    en: (props) => `found Slack token with rotation: ${props.TOKEN}`,
+    ja: (props) => `Slack\u306E\u30ED\u30FC\u30C6\u30FC\u30B7\u30E7\u30F3\u7528\u30C8\u30FC\u30AF\u30F3: ${props.TOKEN} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  SLACK_WORKFLOW_WEBHOOK: {
+    en: (props) => `found Slack workflow webhook: ${props.URL}`,
+    ja: (props) => `Slack\u306E\u30EF\u30FC\u30AF\u30D5\u30ED\u30FC\u306EWebhook: ${props.URL} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  }
+};
+var creator7 = {
+  messages: messages7,
+  meta: {
+    id: "@secretlint/secretlint-rule-slack",
+    recommended: true,
+    type: "scanner",
+    supportedContentTypes: ["text"],
+    docs: {
+      url: "https://github.com/secretlint/secretlint/blob/HEAD/docs/rules/slack.md"
+    }
+  },
+  patterns: [
+    {
+      // Based on https://docs.cribl.io/docs/regexesyml
+      // https://docs.slack.dev/authentication/tokens/
+      // Bot user token strings begin with xoxb-
+      // User token strings begin with xoxp-
+      // App token strings begin with xapp-
+      // Workspace access token strings begin with xoxa-2
+      // Workspace refresh token strings begin with xoxr
+      // A token is divided into sections separated by "-", and the final section is the secret.
+      // The secret has 6, 10, or 32 or more characters.
+      // The sections before the secret include an ID made of digits (a team ID, a user ID, and so on).
+      // e.g. xoxb-{team id}-{bot id}-{secret}, xapp-{version}-{app id}-{id}-{secret}
+      // Pattern: {prefix}-({version}-)?({section with a letter}-){0,2}{digits}-({section}-){0,4}{secret}
+      // The digit section and the secret length keep words such as "xapp-le-kernel" out.
+      // The sections before the digit section must contain a letter,
+      // so that a section can be read in only one way.
+      // The number and length of the sections are bounded,
+      // so that each match attempt reads a bounded part of the line,
+      // even on a line that repeats a prefix many times.
+      pattern: /\b(?:xoxb|xoxp|xapp|xoxa|xoxo|xoxr)-(?:\d-)?(?:\d{0,39}[a-zA-Z][a-zA-Z0-9]{0,39}-){0,2}\d{2,40}-(?:[a-zA-Z0-9]{1,40}-){0,4}[a-zA-Z0-9]{6,}\b/g,
+      keywords: ["xoxb-", "xoxp-", "xapp-", "xoxa-", "xoxo-", "xoxr-"],
+      scope: "line",
+      report(match, context2) {
+        const allowedResults = (0, import_regexp_string_matcher8.matchPatterns)(match.text, context2.options.allows ?? []);
+        if (allowedResults.length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages7);
+        context2.report({
+          message: t("SLACK_TOKEN", {
+            TOKEN: match.text
+          }),
+          range: match.range
+        });
+      }
+    },
+    {
+      // Incoming Webhooks
+      // Based on https://hooks.slack.com/TXXXXX/BXXXXX/XXXXXXXXXX
+      // https://api.slack.com/messaging/webhooks
+      pattern: /https:\/\/hooks\.slack\.com\/services\/T[a-zA-Z0-9]{1,40}\/B[a-zA-Z0-9]{1,40}\/[a-zA-Z0-9]{1,40}/gi,
+      keywords: ["hooks.slack.com/services/"],
+      scope: "line",
+      report(match, context2) {
+        const allowedResults = (0, import_regexp_string_matcher8.matchPatterns)(match.text, context2.options.allows ?? []);
+        if (allowedResults.length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages7);
+        context2.report({
+          message: t("IncomingWebhook", {
+            URL: match.text
+          }),
+          range: match.range
+        });
+      }
+    },
+    {
+      // Tokens of an app that uses token rotation, and app configuration tokens
+      // Access token strings begin with xoxe.xoxb-1-, xoxe.xoxp-1-, or xoxe.xapp-1-, and refresh token strings begin with xoxe-1-
+      // The official document does not show the length. The published examples have 143 to 166 characters after the version.
+      // https://docs.slack.dev/authentication/using-token-rotation
+      pattern: /(?<![\p{Alphabetic}0-9_.-])xoxe(?:\.xox[bp]|\.xapp)?-\d-[a-zA-Z0-9]{140,180}(?![a-zA-Z0-9_-])/gu,
+      keywords: ["xoxe.xox", "xoxe.xapp-", "xoxe-"],
+      scope: "line",
+      report(match, context2) {
+        if ((0, import_regexp_string_matcher8.matchPatterns)(match.text, context2.options.allows ?? []).length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages7);
+        context2.report({
+          message: t("SLACK_ROTATION_TOKEN", { TOKEN: match.text }),
+          range: match.range
+        });
+      }
+    },
+    {
+      // Webhooks that start a workflow
+      // "triggers" is the current form, and "workflows" is the form of the older Workflow Builder.
+      // Slack says "Be sure to keep your request URL secure, as anyone with the link will have the ability to start your workflow".
+      // https://slack.com/help/articles/360041352714
+      // https://docs.slack.dev/tools/deno-slack-sdk/guides/creating-webhook-triggers
+      pattern: /https:\/\/hooks\.slack\.com\/(?:triggers\/[TE][A-Z0-9]{6,14}\/\d{10,20}\/[a-f0-9]{32}|workflows\/[TE][A-Z0-9]{6,14}\/A[A-Z0-9]{6,14}\/\d{6,20}\/[a-zA-Z0-9]{16,40})(?![a-zA-Z0-9])/g,
+      keywords: ["hooks.slack.com/triggers/", "hooks.slack.com/workflows/"],
+      scope: "line",
+      report(match, context2) {
+        if ((0, import_regexp_string_matcher8.matchPatterns)(match.text, context2.options.allows ?? []).length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages7);
+        context2.report({
+          message: t("SLACK_WORKFLOW_WEBHOOK", { URL: match.text }),
+          range: match.range
+        });
+      }
+    }
+  ]
+};
+
+// node_modules/@secretlint/core/module/builtin/rules/sendgrid/index.js
+var import_regexp_string_matcher9 = __toESM(require_regexp_string_matcher(), 1);
+var messages8 = {
+  SENDGRID_KEY: {
+    en: (props) => `found Sendgrid api key: ${props.KEY}`,
+    ja: (props) => `Sendgrid API\u30AD\u30FC\u304C\u898B\u3064\u304B\u308A\u307E\u3057\u305F\uFF1A ${props.KEY}`
+  }
+};
+var creator8 = {
+  messages: messages8,
+  meta: {
+    id: "@secretlint/secretlint-rule-sendgrid",
+    recommended: true,
+    type: "scanner",
+    supportedContentTypes: ["text"],
+    docs: {
+      url: "https://github.com/secretlint/secretlint/blob/HEAD/docs/rules/sendgrid.md"
+    }
+  },
+  patterns: [
+    {
+      pattern: new RegExp("(?<!\\p{L})SG\\.\\w{1,128}\\.\\w{1,128}([-_]?)\\w{1,128}(?!\\w)", "gu"),
+      keywords: ["SG."],
+      // Keywords are case-insensitive, so the pattern also runs for the lines that have "msg.".
+      // A guard can not drop them, because the regular expression allows one character after "SG."
+      scope: "line",
+      report(match, context2) {
+        if (match.text.length !== 69) {
+          return;
+        }
+        const allowedResults = (0, import_regexp_string_matcher9.matchPatterns)(match.text, context2.options.allows ?? []);
+        if (allowedResults.length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages8);
+        context2.report({
+          message: t("SENDGRID_KEY", {
+            KEY: match.text
+          }),
+          range: match.range
+        });
+      }
+    }
+  ]
+};
+
+// node_modules/@secretlint/core/module/builtin/rules/shopify/index.js
+var import_regexp_string_matcher10 = __toESM(require_regexp_string_matcher(), 1);
+var messages9 = {
+  SHOPIFY_KEY: {
+    en: (props) => `found Shopify api key: ${props.KEY}`,
+    ja: (props) => `Shopify API\u30AD\u30FC\u304C\u898B\u3064\u304B\u308A\u307E\u3057\u305F\uFF1A ${props.KEY}`
+  }
+};
+var creator9 = {
+  messages: messages9,
+  meta: {
+    id: "@secretlint/secretlint-rule-shopify",
+    recommended: true,
+    type: "scanner",
+    supportedContentTypes: ["text"],
+    docs: {
+      url: "https://github.com/secretlint/secretlint/blob/HEAD/docs/rules/shopify.md"
+    }
+  },
+  patterns: [
+    {
+      /**
+       * Source: https://shopify.dev/changelog/app-secret-key-length-has-increased
+       * for app secret keys
+       * shpss_[a-zA-Z0-9]{32,64}
+       *
+       * Source: https://shopify.dev/changelog/length-of-the-shopify-access-token-is-increasing
+       * for public apps
+       * shpat_[a-zA-Z0-9]{32,64}
+       *
+       * for custom apps
+       * shpca_[a-zA-Z0-9]{32,64}
+       *
+       * for legacy private apps
+       * shppa_[a-zA-Z0-9]{32,64}
+       */
+      pattern: new RegExp("(?<!\\p{L})(shppa|shpca|shpat|shpss)_[a-zA-Z0-9]{32,64}(?![a-zA-Z0-9])", "gu"),
+      keywords: ["shppa_", "shpca_", "shpat_", "shpss_"],
+      scope: "line",
+      report(match, context2) {
+        const allowedResults = (0, import_regexp_string_matcher10.matchPatterns)(match.text, context2.options.allows ?? []);
+        if (allowedResults.length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages9);
+        context2.report({
+          message: t("SHOPIFY_KEY", {
+            KEY: match.text
+          }),
+          range: match.range
+        });
+      }
+    }
+  ]
+};
+
+// node_modules/@secretlint/core/module/builtin/rules/stripe/index.js
+var import_regexp_string_matcher11 = __toESM(require_regexp_string_matcher(), 1);
+var messages10 = {
+  STRIPE_SECRET_KEY_LIVE: {
+    en: (props) => `found Stripe Live Secret Key: ${props.KEY}`,
+    ja: (props) => `Stripe Live Secret Key\u304C\u898B\u3064\u304B\u308A\u307E\u3057\u305F: ${props.KEY}`
+  },
+  STRIPE_SECRET_KEY_TEST: {
+    en: (props) => `found Stripe Test Secret Key: ${props.KEY}`,
+    ja: (props) => `Stripe Test Secret Key\u304C\u898B\u3064\u304B\u308A\u307E\u3057\u305F: ${props.KEY}`
+  },
+  STRIPE_RESTRICTED_KEY_LIVE: {
+    en: (props) => `found Stripe Live Restricted Key: ${props.KEY}`,
+    ja: (props) => `Stripe Live Restricted Key\u304C\u898B\u3064\u304B\u308A\u307E\u3057\u305F: ${props.KEY}`
+  },
+  STRIPE_RESTRICTED_KEY_TEST: {
+    en: (props) => `found Stripe Test Restricted Key: ${props.KEY}`,
+    ja: (props) => `Stripe Test Restricted Key\u304C\u898B\u3064\u304B\u308A\u307E\u3057\u305F: ${props.KEY}`
+  }
+};
+var messageIdMap = {
+  sk_live: "STRIPE_SECRET_KEY_LIVE",
+  sk_test: "STRIPE_SECRET_KEY_TEST",
+  rk_live: "STRIPE_RESTRICTED_KEY_LIVE",
+  rk_test: "STRIPE_RESTRICTED_KEY_TEST"
+};
+var STRIPE_KEY_PATTERN = new RegExp("(?<!\\p{L})(?<prefix>sk_live|sk_test|rk_live|rk_test)_[a-zA-Z0-9]{24,99}(?![a-zA-Z0-9])", "gu");
+var creator10 = {
+  messages: messages10,
+  meta: {
+    id: "@secretlint/secretlint-rule-stripe",
+    recommended: true,
+    type: "scanner",
+    supportedContentTypes: ["text"],
+    docs: {
+      url: "https://github.com/secretlint/secretlint/blob/HEAD/docs/rules/stripe.md"
+    }
+  },
+  patterns: [
+    {
+      pattern: STRIPE_KEY_PATTERN,
+      keywords: ["sk_live_", "sk_test_", "rk_live_", "rk_test_"],
+      scope: "line",
+      report(match, context2) {
+        const prefix = match.groups?.["prefix"];
+        if (!prefix) {
+          return;
+        }
+        const allowedResults = (0, import_regexp_string_matcher11.matchPatterns)(match.text, context2.options.allows ?? []);
+        if (allowedResults.length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages10);
+        context2.report({
+          message: t(messageIdMap[prefix], {
+            KEY: match.text
+          }),
+          range: match.range
+        });
+      }
+    }
+  ]
+};
+
+// node_modules/@secretlint/core/module/builtin/rules/github/index.js
+var import_regexp_string_matcher12 = __toESM(require_regexp_string_matcher(), 1);
+var messages11 = {
+  GITHUB_TOKEN: {
+    en: (props) => `found GitHub Token(${props.typeName}): ${props.KEY}`,
+    ja: (props) => `GitHub Token(${props.typeName})\u304C\u898B\u3064\u304B\u308A\u307E\u3057\u305F\uFF1A ${props.KEY}`
+  }
+};
+var typeMap = /* @__PURE__ */ new Map([
+  ["ghp", "GitHub personal access tokens"],
+  ["gho", "OAuth access tokens"],
+  ["ghu", "GitHub user-to-server tokens"],
+  ["ghs", "GitHub server-to-server tokens"],
+  ["ghr", "refresh tokens"],
+  ["github_pat", "fine-grained personal access tokens"]
+]);
+var BASE62_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+var CLASSIC_TOKEN = /^gh[pousr]_([A-Za-z0-9]{30})([A-Za-z0-9]{6})$/;
+var validChecksum2 = (token) => {
+  const match = CLASSIC_TOKEN.exec(token);
+  if (!match) {
+    return true;
+  }
+  const [, entropy, encodedChecksum] = match;
+  let crc = 4294967295;
+  for (let i = 0; i < entropy.length; i++) {
+    crc ^= entropy.charCodeAt(i);
+    for (let bit = 0; bit < 8; bit++) {
+      crc = crc & 1 ? crc >>> 1 ^ 3988292384 : crc >>> 1;
+    }
+  }
+  let checksum2 = 0;
+  for (let i = 0; i < encodedChecksum.length; i++) {
+    checksum2 = checksum2 * 62 + BASE62_ALPHABET.indexOf(encodedChecksum[i]);
+  }
+  return (crc ^ 4294967295) >>> 0 === checksum2;
+};
+var reportGitHubToken = (match, context2) => {
+  const type = match.groups?.type;
+  const typeName = typeMap.get(type);
+  if (!typeName) {
+    throw new Error("Unknown type:" + typeName);
+  }
+  if (context2.options.checkChecksum !== false && !validChecksum2(match.text)) {
+    return;
+  }
+  const allowedResults = (0, import_regexp_string_matcher12.matchPatterns)(match.text, context2.options.allows ?? []);
+  if (allowedResults.length > 0) {
+    return;
+  }
+  const t = context2.createTranslator(messages11);
+  context2.report({
+    message: t("GITHUB_TOKEN", {
+      KEY: match.text,
+      typeName
+    }),
+    range: match.range
+  });
+};
+var creator11 = {
+  messages: messages11,
+  meta: {
+    id: "@secretlint/secretlint-rule-github",
+    recommended: true,
+    type: "scanner",
+    supportedContentTypes: ["text"],
+    docs: {
+      url: "https://github.com/secretlint/secretlint/blob/HEAD/docs/rules/github.md"
+    }
+  },
+  patterns: [
+    {
+      // token length should be 40
+      // https://github.blog/2021-04-05-behind-githubs-new-authentication-token-formats/
+      pattern: new RegExp("(?<!\\p{L})(?<type>ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{36}(?![A-Za-z0-9_])", "gu"),
+      keywords: ["ghp_", "gho_", "ghu_", "ghs_", "ghr_"],
+      scope: "line",
+      report: reportGitHubToken
+    },
+    {
+      // fine-grained personal access tokens. FIXME: Format of the token is unclear
+      // https://github.com/community/community/discussions/36441#discussioncomment-4014190
+      pattern: new RegExp("(?<!\\p{L})(?<type>github_pat)_[A-Za-z0-9_]{82}(?![A-Za-z0-9_])", "gu"),
+      keywords: ["github_pat_"],
+      scope: "line",
+      report: reportGitHubToken
+    },
+    {
+      // new format: ghs_<AppID>_<JWT> (~520 chars, JWT contains three base64url segments separated by dots)
+      // https://github.blog/changelog/2026-04-24-notice-about-upcoming-new-format-for-github-app-installation-tokens/
+      pattern: new RegExp("(?<!\\p{L})(?<type>ghs)_[0-9]{1,20}_[A-Za-z0-9_-]{1,1000}\\.[A-Za-z0-9_-]{1,10000}\\.[A-Za-z0-9_-]{1,1000}(?![A-Za-z0-9_-])", "gu"),
+      keywords: ["ghs_"],
+      scope: "line",
+      report: reportGitHubToken
+    }
+  ]
+};
+
+// node_modules/@secretlint/core/module/builtin/rules/gitlab/index.js
+var import_regexp_string_matcher13 = __toESM(require_regexp_string_matcher(), 1);
+var messages12 = {
+  GITLAB_PERSONAL_ACCESS_TOKEN: {
+    en: (props) => `found GitLab Personal Access Token: ${props.KEY}`,
+    ja: (props) => `GitLab Personal Access Token\u304C\u898B\u3064\u304B\u308A\u307E\u3057\u305F: ${props.KEY}`
+  },
+  GITLAB_OAUTH_APPLICATION_SECRET: {
+    en: (props) => `found GitLab OAuth Application Secret: ${props.KEY}`,
+    ja: (props) => `GitLab OAuth Application Secret\u304C\u898B\u3064\u304B\u308A\u307E\u3057\u305F: ${props.KEY}`
+  },
+  GITLAB_DEPLOY_TOKEN: {
+    en: (props) => `found GitLab Deploy Token: ${props.KEY}`,
+    ja: (props) => `GitLab Deploy Token\u304C\u898B\u3064\u304B\u308A\u307E\u3057\u305F: ${props.KEY}`
+  },
+  GITLAB_RUNNER_AUTHENTICATION_TOKEN: {
+    en: (props) => `found GitLab Runner Authentication Token: ${props.KEY}`,
+    ja: (props) => `GitLab Runner Authentication Token\u304C\u898B\u3064\u304B\u308A\u307E\u3057\u305F: ${props.KEY}`
+  },
+  GITLAB_CI_JOB_TOKEN: {
+    en: (props) => `found GitLab CI/CD Job Token: ${props.KEY}`,
+    ja: (props) => `GitLab CI/CD Job Token\u304C\u898B\u3064\u304B\u308A\u307E\u3057\u305F: ${props.KEY}`
+  },
+  GITLAB_PIPELINE_TRIGGER_TOKEN: {
+    en: (props) => `found GitLab Pipeline Trigger Token: ${props.KEY}`,
+    ja: (props) => `GitLab Pipeline Trigger Token\u304C\u898B\u3064\u304B\u308A\u307E\u3057\u305F: ${props.KEY}`
+  },
+  GITLAB_FEED_TOKEN: {
+    en: (props) => `found GitLab Feed Token: ${props.KEY}`,
+    ja: (props) => `GitLab Feed Token\u304C\u898B\u3064\u304B\u308A\u307E\u3057\u305F: ${props.KEY}`
+  },
+  GITLAB_INCOMING_MAIL_TOKEN: {
+    en: (props) => `found GitLab Incoming Mail Token: ${props.KEY}`,
+    ja: (props) => `GitLab Incoming Mail Token\u304C\u898B\u3064\u304B\u308A\u307E\u3057\u305F: ${props.KEY}`
+  },
+  GITLAB_AGENT_TOKEN: {
+    en: (props) => `found GitLab Agent for Kubernetes Token: ${props.KEY}`,
+    ja: (props) => `GitLab Agent for Kubernetes Token\u304C\u898B\u3064\u304B\u308A\u307E\u3057\u305F: ${props.KEY}`
+  },
+  GITLAB_SCIM_TOKEN: {
+    en: (props) => `found GitLab SCIM Token: ${props.KEY}`,
+    ja: (props) => `GitLab SCIM Token\u304C\u898B\u3064\u304B\u308A\u307E\u3057\u305F: ${props.KEY}`
+  },
+  GITLAB_FEATURE_FLAGS_CLIENT_TOKEN: {
+    en: (props) => `found GitLab Feature Flags Client Token: ${props.KEY}`,
+    ja: (props) => `GitLab Feature Flags Client Token\u304C\u898B\u3064\u304B\u308A\u307E\u3057\u305F: ${props.KEY}`
+  }
+};
+var tokenTypes = [
+  {
+    messageId: "GITLAB_OAUTH_APPLICATION_SECRET",
+    keywords: ["gloas-"],
+    pattern: new RegExp("(?<!\\p{L})gloas-[A-Za-z0-9_-]{64}(?![A-Za-z0-9_-])", "gu")
+  },
+  {
+    messageId: "GITLAB_DEPLOY_TOKEN",
+    keywords: ["gldt-"],
+    pattern: new RegExp("(?<!\\p{L})gldt-[A-Za-z0-9_-]{20}(?![A-Za-z0-9_-])", "gu")
+  },
+  {
+    // "glrt-" is a runner created in the UI, and "glrtr-" is a runner created with a registration token.
+    // "t1_" and so on is the type of the runner.
+    messageId: "GITLAB_RUNNER_AUTHENTICATION_TOKEN",
+    keywords: ["glrt-", "glrtr-"],
+    pattern: new RegExp("(?<!\\p{L})glrtr?-(?:t\\d_)?(?:[A-Za-z0-9_-]{27,300}\\.(?:[0-9a-z]{2}\\.)?[0-9a-z]{9}|[A-Za-z0-9_-]{20})(?![A-Za-z0-9_-])", "gu")
+  },
+  {
+    messageId: "GITLAB_CI_JOB_TOKEN",
+    keywords: ["glcbt-"],
+    pattern: new RegExp("(?<!\\p{L})glcbt-[A-Za-z0-9]{1,5}_[A-Za-z0-9_-]{20}(?![A-Za-z0-9_-])", "gu")
+  },
+  {
+    messageId: "GITLAB_PIPELINE_TRIGGER_TOKEN",
+    keywords: ["glptt-"],
+    pattern: new RegExp("(?<!\\p{L})glptt-(?:[a-f0-9]{40}|[A-Za-z0-9_-]{20})(?![A-Za-z0-9_-])", "gu")
+  },
+  {
+    // The feed token of a user, or "{digest of the path}-{user id}" that is only for one feed
+    messageId: "GITLAB_FEED_TOKEN",
+    keywords: ["glft-"],
+    pattern: new RegExp("(?<!\\p{L})glft-(?:[a-f0-9]{64}-\\d{1,20}|[A-Za-z0-9_-]{20})(?![A-Za-z0-9_-])", "gu")
+  },
+  {
+    // A random 128-bit number in base 36, so it is 25 characters or a little shorter
+    messageId: "GITLAB_INCOMING_MAIL_TOKEN",
+    keywords: ["glimt-"],
+    pattern: new RegExp("(?<!\\p{L})glimt-[a-z0-9]{23,25}(?![A-Za-z0-9_-])", "gu")
+  },
+  {
+    messageId: "GITLAB_AGENT_TOKEN",
+    keywords: ["glagent-"],
+    pattern: new RegExp("(?<!\\p{L})glagent-(?:[A-Za-z0-9_-]{27,300}\\.(?:[0-9a-z]{2}\\.)?[0-9a-z]{9}|[A-Za-z0-9_-]{50})(?![A-Za-z0-9_-])", "gu")
+  },
+  {
+    messageId: "GITLAB_SCIM_TOKEN",
+    keywords: ["glsoat-"],
+    pattern: new RegExp("(?<!\\p{L})glsoat-[A-Za-z0-9_-]{20}(?![A-Za-z0-9_-])", "gu")
+  },
+  {
+    messageId: "GITLAB_FEATURE_FLAGS_CLIENT_TOKEN",
+    keywords: ["glffct-"],
+    pattern: new RegExp("(?<!\\p{L})glffct-[A-Za-z0-9_-]{20}(?![A-Za-z0-9_-])", "gu")
+  }
+];
+var creator12 = {
+  messages: messages12,
+  meta: {
+    id: "@secretlint/secretlint-rule-gitlab",
+    recommended: true,
+    type: "scanner",
+    supportedContentTypes: ["text"],
+    docs: {
+      url: "https://github.com/secretlint/secretlint/blob/HEAD/docs/rules/gitlab.md"
+    }
+  },
+  patterns: [
+    {
+      // GitLab Personal Access Token
+      // Prefix `glpat-` followed by 20–128 characters.
+      // Standard PATs are a fixed 20 characters. Routable tokens extend up to ~38 characters with a dot-suffix.
+      // - https://docs.gitlab.com/security/tokens/
+      // - https://docs.github.com/en/code-security/secret-scanning/introduction/supported-secret-scanning-patterns
+      pattern: new RegExp("(?<!\\p{L})glpat-[A-Za-z0-9_-]{20,128}(?![A-Za-z0-9_-])", "gu"),
+      keywords: ["glpat-"],
+      scope: "line",
+      report(match, context2) {
+        const allowedResults = (0, import_regexp_string_matcher13.matchPatterns)(match.text, context2.options.allows ?? []);
+        if (allowedResults.length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages12);
+        context2.report({
+          message: t("GITLAB_PERSONAL_ACCESS_TOKEN", {
+            KEY: match.text
+          }),
+          range: match.range
+        });
+      }
+    },
+    ...tokenTypes.map(({ messageId, keywords, pattern }) => {
+      return {
+        pattern,
+        keywords,
+        scope: "line",
+        report(match, context2) {
+          if ((0, import_regexp_string_matcher13.matchPatterns)(match.text, context2.options.allows ?? []).length > 0) {
+            return;
+          }
+          const t = context2.createTranslator(messages12);
+          context2.report({
+            message: t(messageId, { KEY: match.text }),
+            range: match.range
+          });
+        }
+      };
+    })
+  ]
+};
+
+// node_modules/@secretlint/core/module/builtin/rules/grafana/index.js
+var import_regexp_string_matcher14 = __toESM(require_regexp_string_matcher(), 1);
+var messages13 = {
+  GRAFANA_CLOUD_API_TOKEN: {
+    en: (props) => `found Grafana Cloud API token: ${props.TOKEN}`,
+    ja: (props) => `Grafana Cloud API \u30C8\u30FC\u30AF\u30F3: ${props.TOKEN} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  GRAFANA_SERVICE_ACCOUNT_TOKEN: {
+    en: (props) => `found Grafana Service Account token: ${props.TOKEN}`,
+    ja: (props) => `Grafana Service Account \u30C8\u30FC\u30AF\u30F3: ${props.TOKEN} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  }
+};
+var creator13 = {
+  messages: messages13,
+  meta: {
+    id: "@secretlint/secretlint-rule-grafana",
+    recommended: true,
+    type: "scanner",
+    supportedContentTypes: ["text"],
+    docs: {
+      url: "https://github.com/secretlint/secretlint/blob/HEAD/docs/rules/grafana.md"
+    }
+  },
+  patterns: [
+    {
+      // Grafana Cloud API token
+      // Prefix: `glc_`, followed by base64-encoded JWT content.
+      // Real tokens start with `glc_eyJ` (the base64 prefix of `{"`).
+      // https://grafana.com/docs/grafana-cloud/account-management/authentication-and-permissions/api-keys/
+      pattern: new RegExp("(?<!\\p{L})glc_[A-Za-z0-9+/]{32,400}={0,2}(?![A-Za-z0-9+/=])", "gu"),
+      keywords: ["glc_"],
+      scope: "line",
+      report(match, context2) {
+        const allowedResults = (0, import_regexp_string_matcher14.matchPatterns)(match.text, context2.options.allows ?? []);
+        if (allowedResults.length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages13);
+        context2.report({
+          message: t("GRAFANA_CLOUD_API_TOKEN", {
+            TOKEN: match.text
+          }),
+          range: match.range
+        });
+      }
+    },
+    {
+      // Grafana Service Account token
+      // Prefix: `glsa_`, followed by 32 alphanumeric characters, an
+      // underscore, and an 8-character hex checksum.
+      // https://grafana.com/docs/grafana/latest/administration/service-accounts/
+      pattern: new RegExp("(?<!\\p{L})glsa_[A-Za-z0-9]{32}_[A-Fa-f0-9]{8}(?![A-Fa-f0-9])", "gu"),
+      keywords: ["glsa_"],
+      scope: "line",
+      report(match, context2) {
+        const allowedResults = (0, import_regexp_string_matcher14.matchPatterns)(match.text, context2.options.allows ?? []);
+        if (allowedResults.length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages13);
+        context2.report({
+          message: t("GRAFANA_SERVICE_ACCOUNT_TOKEN", {
+            TOKEN: match.text
+          }),
+          range: match.range
+        });
+      }
+    }
+  ]
+};
+
+// node_modules/@secretlint/core/module/builtin/rules/openai/index.js
+var import_regexp_string_matcher15 = __toESM(require_regexp_string_matcher(), 1);
+var messages14 = {
+  OPENAI_TOKEN: {
+    en: (props) => `found OpenAI API token: ${props.TOKEN}`,
+    ja: (props) => `OpenAI API \u30C8\u30FC\u30AF\u30F3: ${props.TOKEN} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  }
+};
+var creator14 = {
+  messages: messages14,
+  meta: {
+    id: "@secretlint/secretlint-rule-openai",
+    recommended: true,
+    type: "scanner",
+    supportedContentTypes: ["text"],
+    docs: {
+      url: "https://github.com/secretlint/secretlint/blob/HEAD/docs/rules/openai.md"
+    }
+  },
+  patterns: [
+    {
+      // This pattern has no `(?<!...)` / `(?!...)` boundaries on purpose, unlike the other rules.
+      // `T3BlbkFJ` at a fixed position already prevents accidental matches, and boundaries miss real keys,
+      // such as `\nsk-...` in a JSON string, `openai_sk-...`, and `<!--sk-proj-...-->`.
+      pattern: /sk-(?:proj|svcacct|admin)-(?:[A-Za-z0-9_-]{74}|[A-Za-z0-9_-]{58})T3BlbkFJ(?:[A-Za-z0-9_-]{74}|[A-Za-z0-9_-]{58})\b|sk-[a-zA-Z0-9]{20}T3BlbkFJ[a-zA-Z0-9]{20}/g,
+      keywords: ["T3BlbkFJ"],
+      scope: "line",
+      report(match, context2) {
+        const allowedResults = (0, import_regexp_string_matcher15.matchPatterns)(match.text, context2.options.allows ?? []);
+        if (allowedResults.length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages14);
+        context2.report({
+          message: t("OPENAI_TOKEN", {
+            TOKEN: match.text
+          }),
+          range: match.range
+        });
+      }
+    }
+  ]
+};
+
+// node_modules/@secretlint/core/module/builtin/rules/anthropic/index.js
+var import_regexp_string_matcher16 = __toESM(require_regexp_string_matcher(), 1);
+var messages15 = {
+  ANTHROPIC_API_KEY: {
+    en: (props) => `found Anthropic Claude API key: ${props.KEY}`,
+    ja: (props) => `Anthropic Claude API \u30AD\u30FC: ${props.KEY} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  ANTHROPIC_ADMIN_API_KEY: {
+    en: (props) => `found Anthropic Admin API key: ${props.KEY}`,
+    ja: (props) => `Anthropic Admin API \u30AD\u30FC: ${props.KEY} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  ANTHROPIC_OAUTH_TOKEN: {
+    en: (props) => `found Anthropic OAuth token: ${props.TOKEN}`,
+    ja: (props) => `Anthropic\u306EOAuth\u30C8\u30FC\u30AF\u30F3: ${props.TOKEN} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  ANTHROPIC_OAUTH_CLIENT_SECRET: {
+    en: (props) => `found Anthropic OAuth client secret: ${props.SECRET}`,
+    ja: (props) => `Anthropic\u306EOAuth\u30AF\u30E9\u30A4\u30A2\u30F3\u30C8\u30B7\u30FC\u30AF\u30EC\u30C3\u30C8: ${props.SECRET} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  }
+};
+var creator15 = {
+  messages: messages15,
+  meta: {
+    id: "@secretlint/secretlint-rule-anthropic",
+    recommended: true,
+    type: "scanner",
+    supportedContentTypes: ["text"],
+    docs: {
+      url: "https://github.com/secretlint/secretlint/blob/HEAD/docs/rules/anthropic.md"
+    }
+  },
+  patterns: [
+    {
+      // Anthropic Claude API keys patterns:
+      // - sk-ant-api03-... (original format) - 13 chars prefix
+      // - sk-ant-api04-... (newer format) - 13 chars prefix
+      // Example format: sk-ant-api03-<93 base64url chars>AA (108 chars total)
+      // Breakdown: prefix(13) + middle(93) + suffix(2) = 108 chars
+      // Pattern: sk-ant-api0[3-4]- + base64-like characters (exactly 93 chars) + ending with AA
+      // https://docs.anthropic.com/en/api/overview
+      // https://docs.anthropic.com/en/api/admin-api/apikeys/get-api-key
+      // https://docs.gitguardian.com/secrets-detection/secrets-detection-engine/detectors/specifics/claude_api_key
+      pattern: new RegExp("(?<!\\p{L})sk-ant-api0\\d-[A-Za-z0-9_-]{90,128}AA(?![A-Za-z0-9_-])", "gu"),
+      keywords: ["sk-ant-api0"],
+      scope: "line",
+      report(match, context2) {
+        const allowedResults = (0, import_regexp_string_matcher16.matchPatterns)(match.text, context2.options.allows ?? []);
+        if (allowedResults.length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages15);
+        context2.report({
+          message: t("ANTHROPIC_API_KEY", {
+            KEY: match.text
+          }),
+          range: match.range
+        });
+      }
+    },
+    {
+      // Anthropic Admin API keys: "sk-ant-admin01-" + 93 base64url characters + "AA".
+      // The official document only says that the key starts with "sk-ant-admin".
+      // The length is the same as the one of the API keys above, and GitHub secret scanning supports the key (anthropic_admin_api_key).
+      // https://platform.claude.com/docs/en/manage-claude/admin-api
+      // https://github.com/gitleaks/gitleaks/blob/5f6ec56cfa6f8c67648d863582c7ae2f206d5c1c/cmd/generate/config/rules/anthropic.go
+      pattern: new RegExp("(?<!\\p{L})sk-ant-admin\\d{2}-[A-Za-z0-9_-]{90,128}AA(?![A-Za-z0-9_-])", "gu"),
+      keywords: ["sk-ant-admin"],
+      scope: "line",
+      report(match, context2) {
+        if ((0, import_regexp_string_matcher16.matchPatterns)(match.text, context2.options.allows ?? []).length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages15);
+        context2.report({
+          message: t("ANTHROPIC_ADMIN_API_KEY", { KEY: match.text }),
+          range: match.range
+        });
+      }
+    },
+    {
+      // Anthropic OAuth access tokens ("sk-ant-oat01-") and refresh tokens ("sk-ant-ort01-"), such as the ones of Claude Code: 93 base64url characters + "AA".
+      // The official document says "sk-ant-oat01-". The length and "AA" are the same as the ones of the API keys above.
+      // GitHub secret scanning supports both (anthropic_oauth_access_token, anthropic_oauth_refresh_token).
+      // https://platform.claude.com/docs/en/manage-claude/wif-reference
+      pattern: new RegExp("(?<!\\p{L})sk-ant-o[ar]t\\d{2}-[A-Za-z0-9_-]{90,128}AA(?![A-Za-z0-9_-])", "gu"),
+      keywords: ["sk-ant-oat", "sk-ant-ort"],
+      scope: "line",
+      report(match, context2) {
+        if ((0, import_regexp_string_matcher16.matchPatterns)(match.text, context2.options.allows ?? []).length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages15);
+        context2.report({
+          message: t("ANTHROPIC_OAUTH_TOKEN", { TOKEN: match.text }),
+          range: match.range
+        });
+      }
+    },
+    {
+      // Anthropic OAuth client secrets: "sk-ant-ocs01-" + 93 base64url characters + "AA".
+      // The official document does not have the format. It was checked with a revoked secret that the Claude Console created.
+      // GitHub secret scanning supports it (anthropic_oauth_client_secret).
+      // https://platform.claude.com/docs/en/manage-claude/oauth-apps/sign-in-with-claude-setup
+      pattern: new RegExp("(?<!\\p{L})sk-ant-ocs\\d{2}-[A-Za-z0-9_-]{90,128}AA(?![A-Za-z0-9_-])", "gu"),
+      keywords: ["sk-ant-ocs"],
+      scope: "line",
+      report(match, context2) {
+        if ((0, import_regexp_string_matcher16.matchPatterns)(match.text, context2.options.allows ?? []).length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages15);
+        context2.report({
+          message: t("ANTHROPIC_OAUTH_CLIENT_SECRET", { SECRET: match.text }),
+          range: match.range
+        });
+      }
+    }
+  ]
+};
+
+// node_modules/@secretlint/core/module/builtin/rules/groq/index.js
+var import_regexp_string_matcher17 = __toESM(require_regexp_string_matcher(), 1);
+var messages16 = {
+  GROQ_API_KEY: {
+    en: (props) => `found Groq API key: ${props.KEY}`,
+    ja: (props) => `Groq API \u30AD\u30FC: ${props.KEY} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  }
+};
+var creator16 = {
+  messages: messages16,
+  meta: {
+    id: "@secretlint/secretlint-rule-groq",
+    recommended: true,
+    type: "scanner",
+    supportedContentTypes: ["text"],
+    docs: {
+      url: "https://github.com/secretlint/secretlint/blob/HEAD/docs/rules/groq.md"
+    }
+  },
+  patterns: [
+    {
+      // Groq API keys format:
+      // - Prefix "gsk_" followed by exactly 52 alphanumeric characters
+      // References:
+      // - https://console.groq.com/docs/quickstart
+      // - https://docs.github.com/en/code-security/secret-scanning/introduction/supported-secret-scanning-patterns
+      // - https://github.com/trufflesecurity/trufflehog/blob/569617c80dc8c8d805d229e3cf1ef3db4f930c5a/pkg/detectors/groq/groq.go
+      pattern: new RegExp("(?<!\\p{L})gsk_[a-zA-Z0-9]{52}(?![a-zA-Z0-9])", "gu"),
+      keywords: ["gsk_"],
+      scope: "line",
+      report(match, context2) {
+        const allowedResults = (0, import_regexp_string_matcher17.matchPatterns)(match.text, context2.options.allows ?? []);
+        if (allowedResults.length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages16);
+        context2.report({
+          message: t("GROQ_API_KEY", {
+            KEY: match.text
+          }),
+          range: match.range
+        });
+      }
+    }
+  ]
+};
+
+// node_modules/@secretlint/core/module/builtin/rules/huggingface/index.js
+var import_regexp_string_matcher18 = __toESM(require_regexp_string_matcher(), 1);
+var messages17 = {
+  HUGGINGFACE_USER_ACCESS_TOKEN: {
+    en: (props) => `found Hugging Face User Access Token: ${props.TOKEN}`,
+    ja: (props) => `Hugging Face User Access Token: ${props.TOKEN} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  }
+};
+var creator17 = {
+  messages: messages17,
+  meta: {
+    id: "@secretlint/secretlint-rule-huggingface",
+    recommended: true,
+    type: "scanner",
+    supportedContentTypes: ["text"],
+    docs: {
+      url: "https://github.com/secretlint/secretlint/blob/HEAD/docs/rules/huggingface.md"
+    }
+  },
+  patterns: [
+    {
+      // Hugging Face User Access Token format:
+      // - Prefix: `hf_`
+      // - Body: exactly 34 alphabetic characters (a-z, A-Z)
+      // References:
+      // - https://huggingface.co/docs/hub/security-tokens
+      // - https://github.com/gitleaks/gitleaks
+      pattern: new RegExp("(?<!\\p{L})hf_[a-zA-Z]{34}(?![a-zA-Z])", "gu"),
+      keywords: ["hf_"],
+      scope: "line",
+      report(match, context2) {
+        const allowedResults = (0, import_regexp_string_matcher18.matchPatterns)(match.text, context2.options.allows ?? []);
+        if (allowedResults.length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages17);
+        context2.report({
+          message: t("HUGGINGFACE_USER_ACCESS_TOKEN", {
+            TOKEN: match.text
+          }),
+          range: match.range
+        });
+      }
+    }
+  ]
+};
+
+// node_modules/@secretlint/core/module/builtin/rules/linear/index.js
+var import_regexp_string_matcher19 = __toESM(require_regexp_string_matcher(), 1);
+var messages18 = {
+  LINEAR_API_TOKEN: {
+    en: (props) => `found linear api token: ${props.ID}`,
+    ja: (props) => `linear api token: ${props.ID} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  LINEAR_OAUTH_ACCESS_TOKEN: {
+    en: (props) => `found Linear OAuth access token: ${props.TOKEN}`,
+    ja: (props) => `Linear\u306EOAuth\u30A2\u30AF\u30BB\u30B9\u30C8\u30FC\u30AF\u30F3: ${props.TOKEN} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  }
+};
+var creator18 = {
+  messages: messages18,
+  meta: {
+    id: "@secretlint/secretlint-rule-linear",
+    recommended: true,
+    type: "scanner",
+    supportedContentTypes: ["text"],
+    docs: {
+      url: "https://github.com/secretlint/secretlint/blob/HEAD/docs/rules/linear.md"
+    }
+  },
+  patterns: [
+    {
+      pattern: new RegExp("(?<!\\p{L})lin_api_[a-zA-Z0-9_]{32,128}(?![a-zA-Z0-9_])", "gu"),
+      keywords: ["lin_api_"],
+      scope: "line",
+      report(match, context2) {
+        const allowedResults = (0, import_regexp_string_matcher19.matchPatterns)(match.text, context2.options.allows ?? []);
+        if (allowedResults.length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages18);
+        context2.report({
+          message: t("LINEAR_API_TOKEN", {
+            ID: match.text
+          }),
+          range: match.range
+        });
+      }
+    },
+    {
+      // Linear OAuth access tokens. The official document says the prefix, and does not say the length.
+      // https://linear.app/changelog/2021-08-19-github-secret-scanning
+      pattern: new RegExp("(?<!\\p{L})lin_oauth_[a-zA-Z0-9_]{32,128}(?![a-zA-Z0-9_])", "gu"),
+      keywords: ["lin_oauth_"],
+      scope: "line",
+      report(match, context2) {
+        if ((0, import_regexp_string_matcher19.matchPatterns)(match.text, context2.options.allows ?? []).length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages18);
+        context2.report({
+          message: t("LINEAR_OAUTH_ACCESS_TOKEN", { TOKEN: match.text }),
+          range: match.range
+        });
+      }
+    }
+  ]
+};
+
+// node_modules/@secretlint/core/module/builtin/rules/notion/index.js
+var import_regexp_string_matcher20 = __toESM(require_regexp_string_matcher(), 1);
+var messages19 = {
+  NOTION_INTEGRATION_TOKEN: {
+    en: (props) => `found Notion integration token: ${props.TOKEN}`,
+    ja: (props) => `Notion integration \u30C8\u30FC\u30AF\u30F3: ${props.TOKEN} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  }
+};
+var creator19 = {
+  messages: messages19,
+  meta: {
+    id: "@secretlint/secretlint-rule-notion",
+    recommended: true,
+    type: "scanner",
+    supportedContentTypes: ["text"],
+    docs: {
+      url: "https://github.com/secretlint/secretlint/blob/HEAD/docs/rules/notion.md"
+    }
+  },
+  patterns: [
+    {
+      /**
+       * Notion Integration Token (new format introduced September 2024).
+       *
+       * Structure: `ntn_` prefix + 11 digits + 35 alphanumeric characters (46 chars after prefix).
+       * The legacy `secret_` prefix is intentionally NOT detected here because it is too
+       * generic and prone to false positives.
+       *
+       * References:
+       * - https://developers.notion.com/changelog (API token prefix transition)
+       * - https://docs.github.com/en/code-security/secret-scanning/introduction/supported-secret-scanning-patterns
+       * - https://github.com/gitleaks/gitleaks/blob/5f6ec56cfa6f8c67648d863582c7ae2f206d5c1c/config/gitleaks.toml (notion-api-token)
+       *
+       * Note: Notion warns that the token format may change, so this pattern may need
+       * to be revisited if a future format is introduced.
+       */
+      pattern: new RegExp("(?<!\\p{L})ntn_[0-9]{11}[A-Za-z0-9]{35}(?![A-Za-z0-9])", "gu"),
+      keywords: ["ntn_"],
+      scope: "line",
+      report(match, context2) {
+        const allowedResults = (0, import_regexp_string_matcher20.matchPatterns)(match.text, context2.options.allows ?? []);
+        if (allowedResults.length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages19);
+        context2.report({
+          message: t("NOTION_INTEGRATION_TOKEN", {
+            TOKEN: match.text
+          }),
+          range: match.range
+        });
+      }
+    }
+  ]
+};
+
+// node_modules/@secretlint/core/module/builtin/rules/1password/index.js
+var import_regexp_string_matcher21 = __toESM(require_regexp_string_matcher(), 1);
+var messages20 = {
+  OPS_TOKEN: {
+    en: (props) => `found 1Password Service Account token: ${props.TOKEN}`,
+    ja: (props) => `1Password Service Account: ${props.TOKEN} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  }
+};
+var is1PasswordServiceAccountToken = (base64String) => {
+  try {
+    const jsonString = atob(base64String.replace(/-/g, "+").replace(/_/g, "/"));
+    const json = JSON.parse(jsonString);
+    return typeof json === "object" && json !== null;
+  } catch {
+    return false;
+  }
+};
+var creator20 = {
+  messages: messages20,
+  meta: {
+    id: "@secretlint/secretlint-rule-1password",
+    recommended: true,
+    type: "scanner",
+    supportedContentTypes: ["text"],
+    docs: {
+      url: "https://github.com/secretlint/secretlint/blob/HEAD/docs/rules/1password.md"
+    }
+  },
+  patterns: [
+    {
+      // 1Password Service Account format is `ops_<base64>`
+      // https://developer.1password.com/docs/service-accounts/security/
+      // It will be like ops_{"email":"ejwe64qmlxhri@1passwordserviceaccounts.lcl","muk":{"alg":"A256GCM","ext":true,"k":"M8VPfIc8VEfThcMXLaKCKF8sMh5JMZsPAtu92fQNb-o","key_ops":["encrypt","decrypt"],"kty":"oct","kid":"mp"},"secretKey":"A3-C4ZJMN-PQTZTL-HGL84-G64M7-KVZRN-4ZVP6","srpX":"870d67a9e626625d9e368507804c9c32e661c57e7e558778291bf29d5a279ae1","signInAddress":"gotham.b5local.com:4000","userAuth":{"method":"SRPg-4096","alg":"PBES2g-HS256","iterations":100000,"salt":"FMRUPiyrN4Xf_8Hoh6YRXQ"}}
+      // This regexp match `ops_{...}` pattern
+      pattern: new RegExp("(?<!\\p{L})ops_(ey[A-Za-z0-9+/=]{100,1280}fQ={0,2})(?![A-Za-z0-9+/=])", "gu"),
+      keywords: ["ops_"],
+      scope: "line",
+      report(match, context2) {
+        const base64String = match.captures[1] ?? "";
+        if (!is1PasswordServiceAccountToken(base64String)) {
+          return;
+        }
+        const allowedResults = (0, import_regexp_string_matcher21.matchPatterns)(match.text, context2.options.allows ?? []);
+        if (allowedResults.length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages20);
+        context2.report({
+          message: t("OPS_TOKEN", {
+            TOKEN: match.text
+          }),
+          range: match.range
+        });
+      }
+    }
+  ]
+};
+
+// node_modules/@secretlint/core/module/builtin/rules/database-connection-string/index.js
+var import_regexp_string_matcher22 = __toESM(require_regexp_string_matcher(), 1);
+var messages21 = {
+  MongoDBConnection: {
+    en: (props) => `found MongoDB connection string: ${props.URI}`,
+    ja: (props) => `MongoDB\u63A5\u7D9A\u6587\u5B57\u5217: ${props.URI} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  MySQLConnection: {
+    en: (props) => `found MySQL connection string: ${props.URI}`,
+    ja: (props) => `MySQL\u63A5\u7D9A\u6587\u5B57\u5217: ${props.URI} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  PostgreSQLConnection: {
+    en: (props) => `found PostgreSQL connection string: ${props.URI}`,
+    ja: (props) => `PostgreSQL\u63A5\u7D9A\u6587\u5B57\u5217: ${props.URI} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  }
+};
+var BUILTIN_IGNORED_PATTERNS2 = [
+  "password",
+  "username",
+  "secret",
+  "mypassword",
+  "myusername",
+  "root",
+  "admin",
+  "user",
+  "pass",
+  "{password}",
+  "${password}",
+  "{{password}}",
+  "{username}",
+  "${username}",
+  "{{username}}",
+  "YOUR_PASSWORD",
+  "YOUR_USERNAME",
+  "REPLACE_WITH_PASSWORD"
+];
+function isVariableLikeString2(str) {
+  const variablePatterns = [
+    /\$\{[^}]{1,50}\}/,
+    // ${var}
+    /\{\{[^}]{1,50}\}\}/,
+    // {{var}}
+    /\{[^}]{1,50}\}/,
+    // {var}
+    /%[A-Z_]{1,30}%/,
+    // %VAR%
+    /\$[A-Z_]{1,30}/,
+    // $VAR
+    /\$\([^)]{1,50}\)/,
+    // $(var)
+    /^\$[a-z_][a-z0-9_]{0,30}$/i
+    // $var
+  ];
+  return variablePatterns.some((pattern) => pattern.test(str));
+}
+var BRACKET_PLACEHOLDER_PATTERN = /^(?:\[[^\]]{1,100}\]|<[^>]{1,100}>|\*\*[^*]{1,100}\*\*)$/;
+var MASKED_PATTERN = /^[*•.]{3,}$/;
+var PLACEHOLDER_WORDS_PATTERN = /^(?:(?:your|my|the|some|new|db|database|test|dev|local|user|app|root|admin|postgres|mysql|mongo|example|sample|dummy|strong|secure|super|change|me|replace|with|insert|enter|here|password|passwd|pass|pwd|secret|placeholder)[-_]?)+$/i;
+var PLACEHOLDER_MAIN_WORD_PATTERN = /pass|pwd|secret|placeholder|your|changeme|change[-_]me/i;
+function isPlaceholder(password) {
+  return BRACKET_PLACEHOLDER_PATTERN.test(password) || MASKED_PATTERN.test(password) || PLACEHOLDER_MAIN_WORD_PATTERN.test(password) && PLACEHOLDER_WORDS_PATTERN.test(password);
+}
+var LOOPBACK_HOST_PATTERN = /^(?:localhost|127(?:\.\d{1,3}){3}|0\.0\.0\.0|\[::1\]|host\.docker\.internal)$/i;
+var SINGLE_LABEL_HOST_PATTERN = /^[a-z0-9_-]+$/i;
+var RESERVED_DOMAIN_PATTERN = /\.(?:test|example|invalid|localhost)\.?$|(?:^|\.)example\.(?:com|net|org)\.?$/i;
+var MAX_HOST_LENGTH = 100;
+var BRACKET_HOST_LIST_PATTERN = /^\[([^[\]]*[g-z,][^[\]]*)\]/i;
+var HOST_OPTION_PATTERN = /(?:^|[&;])host(?:addr)?=/i;
+var CLOSING_QUOTE_PATTERN = /["'`](?=[,;:)\]}>\\]|$)/;
+var HOST_WITHOUT_PORT_PATTERN = /^(?:\{\{[^}]*\}\}|\$?\{[^}]*\}|\$\([^)]*\)|\$(?![{(])|[^:{$])+/;
+function isLocalOrPlaceholderHost(hosts, options) {
+  if (hosts.length >= MAX_HOST_LENGTH)
+    return false;
+  const ownOptions = options.split(CLOSING_QUOTE_PATTERN, 1)[0] ?? "";
+  if (HOST_OPTION_PATTERN.test(ownOptions))
+    return false;
+  const ownHosts = hosts.split(CLOSING_QUOTE_PATTERN, 1)[0] ?? "";
+  const hostList = ownHosts.slice(ownHosts.lastIndexOf("@") + 1);
+  return (BRACKET_HOST_LIST_PATTERN.exec(hostList)?.[1] ?? hostList).split(",").every((host) => {
+    const name = /^(?:\[[0-9a-f:.]+\]|[^:"'`,;)\]}<>\\]+)/i.exec(host)?.[0] ?? "";
+    return LOOPBACK_HOST_PATTERN.test(name) || SINGLE_LABEL_HOST_PATTERN.test(name) || RESERVED_DOMAIN_PATTERN.test(name) || isVariableLikeString2(HOST_WITHOUT_PORT_PATTERN.exec(host)?.[0] ?? "");
+  });
+}
+function isLikelyRealCredential(username, password) {
+  if (username === password)
+    return false;
+  if (password.length < 4)
+    return false;
+  if (isVariableLikeString2(password))
+    return false;
+  const passwordLower = password.toLowerCase();
+  if (BUILTIN_IGNORED_PATTERNS2.some((pattern) => passwordLower === pattern.toLowerCase())) {
+    return false;
+  }
+  if (username.includes("[^") || password.includes("[^"))
+    return false;
+  if (isPlaceholder(password))
+    return false;
+  if (/^(.)\1{3,}$/.test(password))
+    return false;
+  return true;
+}
+var createReport = (messageId) => {
+  return (match, context2) => {
+    const username = match.groups?.username;
+    const password = match.groups?.password;
+    const host = match.groups?.host;
+    if (!username || !password)
+      return;
+    if (!isLikelyRealCredential(username, password))
+      return;
+    if (host && isLocalOrPlaceholderHost(host, match.groups?.options ?? ""))
+      return;
+    const allowedResults = (0, import_regexp_string_matcher22.matchPatterns)(match.text, context2.options.allows ?? []);
+    if (allowedResults.length > 0) {
+      return;
+    }
+    const t = context2.createTranslator(messages21);
+    context2.report({
+      message: t(messageId, {
+        URI: match.text
+      }),
+      range: match.range
+    });
+  };
+};
+var creator21 = {
+  messages: messages21,
+  meta: {
+    id: "@secretlint/secretlint-rule-database-connection-string",
+    recommended: true,
+    type: "scanner",
+    supportedContentTypes: ["text"],
+    docs: {
+      url: "https://github.com/secretlint/secretlint/blob/HEAD/docs/rules/database-connection-string.md"
+    }
+  },
+  patterns: [
+    {
+      // MongoDB URI patterns: mongodb:// and mongodb+srv://
+      // Captures: mongodb://[username:password@]host[:port][/database][?options]
+      // Using possessive quantifiers to prevent ReDoS
+      pattern: /mongodb(?:\+srv)?:\/\/(?:(?<username>[^:\/\s]{1,100}):(?<password>[^@\/\s]{1,200})@)?(?<host>[^\/\s?]{1,100})(?:\/(?<database>[^?\s]{0,100}))?(?:\?(?<options>[^\s]{0,500}))?/gi,
+      keywords: ["mongodb://", "mongodb+srv://"],
+      scope: "line",
+      report: createReport("MongoDBConnection")
+    },
+    {
+      // MySQL URI patterns: jdbc:mysql://, mysql://, mysqlx://
+      // Using possessive quantifiers to prevent ReDoS
+      pattern: /(?:jdbc:)?mysql(?:x)?:\/\/(?:(?<username>[^:\/\s]{1,100}):(?<password>[^@\/\s]{1,200})@)?(?<host>[^\/\s?]{1,100})(?:\/(?<database>[^?\s]{0,100}))?(?:\?(?<options>[^\s]{0,500}))?/gi,
+      keywords: ["mysql://", "mysqlx://"],
+      scope: "line",
+      report: createReport("MySQLConnection")
+    },
+    {
+      // PostgreSQL URI patterns: postgresql://, postgres://
+      // Using possessive quantifiers to prevent ReDoS
+      pattern: /postgres(?:ql)?:\/\/(?:(?<username>[^:\/\s]{1,100}):(?<password>[^@\/\s]{1,200})@)?(?<host>[^\/\s?]{1,100})(?:\/(?<database>[^?\s]{0,100}))?(?:\?(?<options>[^\s]{0,500}))?/gi,
+      keywords: ["postgres://", "postgresql://"],
+      scope: "line",
+      report: createReport("PostgreSQLConnection")
+    }
+  ]
+};
+
+// node_modules/@secretlint/core/module/builtin/rules/hashicorp-vault/index.js
+var import_regexp_string_matcher23 = __toESM(require_regexp_string_matcher(), 1);
+var messages22 = {
+  HASHICORP_VAULT_SERVICE_TOKEN: {
+    en: (props) => `found HashiCorp Vault service token: ${props.TOKEN}`,
+    ja: (props) => `HashiCorp Vault service token: ${props.TOKEN} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  HASHICORP_VAULT_BATCH_TOKEN: {
+    en: (props) => `found HashiCorp Vault batch token: ${props.TOKEN}`,
+    ja: (props) => `HashiCorp Vault batch token: ${props.TOKEN} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  HASHICORP_VAULT_RECOVERY_TOKEN: {
+    en: (props) => `found HashiCorp Vault recovery token: ${props.TOKEN}`,
+    ja: (props) => `HashiCorp Vault recovery token: ${props.TOKEN} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  }
+};
+var serviceTokenPattern = new RegExp("(?<!\\p{L})hvs\\.[A-Za-z0-9_-]{90,120}(?![A-Za-z0-9_-])", "gu");
+var batchTokenPattern = new RegExp("(?<!\\p{L})hvb\\.[A-Za-z0-9_-]{138,300}(?![A-Za-z0-9_-])", "gu");
+var recoveryTokenPattern = new RegExp("(?<!\\p{L})hvr\\.[A-Za-z0-9_-]{90,120}(?![A-Za-z0-9_-])", "gu");
+var creator22 = {
+  messages: messages22,
+  meta: {
+    id: "@secretlint/secretlint-rule-hashicorp-vault",
+    recommended: true,
+    type: "scanner",
+    supportedContentTypes: ["text"],
+    docs: {
+      url: "https://github.com/secretlint/secretlint/blob/HEAD/docs/rules/hashicorp-vault.md"
+    }
+  },
+  patterns: [
+    {
+      pattern: serviceTokenPattern,
+      keywords: ["hvs."],
+      scope: "line",
+      report(match, context2) {
+        const allowedResults = (0, import_regexp_string_matcher23.matchPatterns)(match.text, context2.options.allows ?? []);
+        if (allowedResults.length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages22);
+        context2.report({
+          message: t("HASHICORP_VAULT_SERVICE_TOKEN", {
+            TOKEN: match.text
+          }),
+          range: match.range
+        });
+      }
+    },
+    {
+      pattern: batchTokenPattern,
+      keywords: ["hvb."],
+      scope: "line",
+      report(match, context2) {
+        const allowedResults = (0, import_regexp_string_matcher23.matchPatterns)(match.text, context2.options.allows ?? []);
+        if (allowedResults.length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages22);
+        context2.report({
+          message: t("HASHICORP_VAULT_BATCH_TOKEN", {
+            TOKEN: match.text
+          }),
+          range: match.range
+        });
+      }
+    },
+    {
+      pattern: recoveryTokenPattern,
+      keywords: ["hvr."],
+      scope: "line",
+      report(match, context2) {
+        const allowedResults = (0, import_regexp_string_matcher23.matchPatterns)(match.text, context2.options.allows ?? []);
+        if (allowedResults.length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages22);
+        context2.report({
+          message: t("HASHICORP_VAULT_RECOVERY_TOKEN", {
+            TOKEN: match.text
+          }),
+          range: match.range
+        });
+      }
+    }
+  ]
+};
+
+// node_modules/@secretlint/core/module/builtin/rules/vercel/index.js
+var import_regexp_string_matcher24 = __toESM(require_regexp_string_matcher(), 1);
+var messages23 = {
+  VERCEL_PERSONAL_ACCESS_TOKEN: {
+    en: (props) => `found Vercel personal access token: ${props.ID}`,
+    ja: (props) => `Vercel personal access token: ${props.ID} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  VERCEL_INTEGRATION_TOKEN: {
+    en: (props) => `found Vercel integration token: ${props.ID}`,
+    ja: (props) => `Vercel integration token: ${props.ID} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  VERCEL_APP_ACCESS_TOKEN: {
+    en: (props) => `found Vercel app access token: ${props.ID}`,
+    ja: (props) => `Vercel app access token: ${props.ID} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  VERCEL_APP_REFRESH_TOKEN: {
+    en: (props) => `found Vercel app refresh token: ${props.ID}`,
+    ja: (props) => `Vercel app refresh token: ${props.ID} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  VERCEL_AI_GATEWAY_API_KEY: {
+    en: (props) => `found Vercel AI Gateway API key: ${props.ID}`,
+    ja: (props) => `Vercel AI Gateway API key: ${props.ID} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  }
+};
+var prefixToMessageId = {
+  vcp: "VERCEL_PERSONAL_ACCESS_TOKEN",
+  vci: "VERCEL_INTEGRATION_TOKEN",
+  vca: "VERCEL_APP_ACCESS_TOKEN",
+  vcr: "VERCEL_APP_REFRESH_TOKEN",
+  vck: "VERCEL_AI_GATEWAY_API_KEY"
+};
+var creator23 = {
+  messages: messages23,
+  meta: {
+    id: "@secretlint/secretlint-rule-vercel",
+    recommended: true,
+    type: "scanner",
+    supportedContentTypes: ["text"],
+    docs: {
+      url: "https://github.com/secretlint/secretlint/blob/HEAD/docs/rules/vercel.md"
+    }
+  },
+  patterns: [
+    {
+      pattern: new RegExp("(?<!\\p{L})(?<prefix>vcp|vci|vca|vcr|vck)_[A-Za-z0-9]{20,60}(?![A-Za-z0-9])", "gu"),
+      keywords: ["vcp_", "vci_", "vca_", "vcr_", "vck_"],
+      scope: "line",
+      report(match, context2) {
+        const prefix = match.groups?.prefix;
+        const messageId = prefixToMessageId[prefix];
+        const allowedResults = (0, import_regexp_string_matcher24.matchPatterns)(match.text, context2.options.allows ?? []);
+        if (allowedResults.length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages23);
+        context2.report({
+          message: t(messageId, {
+            ID: match.text
+          }),
+          range: match.range
+        });
+      }
+    }
+  ]
+};
+
+// node_modules/@secretlint/core/module/builtin/rules/databricks/index.js
+var import_regexp_string_matcher25 = __toESM(require_regexp_string_matcher(), 1);
+var messages24 = {
+  DATABRICKS_PERSONAL_ACCESS_TOKEN: {
+    en: (props) => `found Databricks personal access token: ${props.ID}`,
+    ja: (props) => `Databricks personal access token: ${props.ID} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  DATABRICKS_OAUTH_SECRET: {
+    en: (props) => `found Databricks OAuth secret: ${props.SECRET}`,
+    ja: (props) => `Databricks OAuth\u30B7\u30FC\u30AF\u30EC\u30C3\u30C8: ${props.SECRET} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  }
+};
+var creator24 = {
+  messages: messages24,
+  meta: {
+    id: "@secretlint/secretlint-rule-databricks",
+    recommended: true,
+    type: "scanner",
+    supportedContentTypes: ["text"],
+    docs: {
+      url: "https://github.com/secretlint/secretlint/blob/HEAD/docs/rules/databricks.md"
+    }
+  },
+  patterns: [
+    {
+      // Databricks personal access tokens:
+      // - Prefix: `dapi`
+      // - Body: 32 hexadecimal characters (Databricks issues lowercase,
+      //   but match case-insensitively to be lenient)
+      // - Optional suffix: `-<single digit>`
+      // Reference:
+      // - https://docs.databricks.com/aws/en/dev-tools/auth/pat
+      // - https://docs.github.com/en/code-security/secret-scanning/secret-scanning-patterns
+      pattern: new RegExp("(?<!\\p{L})dapi[A-Fa-f0-9]{32}(?:-[0-9])?(?![A-Fa-f0-9])", "gu"),
+      keywords: ["dapi"],
+      scope: "line",
+      report(match, context2) {
+        const allowedResults = (0, import_regexp_string_matcher25.matchPatterns)(match.text, context2.options.allows ?? []);
+        if (allowedResults.length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages24);
+        context2.report({
+          message: t("DATABRICKS_PERSONAL_ACCESS_TOKEN", {
+            ID: match.text
+          }),
+          range: match.range
+        });
+      }
+    },
+    {
+      // Databricks OAuth secrets of a service principal: "dose" + 32 lowercase hexadecimal characters.
+      // "dose" is an English word, so the keyword has a guard.
+      // https://docs.databricks.com/aws/en/dev-tools/auth/oauth-m2m
+      // https://github.com/databricks/dbt-databricks/blob/1b74fc2e1120a35d24530b01e3574d4f351a7be4/dbt/adapters/databricks/credentials.py
+      pattern: /(?<![\p{Alphabetic}0-9_])dose[a-f0-9]{32}(?![\p{Alphabetic}0-9_])/gu,
+      keywords: [{ keyword: "dose", after: "[a-f0-9]{32,}" }],
+      scope: "line",
+      report(match, context2) {
+        if ((0, import_regexp_string_matcher25.matchPatterns)(match.text, context2.options.allows ?? []).length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages24);
+        context2.report({
+          message: t("DATABRICKS_OAUTH_SECRET", { SECRET: match.text }),
+          range: match.range
+        });
+      }
+    }
+  ]
+};
+
+// node_modules/@secretlint/core/module/builtin/rules/docker/index.js
+var import_regexp_string_matcher26 = __toESM(require_regexp_string_matcher(), 1);
+var messages25 = {
+  DOCKER_PERSONAL_ACCESS_TOKEN: {
+    en: (props) => `found Docker Personal Access Token: ${props.TOKEN}`,
+    ja: (props) => `Docker Personal Access Token: ${props.TOKEN} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  DOCKER_ORGANIZATION_ACCESS_TOKEN: {
+    en: (props) => `found Docker Organization Access Token: ${props.TOKEN}`,
+    ja: (props) => `Docker Organization Access Token: ${props.TOKEN} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  DOCKER_SWARM_UNLOCK_KEY: {
+    en: (props) => `found Docker Swarm unlock key: ${props.KEY}`,
+    ja: (props) => `Docker Swarm\u306E\u30ED\u30C3\u30AF\u89E3\u9664\u30AD\u30FC: ${props.KEY} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  }
+};
+var DOCKER_SWARM_UNLOCK_KEY_EXAMPLES = [];
+var creator25 = {
+  messages: messages25,
+  meta: {
+    id: "@secretlint/secretlint-rule-docker",
+    recommended: true,
+    type: "scanner",
+    supportedContentTypes: ["text"],
+    docs: {
+      url: "https://github.com/secretlint/secretlint/blob/HEAD/docs/rules/docker.md"
+    }
+  },
+  patterns: [
+    {
+      // Docker Personal Access Token
+      // Prefix: dckr_pat_ followed by exactly 27 alphanumeric, underscore, or hyphen characters
+      // Reference: https://docs.docker.com/security/access-tokens/
+      // Reference: https://github.com/trufflesecurity/trufflehog/blob/569617c80dc8c8d805d229e3cf1ef3db4f930c5a/pkg/detectors/dockerhub/v2/dockerhub.go
+      pattern: new RegExp("(?<!\\p{L})dckr_pat_[a-zA-Z0-9_-]{27}(?![a-zA-Z0-9_-])", "gu"),
+      keywords: ["dckr_pat_"],
+      scope: "line",
+      report(match, context2) {
+        const allowedResults = (0, import_regexp_string_matcher26.matchPatterns)(match.text, context2.options.allows ?? []);
+        if (allowedResults.length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages25);
+        context2.report({
+          message: t("DOCKER_PERSONAL_ACCESS_TOKEN", {
+            TOKEN: match.text
+          }),
+          range: match.range
+        });
+      }
+    },
+    {
+      // Docker Organization Access Token
+      // Prefix: dckr_oat_ followed by 27 to 32 alphanumeric, underscore, or hyphen characters
+      // The example in the Docker Hub API reference and docker/portcullis have 27 characters, and other scanners expect 32 characters.
+      // https://docs.docker.com/reference/api/hub/latest/
+      // https://github.com/docker/portcullis/blob/95d9261a8867185d060291837f681578324a3a53/rules.go
+      pattern: new RegExp("(?<!\\p{L})dckr_oat_[a-zA-Z0-9_-]{27,32}(?![a-zA-Z0-9_-])", "gu"),
+      keywords: ["dckr_oat_"],
+      scope: "line",
+      report(match, context2) {
+        if ((0, import_regexp_string_matcher26.matchPatterns)(match.text, context2.options.allows ?? []).length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages25);
+        context2.report({
+          message: t("DOCKER_ORGANIZATION_ACCESS_TOKEN", { TOKEN: match.text }),
+          range: match.range
+        });
+      }
+    },
+    {
+      // Docker Swarm unlock keys: "SWMKEY-1-" + 32 bytes of Base64 without the padding (43 characters).
+      // https://github.com/moby/swarmkit/blob/5a153c10ff93ccf6546e1c35c8542c9e2172ec14/manager/encryption/encryption.go
+      // https://docs.docker.com/engine/swarm/swarm_manager_locking/
+      pattern: /(?<![\p{Alphabetic}0-9_-])SWMKEY-1-[A-Za-z0-9+/]{43}(?![A-Za-z0-9+/])/gu,
+      keywords: ["SWMKEY-1-"],
+      scope: "line",
+      report(match, context2) {
+        if (DOCKER_SWARM_UNLOCK_KEY_EXAMPLES.includes(match.text)) {
+          return;
+        }
+        if ((0, import_regexp_string_matcher26.matchPatterns)(match.text, context2.options.allows ?? []).length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages25);
+        context2.report({
+          message: t("DOCKER_SWARM_UNLOCK_KEY", { KEY: match.text }),
+          range: match.range
+        });
+      }
+    }
+  ]
+};
+
+// node_modules/@secretlint/core/module/builtin/rules/figma/index.js
+var import_regexp_string_matcher27 = __toESM(require_regexp_string_matcher(), 1);
+var messages26 = {
+  FIGMA_PERSONAL_ACCESS_TOKEN: {
+    en: (props) => `found Figma Personal Access Token: ${props.ID}`,
+    ja: (props) => `Figma Personal Access Token: ${props.ID} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  }
+};
+var creator26 = {
+  messages: messages26,
+  meta: {
+    id: "@secretlint/secretlint-rule-figma",
+    recommended: true,
+    type: "scanner",
+    supportedContentTypes: ["text"],
+    docs: {
+      url: "https://github.com/secretlint/secretlint/blob/HEAD/docs/rules/figma.md"
+    }
+  },
+  patterns: [
+    {
+      // Figma Personal Access Token
+      // Format: `figd_` prefix followed by 40-200 characters of [A-Za-z0-9_-]
+      // Reference: https://docs.github.com/en/code-security/secret-scanning/introduction/supported-secret-scanning-patterns
+      pattern: new RegExp("(?<!\\p{L})figd_[A-Za-z0-9_-]{40,200}(?![A-Za-z0-9_-])", "gu"),
+      keywords: ["figd_"],
+      scope: "line",
+      report(match, context2) {
+        const allowedResults = (0, import_regexp_string_matcher27.matchPatterns)(match.text, context2.options.allows ?? []);
+        if (allowedResults.length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages26);
+        context2.report({
+          message: t("FIGMA_PERSONAL_ACCESS_TOKEN", {
+            ID: match.text
+          }),
+          range: match.range
+        });
+      }
+    }
+  ]
+};
+
+// node_modules/@secretlint/core/module/builtin/rules/cloudflare/index.js
+var import_regexp_string_matcher28 = __toESM(require_regexp_string_matcher(), 1);
+var messages27 = {
+  CLOUDFLARE_GLOBAL_API_KEY: {
+    en: (props) => `found Cloudflare Global API Key: ${props.TOKEN}`,
+    ja: (props) => `Cloudflare Global API Key\u304C\u898B\u3064\u304B\u308A\u307E\u3057\u305F: ${props.TOKEN}`
+  },
+  CLOUDFLARE_USER_API_TOKEN: {
+    en: (props) => `found Cloudflare User API Token: ${props.TOKEN}`,
+    ja: (props) => `Cloudflare User API Token\u304C\u898B\u3064\u304B\u308A\u307E\u3057\u305F: ${props.TOKEN}`
+  },
+  CLOUDFLARE_ACCOUNT_API_TOKEN: {
+    en: (props) => `found Cloudflare Account API Token: ${props.TOKEN}`,
+    ja: (props) => `Cloudflare Account API Token\u304C\u898B\u3064\u304B\u308A\u307E\u3057\u305F: ${props.TOKEN}`
+  },
+  CLOUDFLARE_ORIGIN_CA_KEY: {
+    en: (props) => `found Cloudflare Origin CA Key: ${props.TOKEN}`,
+    ja: (props) => `Cloudflare Origin CA Key\u304C\u898B\u3064\u304B\u308A\u307E\u3057\u305F: ${props.TOKEN}`
+  }
+};
+var messageIdMap2 = {
+  cfk: "CLOUDFLARE_GLOBAL_API_KEY",
+  cfut: "CLOUDFLARE_USER_API_TOKEN",
+  cfat: "CLOUDFLARE_ACCOUNT_API_TOKEN"
+};
+var CLOUDFLARE_TOKEN_PATTERN = new RegExp("(?<!\\p{L})(?<prefix>cfk|cfut|cfat)_[A-Za-z0-9]{40}[0-9a-f]{8}(?![A-Za-z0-9])", "gu");
+var creator27 = {
+  messages: messages27,
+  meta: {
+    id: "@secretlint/secretlint-rule-cloudflare",
+    recommended: true,
+    type: "scanner",
+    supportedContentTypes: ["text"],
+    docs: {
+      url: "https://github.com/secretlint/secretlint/blob/HEAD/docs/rules/cloudflare.md"
+    }
+  },
+  patterns: [
+    {
+      pattern: CLOUDFLARE_TOKEN_PATTERN,
+      keywords: ["cfk_", "cfut_", "cfat_"],
+      scope: "line",
+      report(match, context2) {
+        const prefix = match.groups?.["prefix"];
+        if (!prefix) {
+          return;
+        }
+        const allowedResults = (0, import_regexp_string_matcher28.matchPatterns)(match.text, context2.options.allows ?? []);
+        if (allowedResults.length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages27);
+        context2.report({
+          message: t(messageIdMap2[prefix], {
+            TOKEN: match.text
+          }),
+          range: match.range
+        });
+      }
+    },
+    {
+      // Cloudflare Origin CA Key: "v1.0-" + 24 hex characters + "-" + 146 hex characters.
+      // The official document says that the key always starts with "v1.0-".
+      // The lengths are the same as the ones of Gitleaks.
+      // https://developers.cloudflare.com/fundamentals/api/get-started/ca-keys/
+      // https://github.com/gitleaks/gitleaks/blob/5f6ec56cfa6f8c67648d863582c7ae2f206d5c1c/cmd/generate/config/rules/cloudflare.go
+      pattern: /(?<![\p{Alphabetic}0-9_])v1\.0-[a-f0-9]{24}-[a-f0-9]{146}(?![A-Za-z0-9_-])/gu,
+      // "v1.0-" is also a part of a version such as "v1.0-beta".
+      keywords: [{ keyword: "v1.0-", after: "[a-f0-9]{24,}" }],
+      scope: "line",
+      report(match, context2) {
+        if ((0, import_regexp_string_matcher28.matchPatterns)(match.text, context2.options.allows ?? []).length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages27);
+        context2.report({
+          message: t("CLOUDFLARE_ORIGIN_CA_KEY", { TOKEN: match.text }),
+          range: match.range
+        });
+      }
+    }
+  ]
+};
+
+// node_modules/@secretlint/core/module/builtin/rules/tailscale/index.js
+var import_regexp_string_matcher29 = __toESM(require_regexp_string_matcher(), 1);
+var messages28 = {
+  TAILSCALE_API_KEY: {
+    en: (props) => `found Tailscale API access token: ${props.KEY}`,
+    ja: (props) => `Tailscale API \u30A2\u30AF\u30BB\u30B9\u30C8\u30FC\u30AF\u30F3: ${props.KEY} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  TAILSCALE_AUTH_KEY: {
+    en: (props) => `found Tailscale pre-authentication key: ${props.KEY}`,
+    ja: (props) => `Tailscale \u4E8B\u524D\u8A8D\u8A3C\u30AD\u30FC: ${props.KEY} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  TAILSCALE_CLIENT_KEY: {
+    en: (props) => `found Tailscale OAuth client key: ${props.KEY}`,
+    ja: (props) => `Tailscale OAuth \u30AF\u30E9\u30A4\u30A2\u30F3\u30C8\u30AD\u30FC: ${props.KEY} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  TAILSCALE_SCIM_KEY: {
+    en: (props) => `found Tailscale SCIM key: ${props.KEY}`,
+    ja: (props) => `Tailscale SCIM \u30AD\u30FC: ${props.KEY} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  TAILSCALE_WEBHOOK_KEY: {
+    en: (props) => `found Tailscale webhook key: ${props.KEY}`,
+    ja: (props) => `Tailscale Webhook \u30AD\u30FC: ${props.KEY} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  TAILSCALE_KEY: {
+    en: (props) => `found Tailscale key: ${props.KEY}`,
+    ja: (props) => `Tailscale \u30AD\u30FC: ${props.KEY} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  }
+};
+var messageIdByType = {
+  api: "TAILSCALE_API_KEY",
+  auth: "TAILSCALE_AUTH_KEY",
+  client: "TAILSCALE_CLIENT_KEY",
+  scim: "TAILSCALE_SCIM_KEY",
+  webhook: "TAILSCALE_WEBHOOK_KEY"
+};
+var creator28 = {
+  messages: messages28,
+  meta: {
+    id: "@secretlint/secretlint-rule-tailscale",
+    recommended: true,
+    type: "scanner",
+    supportedContentTypes: ["text"],
+    docs: {
+      url: "https://github.com/secretlint/secretlint/blob/HEAD/docs/rules/tailscale.md"
+    }
+  },
+  patterns: [
+    {
+      // Tailscale keys: tskey-{type}-{identifier}-{secret}
+      // Documented types: api, auth, client, scim, webhook
+      // https://tailscale.com/docs/reference/key-prefixes
+      // GitHub Secret Scanning supports these as Push Protection targets.
+      // TruffleHog uses the equivalent pattern: \btskey-[a-z]+-[0-9A-Za-z_]+-[0-9A-Za-z_]+\b
+      pattern: new RegExp("(?<!\\p{L})tskey-(?<type>[a-z]{2,20})-[0-9A-Za-z_]{8,40}-[0-9A-Za-z_]{16,60}(?![0-9A-Za-z_])", "gu"),
+      keywords: ["tskey-"],
+      scope: "line",
+      report(match, context2) {
+        const type = match.groups?.type ?? "";
+        const allowedResults = (0, import_regexp_string_matcher29.matchPatterns)(match.text, context2.options.allows ?? []);
+        if (allowedResults.length > 0) {
+          return;
+        }
+        const messageId = messageIdByType[type] ?? "TAILSCALE_KEY";
+        const t = context2.createTranslator(messages28);
+        context2.report({
+          message: t(messageId, {
+            KEY: match.text
+          }),
+          range: match.range
+        });
+      }
+    }
+  ]
+};
+
+// node_modules/@secretlint/core/module/builtin/rules/digitalocean/index.js
+var import_regexp_string_matcher30 = __toESM(require_regexp_string_matcher(), 1);
+var messages29 = {
+  DIGITALOCEAN_PAT: {
+    en: (props) => `found DigitalOcean personal access token: ${props.TOKEN}`,
+    ja: (props) => `DigitalOcean\u30D1\u30FC\u30BD\u30CA\u30EB\u30A2\u30AF\u30BB\u30B9\u30C8\u30FC\u30AF\u30F3: ${props.TOKEN} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  DIGITALOCEAN_OAUTH_TOKEN: {
+    en: (props) => `found DigitalOcean OAuth token: ${props.TOKEN}`,
+    ja: (props) => `DigitalOcean OAuth\u30C8\u30FC\u30AF\u30F3: ${props.TOKEN} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  DIGITALOCEAN_OAUTH_REFRESH_TOKEN: {
+    en: (props) => `found DigitalOcean OAuth refresh token: ${props.TOKEN}`,
+    ja: (props) => `DigitalOcean OAuth\u30EA\u30D5\u30EC\u30C3\u30B7\u30E5\u30C8\u30FC\u30AF\u30F3: ${props.TOKEN} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  }
+};
+var creator29 = {
+  messages: messages29,
+  meta: {
+    id: "@secretlint/secretlint-rule-digitalocean",
+    recommended: true,
+    type: "scanner",
+    supportedContentTypes: ["text"],
+    docs: {
+      url: "https://github.com/secretlint/secretlint/blob/HEAD/docs/rules/digitalocean.md"
+    }
+  },
+  patterns: [
+    {
+      // DigitalOcean tokens have an identifiable prefix and 64 lowercase hex characters.
+      // dop_v1_: personal access tokens, doo_v1_: OAuth tokens, dor_v1_: OAuth refresh tokens
+      // https://docs.digitalocean.com/reference/api/reference/account/
+      pattern: /(?<![\p{Alphabetic}0-9_])dop_v1_[a-f0-9]{64}(?![\p{Alphabetic}0-9_])/gu,
+      keywords: ["dop_v1_"],
+      scope: "line",
+      report(match, context2) {
+        if ((0, import_regexp_string_matcher30.matchPatterns)(match.text, context2.options.allows ?? []).length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages29);
+        context2.report({
+          message: t("DIGITALOCEAN_PAT", { TOKEN: match.text }),
+          range: match.range
+        });
+      }
+    },
+    {
+      pattern: /(?<![\p{Alphabetic}0-9_])doo_v1_[a-f0-9]{64}(?![\p{Alphabetic}0-9_])/gu,
+      keywords: ["doo_v1_"],
+      scope: "line",
+      report(match, context2) {
+        if ((0, import_regexp_string_matcher30.matchPatterns)(match.text, context2.options.allows ?? []).length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages29);
+        context2.report({
+          message: t("DIGITALOCEAN_OAUTH_TOKEN", { TOKEN: match.text }),
+          range: match.range
+        });
+      }
+    },
+    {
+      pattern: /(?<![\p{Alphabetic}0-9_])dor_v1_[a-f0-9]{64}(?![\p{Alphabetic}0-9_])/gu,
+      keywords: ["dor_v1_"],
+      scope: "line",
+      report(match, context2) {
+        if ((0, import_regexp_string_matcher30.matchPatterns)(match.text, context2.options.allows ?? []).length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages29);
+        context2.report({
+          message: t("DIGITALOCEAN_OAUTH_REFRESH_TOKEN", { TOKEN: match.text }),
+          range: match.range
+        });
+      }
+    }
+  ]
+};
+
+// node_modules/@secretlint/core/module/builtin/rules/doppler/index.js
+var import_regexp_string_matcher31 = __toESM(require_regexp_string_matcher(), 1);
+var messages30 = {
+  DOPPLER_PERSONAL_TOKEN: {
+    en: (props) => `found Doppler personal token: ${props.TOKEN}`,
+    ja: (props) => `Doppler\u30D1\u30FC\u30BD\u30CA\u30EB\u30C8\u30FC\u30AF\u30F3: ${props.TOKEN} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  DOPPLER_SERVICE_TOKEN: {
+    en: (props) => `found Doppler service token: ${props.TOKEN}`,
+    ja: (props) => `Doppler\u30B5\u30FC\u30D3\u30B9\u30C8\u30FC\u30AF\u30F3: ${props.TOKEN} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  DOPPLER_SERVICE_ACCOUNT_TOKEN: {
+    en: (props) => `found Doppler service account token: ${props.TOKEN}`,
+    ja: (props) => `Doppler\u30B5\u30FC\u30D3\u30B9\u30A2\u30AB\u30A6\u30F3\u30C8\u30C8\u30FC\u30AF\u30F3: ${props.TOKEN} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  DOPPLER_SERVICE_ACCOUNT_IDENTITY_TOKEN: {
+    en: (props) => `found Doppler service account identity token: ${props.TOKEN}`,
+    ja: (props) => `Doppler\u30B5\u30FC\u30D3\u30B9\u30A2\u30AB\u30A6\u30F3\u30C8\u30A2\u30A4\u30C7\u30F3\u30C6\u30A3\u30C6\u30A3\u30C8\u30FC\u30AF\u30F3: ${props.TOKEN} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  DOPPLER_CLI_TOKEN: {
+    en: (props) => `found Doppler CLI token: ${props.TOKEN}`,
+    ja: (props) => `Doppler CLI\u30C8\u30FC\u30AF\u30F3: ${props.TOKEN} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  DOPPLER_SCIM_TOKEN: {
+    en: (props) => `found Doppler SCIM token: ${props.TOKEN}`,
+    ja: (props) => `Doppler SCIM\u30C8\u30FC\u30AF\u30F3: ${props.TOKEN} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  DOPPLER_AUDIT_TOKEN: {
+    en: (props) => `found Doppler audit token: ${props.TOKEN}`,
+    ja: (props) => `Doppler\u76E3\u67FB\u30C8\u30FC\u30AF\u30F3: ${props.TOKEN} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  }
+};
+var creator30 = {
+  messages: messages30,
+  meta: {
+    id: "@secretlint/secretlint-rule-doppler",
+    recommended: true,
+    type: "scanner",
+    supportedContentTypes: ["text"],
+    docs: {
+      url: "https://github.com/secretlint/secretlint/blob/HEAD/docs/rules/doppler.md"
+    }
+  },
+  patterns: [
+    {
+      // The formats are from the documentation of Doppler:
+      // https://docs.doppler.com/reference/auth-token-formats
+      pattern: /(?<![\p{L}\p{N}_])dp\.pt\.[A-Za-z0-9]{40,44}(?![\p{L}\p{N}_])/gu,
+      keywords: ["dp.pt."],
+      scope: "line",
+      report(match, context2) {
+        if ((0, import_regexp_string_matcher31.matchPatterns)(match.text, context2.options.allows ?? []).length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages30);
+        context2.report({
+          message: t("DOPPLER_PERSONAL_TOKEN", { TOKEN: match.text }),
+          range: match.range
+        });
+      }
+    },
+    {
+      // A service token can have the environment between the prefix and the secret: dp.st.dev.xxx
+      // The group `secret` leaves the environment out of the check of dummy values
+      pattern: /(?<![\p{L}\p{N}_])dp\.st\.(?:[a-z0-9_-]{2,35}\.)?(?<secret>[A-Za-z0-9]{40,44})(?![\p{L}\p{N}_]|\.[A-Za-z0-9])/gu,
+      keywords: ["dp.st."],
+      scope: "line",
+      report(match, context2) {
+        if ((0, import_regexp_string_matcher31.matchPatterns)(match.text, context2.options.allows ?? []).length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages30);
+        context2.report({
+          message: t("DOPPLER_SERVICE_TOKEN", { TOKEN: match.text }),
+          range: match.range
+        });
+      }
+    },
+    {
+      pattern: /(?<![\p{L}\p{N}_])dp\.sa\.[A-Za-z0-9]{40,44}(?![\p{L}\p{N}_])/gu,
+      keywords: ["dp.sa."],
+      scope: "line",
+      report(match, context2) {
+        if ((0, import_regexp_string_matcher31.matchPatterns)(match.text, context2.options.allows ?? []).length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages30);
+        context2.report({
+          message: t("DOPPLER_SERVICE_ACCOUNT_TOKEN", { TOKEN: match.text }),
+          range: match.range
+        });
+      }
+    },
+    {
+      pattern: /(?<![\p{L}\p{N}_])dp\.said\.[A-Za-z0-9]{40,44}(?![\p{L}\p{N}_])/gu,
+      keywords: ["dp.said."],
+      scope: "line",
+      report(match, context2) {
+        if ((0, import_regexp_string_matcher31.matchPatterns)(match.text, context2.options.allows ?? []).length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages30);
+        context2.report({
+          message: t("DOPPLER_SERVICE_ACCOUNT_IDENTITY_TOKEN", { TOKEN: match.text }),
+          range: match.range
+        });
+      }
+    },
+    {
+      pattern: /(?<![\p{L}\p{N}_])dp\.ct\.[A-Za-z0-9]{40,44}(?![\p{L}\p{N}_])/gu,
+      keywords: ["dp.ct."],
+      scope: "line",
+      report(match, context2) {
+        if ((0, import_regexp_string_matcher31.matchPatterns)(match.text, context2.options.allows ?? []).length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages30);
+        context2.report({
+          message: t("DOPPLER_CLI_TOKEN", { TOKEN: match.text }),
+          range: match.range
+        });
+      }
+    },
+    {
+      pattern: /(?<![\p{L}\p{N}_])dp\.scim\.[A-Za-z0-9]{40,44}(?![\p{L}\p{N}_])/gu,
+      keywords: ["dp.scim."],
+      scope: "line",
+      report(match, context2) {
+        if ((0, import_regexp_string_matcher31.matchPatterns)(match.text, context2.options.allows ?? []).length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages30);
+        context2.report({
+          message: t("DOPPLER_SCIM_TOKEN", { TOKEN: match.text }),
+          range: match.range
+        });
+      }
+    },
+    {
+      pattern: /(?<![\p{L}\p{N}_])dp\.audit\.[A-Za-z0-9]{40,44}(?![\p{L}\p{N}_])/gu,
+      keywords: ["dp.audit."],
+      scope: "line",
+      report(match, context2) {
+        if ((0, import_regexp_string_matcher31.matchPatterns)(match.text, context2.options.allows ?? []).length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages30);
+        context2.report({
+          message: t("DOPPLER_AUDIT_TOKEN", { TOKEN: match.text }),
+          range: match.range
+        });
+      }
+    }
+  ]
+};
+
+// node_modules/@secretlint/core/module/builtin/rules/nuntiq/index.js
+var import_regexp_string_matcher32 = __toESM(require_regexp_string_matcher(), 1);
+var messages31 = {
+  NUNTIQ_CUSTOMER_API_KEY: {
+    en: (props) => `found Nuntiq customer API key: ${props.KEY}`,
+    ja: (props) => `Nuntiq \u30AB\u30B9\u30BF\u30DE\u30FC API \u30AD\u30FC: ${props.KEY} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  NUNTIQ_PARTNER_API_KEY: {
+    en: (props) => `found Nuntiq partner API key: ${props.KEY}`,
+    ja: (props) => `Nuntiq \u30D1\u30FC\u30C8\u30CA\u30FC API \u30AD\u30FC: ${props.KEY} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  NUNTIQ_ROTATION_SECRET: {
+    en: (props) => `found Nuntiq key rotation secret: ${props.KEY}`,
+    ja: (props) => `Nuntiq \u30AD\u30FC\u30ED\u30FC\u30C6\u30FC\u30B7\u30E7\u30F3\u30B7\u30FC\u30AF\u30EC\u30C3\u30C8: ${props.KEY} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  }
+};
+var messageIdByKind = {
+  ck: "NUNTIQ_CUSTOMER_API_KEY",
+  pk: "NUNTIQ_PARTNER_API_KEY",
+  rs: "NUNTIQ_ROTATION_SECRET"
+};
+var BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+var crc32Table;
+var crc32 = (text) => {
+  if (!crc32Table) {
+    crc32Table = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) {
+        c = c & 1 ? 3988292384 ^ c >>> 1 : c >>> 1;
+      }
+      crc32Table[n] = c >>> 0;
+    }
+  }
+  let crc = 4294967295;
+  for (let i = 0; i < text.length; i++) {
+    crc = (crc32Table[(crc ^ text.charCodeAt(i)) & 255] ?? 0) ^ crc >>> 8;
+  }
+  return (crc ^ 4294967295) >>> 0;
+};
+var checksum = (randomPart) => {
+  let value = crc32(randomPart);
+  let digits = "";
+  for (let i = 0; i < 6; i++) {
+    digits = BASE62[value % 62] + digits;
+    value = Math.floor(value / 62);
+  }
+  return digits;
+};
+var creator31 = {
+  messages: messages31,
+  meta: {
+    id: "@secretlint/secretlint-rule-nuntiq",
+    recommended: true,
+    type: "scanner",
+    supportedContentTypes: ["text"],
+    docs: {
+      url: "https://github.com/secretlint/secretlint/blob/HEAD/docs/rules/nuntiq.md"
+    }
+  },
+  patterns: [
+    {
+      // Nuntiq keys: nuntiq_{kind}_{environment}_{8 hex key id}_{43 base64url random}{6 base62 checksum}
+      // kind: ck (customer API key), pk (partner API key), rs (key rotation secret)
+      // environment: live, test, dev
+      // The checksum is CRC32 (IEEE) of the random part in base62 (0-9A-Za-z, most significant first).
+      // https://github.com/secretlint/secretlint/issues/1772
+      pattern: /(?<![\p{Alphabetic}0-9_-])nuntiq_(?<kind>ck|pk|rs)_(?:live|test|dev)_[0-9a-f]{8}_(?<random>[A-Za-z0-9_-]{43})(?<sum>[0-9A-Za-z]{6})(?![A-Za-z0-9_-])/gu,
+      keywords: ["nuntiq_"],
+      scope: "line",
+      report(match, context2) {
+        if (checksum(match.groups?.random ?? "") !== match.groups?.sum) {
+          return;
+        }
+        if ((0, import_regexp_string_matcher32.matchPatterns)(match.text, context2.options.allows ?? []).length > 0) {
+          return;
+        }
+        const kind = match.groups?.kind;
+        const t = context2.createTranslator(messages31);
+        context2.report({
+          message: t(messageIdByKind[kind], { KEY: match.text }),
+          range: match.range
+        });
+      }
+    }
+  ]
+};
+
+// node_modules/@secretlint/core/module/builtin/rules/postman/index.js
+var import_regexp_string_matcher33 = __toESM(require_regexp_string_matcher(), 1);
+var messages32 = {
+  POSTMAN_API_KEY: {
+    en: (props) => `found Postman API key: ${props.TOKEN}`,
+    ja: (props) => `Postman API\u30AD\u30FC: ${props.TOKEN} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  }
+};
+var creator32 = {
+  messages: messages32,
+  meta: {
+    id: "@secretlint/secretlint-rule-postman",
+    recommended: true,
+    type: "scanner",
+    supportedContentTypes: ["text"],
+    docs: {
+      url: "https://github.com/secretlint/secretlint/blob/HEAD/docs/rules/postman.md"
+    }
+  },
+  patterns: [
+    {
+      // Postman API keys: "PMAK-" + 24 hex characters + "-" + 34 hex characters.
+      // Postman does not document the format. The format is the same as the detectors of GitHub secret scanning (postman_api_key) and Gitleaks.
+      // https://learning.postman.com/docs/reference/postman-api/authentication
+      // https://github.com/gitleaks/gitleaks/blob/5f6ec56cfa6f8c67648d863582c7ae2f206d5c1c/cmd/generate/config/rules/postman.go
+      pattern: /(?<![\p{Alphabetic}0-9_])PMAK-[A-Fa-f0-9]{24}-[A-Fa-f0-9]{34}(?![\p{Alphabetic}0-9_])/gu,
+      keywords: ["PMAK-"],
+      scope: "line",
+      report(match, context2) {
+        if ((0, import_regexp_string_matcher33.matchPatterns)(match.text, context2.options.allows ?? []).length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages32);
+        context2.report({
+          message: t("POSTMAN_API_KEY", { TOKEN: match.text }),
+          range: match.range
+        });
+      }
+    }
+  ]
+};
+
+// node_modules/@secretlint/core/module/builtin/rules/pypi/index.js
+var import_regexp_string_matcher34 = __toESM(require_regexp_string_matcher(), 1);
+var messages33 = {
+  PYPI_API_TOKEN: {
+    en: (props) => `found PyPI API token: ${props.TOKEN}`,
+    ja: (props) => `PyPI API\u30C8\u30FC\u30AF\u30F3: ${props.TOKEN} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  }
+};
+var creator33 = {
+  messages: messages33,
+  meta: {
+    id: "@secretlint/secretlint-rule-pypi",
+    recommended: true,
+    type: "scanner",
+    supportedContentTypes: ["text"],
+    docs: {
+      url: "https://github.com/secretlint/secretlint/blob/HEAD/docs/rules/pypi.md"
+    }
+  },
+  patterns: [
+    {
+      // PyPI API tokens are "pypi-" + a serialized macaroon (URL-safe Base64).
+      // "AgEIcHlwaS5vcmc" is the encoded header with the location "pypi.org", so every token of pypi.org starts with it.
+      // A token scoped to many projects has a caveat for each project, and Warehouse accepts tokens up to 16 KiB
+      // (_MAX_TOKEN_BYTES), which is about 21,846 characters in Base64.
+      // The length of the body is bounded, so that a match attempt reads a bounded part of the line.
+      // https://github.com/pypi/warehouse/blob/7dc151045aed016c70239bed93aee5b565e17406/warehouse/macaroons/services.py
+      pattern: /(?<![\p{Alphabetic}0-9_])pypi-AgEIcHlwaS5vcmc[A-Za-z0-9_-]{50,22000}(?![\p{Alphabetic}0-9_-])/gu,
+      keywords: ["pypi-AgEIcHlwaS5vcmc"],
+      scope: "line",
+      report(match, context2) {
+        if ((0, import_regexp_string_matcher34.matchPatterns)(match.text, context2.options.allows ?? []).length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages33);
+        context2.report({
+          message: t("PYPI_API_TOKEN", { TOKEN: match.text }),
+          range: match.range
+        });
+      }
+    }
+  ]
+};
+
+// node_modules/@secretlint/core/module/builtin/rules/replicate/index.js
+var import_regexp_string_matcher35 = __toESM(require_regexp_string_matcher(), 1);
+var messages34 = {
+  REPLICATE_API_TOKEN: {
+    en: (props) => `found Replicate API token: ${props.TOKEN}`,
+    ja: (props) => `Replicate API\u30C8\u30FC\u30AF\u30F3: ${props.TOKEN} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  }
+};
+var creator34 = {
+  messages: messages34,
+  meta: {
+    id: "@secretlint/secretlint-rule-replicate",
+    recommended: true,
+    type: "scanner",
+    supportedContentTypes: ["text"],
+    docs: {
+      url: "https://github.com/secretlint/secretlint/blob/HEAD/docs/rules/replicate.md"
+    }
+  },
+  patterns: [
+    {
+      // Replicate API tokens are 40-character strings that start with "r8_".
+      // https://replicate.com/docs/topics/security/api-tokens
+      pattern: /(?<![\p{L}\p{N}_])r8_[A-Za-z0-9_-]{37}(?![\p{L}\p{N}_-])/gu,
+      keywords: ["r8_"],
+      scope: "line",
+      report(match, context2) {
+        if ((0, import_regexp_string_matcher35.matchPatterns)(match.text, context2.options.allows ?? []).length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages34);
+        context2.report({
+          message: t("REPLICATE_API_TOKEN", { TOKEN: match.text }),
+          range: match.range
+        });
+      }
+    }
+  ]
+};
+
+// node_modules/@secretlint/core/module/builtin/rules/rubygems/index.js
+var import_regexp_string_matcher36 = __toESM(require_regexp_string_matcher(), 1);
+var messages35 = {
+  RUBYGEMS_API_TOKEN: {
+    en: (props) => `found RubyGems API token: ${props.TOKEN}`,
+    ja: (props) => `RubyGems API\u30C8\u30FC\u30AF\u30F3: ${props.TOKEN} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  }
+};
+var creator35 = {
+  messages: messages35,
+  meta: {
+    id: "@secretlint/secretlint-rule-rubygems",
+    recommended: true,
+    type: "scanner",
+    supportedContentTypes: ["text"],
+    docs: {
+      url: "https://github.com/secretlint/secretlint/blob/HEAD/docs/rules/rubygems.md"
+    }
+  },
+  patterns: [
+    {
+      // RubyGems API keys: "rubygems_" + 48 lowercase hex characters.
+      // https://guides.rubygems.org/api-key-scopes/
+      pattern: /(?<![\p{L}\p{N}_])rubygems_[a-f0-9]{48}(?![\p{L}\p{N}_])/gu,
+      keywords: ["rubygems_"],
+      scope: "line",
+      report(match, context2) {
+        if ((0, import_regexp_string_matcher36.matchPatterns)(match.text, context2.options.allows ?? []).length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages35);
+        context2.report({
+          message: t("RUBYGEMS_API_TOKEN", { TOKEN: match.text }),
+          range: match.range
+        });
+      }
+    }
+  ]
+};
+
+// node_modules/@secretlint/core/module/builtin/rules/sentry/index.js
+var import_regexp_string_matcher37 = __toESM(require_regexp_string_matcher(), 1);
+var messages36 = {
+  SENTRY_ORGANIZATION_TOKEN: {
+    en: (props) => `found Sentry organization auth token: ${props.TOKEN}`,
+    ja: (props) => `Sentry organization auth \u30C8\u30FC\u30AF\u30F3: ${props.TOKEN} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  SENTRY_PERSONAL_TOKEN: {
+    en: (props) => `found Sentry personal auth token: ${props.TOKEN}`,
+    ja: (props) => `Sentry personal auth \u30C8\u30FC\u30AF\u30F3: ${props.TOKEN} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  SENTRY_USER_APP_TOKEN: {
+    en: (props) => `found Sentry user app auth token: ${props.TOKEN}`,
+    ja: (props) => `Sentry user app auth \u30C8\u30FC\u30AF\u30F3: ${props.TOKEN} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  }
+};
+var isOrganizationPayload = (payload) => {
+  const base64 = payload.replace(/-/g, "+").replace(/_/g, "/");
+  try {
+    const decoded = atob(base64);
+    if (btoa(decoded).replace(/=+$/, "") !== base64.replace(/=+$/, "")) {
+      return false;
+    }
+    const data = JSON.parse(decoded);
+    return typeof data === "object" && data !== null && !Array.isArray(data) && "iat" in data && typeof data.iat === "number" && Number.isFinite(data.iat);
+  } catch {
+    return false;
+  }
+};
+var creator36 = {
+  messages: messages36,
+  meta: {
+    id: "@secretlint/secretlint-rule-sentry",
+    recommended: true,
+    type: "scanner",
+    supportedContentTypes: ["text"],
+    docs: {
+      url: "https://github.com/secretlint/secretlint/blob/HEAD/docs/rules/sentry.md"
+    }
+  },
+  patterns: [
+    {
+      // Organization auth tokens: "sntrys_" + Base64 of a JSON payload + "_" + 43 Base64 characters of the secret.
+      // https://github.com/getsentry/sentry/blob/b656d0948c70f08c253e1bf4d97397d31bc1b624/src/sentry/utils/security/orgauthtoken_token.py
+      // The payload has two URLs (the deployment URL of a self-hosted Sentry can be long) and the organization slug.
+      // The length of the payload is bounded, so that a match attempt reads a bounded part of the line.
+      pattern: new RegExp("(?<!\\p{L})sntrys_(?<payload>[A-Za-z0-9+/_-]{10,4096}={0,2})_[A-Za-z0-9+/_-]{43}(?![\\p{Alphabetic}0-9_+/=-])", "gu"),
+      keywords: ["sntrys_"],
+      scope: "line",
+      report(match, context2) {
+        if (!isOrganizationPayload(match.groups?.payload ?? "")) {
+          return;
+        }
+        if ((0, import_regexp_string_matcher37.matchPatterns)(match.text, context2.options.allows ?? []).length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages36);
+        context2.report({
+          message: t("SENTRY_ORGANIZATION_TOKEN", { TOKEN: match.text }),
+          range: match.range
+        });
+      }
+    },
+    {
+      // Personal auth tokens: "sntryu_" + 64 lowercase hex characters.
+      pattern: new RegExp("(?<!\\p{L})sntryu_[a-f0-9]{64}(?![\\p{Alphabetic}0-9_])", "gu"),
+      keywords: ["sntryu_"],
+      scope: "line",
+      report(match, context2) {
+        if ((0, import_regexp_string_matcher37.matchPatterns)(match.text, context2.options.allows ?? []).length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages36);
+        context2.report({
+          message: t("SENTRY_PERSONAL_TOKEN", { TOKEN: match.text }),
+          range: match.range
+        });
+      }
+    },
+    {
+      // User app auth tokens: "sntrya_" + 64 lowercase hex characters.
+      pattern: new RegExp("(?<!\\p{L})sntrya_[a-f0-9]{64}(?![\\p{Alphabetic}0-9_])", "gu"),
+      keywords: ["sntrya_"],
+      scope: "line",
+      report(match, context2) {
+        if ((0, import_regexp_string_matcher37.matchPatterns)(match.text, context2.options.allows ?? []).length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages36);
+        context2.report({
+          message: t("SENTRY_USER_APP_TOKEN", { TOKEN: match.text }),
+          range: match.range
+        });
+      }
+    }
+  ]
+};
+
+// node_modules/@secretlint/core/module/builtin/rules/supabase/index.js
+var import_regexp_string_matcher38 = __toESM(require_regexp_string_matcher(), 1);
+var messages37 = {
+  SUPABASE_PERSONAL_ACCESS_TOKEN: {
+    en: (props) => `found Supabase personal access token: ${props.TOKEN}`,
+    ja: (props) => `Supabase\u30D1\u30FC\u30BD\u30CA\u30EB\u30A2\u30AF\u30BB\u30B9\u30C8\u30FC\u30AF\u30F3: ${props.TOKEN} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  },
+  SUPABASE_SECRET_KEY: {
+    en: (props) => `found Supabase secret key: ${props.TOKEN}`,
+    ja: (props) => `Supabase\u30B7\u30FC\u30AF\u30EC\u30C3\u30C8\u30AD\u30FC: ${props.TOKEN} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  }
+};
+var LOCAL_SECRET_KEY = `sb_secret_${"N7UND0UgjKTVK-Uodkm0Hg_xSvEMPvz"}`;
+var creator37 = {
+  messages: messages37,
+  meta: {
+    id: "@secretlint/secretlint-rule-supabase",
+    recommended: true,
+    type: "scanner",
+    supportedContentTypes: ["text"],
+    docs: {
+      url: "https://github.com/secretlint/secretlint/blob/HEAD/docs/rules/supabase.md"
+    }
+  },
+  patterns: [
+    {
+      // Supabase access tokens: "sbp_", "sbp_oauth_", or "sbp_v0_" + 40 lowercase hex characters.
+      // The format is the same as the validator of Supabase CLI:
+      // https://github.com/supabase/cli/blob/b42c8917509717ebfa434c47cdb520ad511d306b/apps/cli/src/auth/access-token.ts
+      pattern: /(?<![\p{L}\p{N}_])sbp_(?:oauth_|v0_)?[a-f0-9]{40}(?![\p{L}\p{N}_])/gu,
+      keywords: ["sbp_"],
+      scope: "line",
+      report(match, context2) {
+        if ((0, import_regexp_string_matcher38.matchPatterns)(match.text, context2.options.allows ?? []).length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages37);
+        context2.report({
+          message: t("SUPABASE_PERSONAL_ACCESS_TOKEN", { TOKEN: match.text }),
+          range: match.range
+        });
+      }
+    },
+    {
+      // Supabase secret keys: "sb_secret_" + 31 base64url characters.
+      // A publishable key ("sb_publishable_") is safe to share, so it is not reported.
+      // https://supabase.com/docs/guides/getting-started/api-keys
+      pattern: /(?<![\p{L}\p{N}_])sb_secret_[A-Za-z0-9_-]{31}(?![A-Za-z0-9_-])/gu,
+      keywords: ["sb_secret_"],
+      scope: "line",
+      report(match, context2) {
+        if (match.text === LOCAL_SECRET_KEY) {
+          return;
+        }
+        if ((0, import_regexp_string_matcher38.matchPatterns)(match.text, context2.options.allows ?? []).length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages37);
+        context2.report({
+          message: t("SUPABASE_SECRET_KEY", { TOKEN: match.text }),
+          range: match.range
+        });
+      }
+    }
+  ]
+};
+
+// node_modules/@secretlint/core/module/builtin/rules/telegram/index.js
+var import_regexp_string_matcher39 = __toESM(require_regexp_string_matcher(), 1);
+var messages38 = {
+  TELEGRAM_BOT_TOKEN: {
+    en: (props) => `found Telegram bot token: ${props.TOKEN}`,
+    ja: (props) => `Telegram \u30DC\u30C3\u30C8\u30C8\u30FC\u30AF\u30F3: ${props.TOKEN} \u304C\u307F\u3064\u304B\u308A\u307E\u3057\u305F`
+  }
+};
+var creator38 = {
+  messages: messages38,
+  meta: {
+    id: "@secretlint/secretlint-rule-telegram",
+    recommended: true,
+    type: "scanner",
+    supportedContentTypes: ["text"],
+    docs: {
+      url: "https://github.com/secretlint/secretlint/blob/HEAD/docs/rules/telegram.md"
+    }
+  },
+  patterns: [
+    {
+      // Telegram bot tokens: a bot ID of 5 to 16 digits, ":A", and 34 characters of [A-Za-z0-9_-].
+      // https://core.telegram.org/bots/api#authorizing-your-bot
+      // The Bot API URLs put "bot" just before the token: https://api.telegram.org/bot<token>/getMe
+      // and https://api.telegram.org/file/bot<token>/<file_path> (getFile).
+      // A token just after "/bot" is detected whatever the host is (a local Bot API server, a port, or the case of the host).
+      // The token has no fixed prefix, so the keyword ":A" has a guard:
+      // the keyword counts only when 34 or more characters of the set follow it.
+      // `(?=[0-9]{5})` does not change what matches. It is the cheap check before the lookbehinds:
+      // without it, the lookbehinds run at every character, which is slow for a long line such as a minified JSON.
+      pattern: /(?=[0-9]{5})(?:(?<![\p{Alphabetic}0-9_])|(?<=\/bot))[0-9]{5,16}:(?<secret>A[A-Za-z0-9_-]{34})(?![\p{Alphabetic}0-9_-])/gu,
+      keywords: [{ keyword: ":A", after: "[A-Za-z0-9_-]{34,}" }],
+      scope: "line",
+      report(match, context2) {
+        if ((0, import_regexp_string_matcher39.matchPatterns)(match.text, context2.options.allows ?? []).length > 0) {
+          return;
+        }
+        const t = context2.createTranslator(messages38);
+        context2.report({
+          message: t("TELEGRAM_BOT_TOKEN", { TOKEN: match.text }),
+          range: match.range
+        });
+      }
+    }
+  ]
+};
+
+// node_modules/@secretlint/core/module/builtin/rules/filter-comments/parse-comment.js
+var HTML_COMMENT_REGEXP = /(?<type>secretlint-(?:disable-next-line|disable-line|disable|enable))(?<options>.*)/g;
+var parseComments = (source2) => {
+  const matches = source2.content.matchAll(HTML_COMMENT_REGEXP);
+  return Array.from(matches).map((match) => {
+    const type = match.groups?.type;
+    const index = match.index;
+    if (type === "secretlint-disable-line") {
+      return {
+        type,
+        options: parseComment(match.groups?.options),
+        line: source2.indexToPosition(index).line
+      };
+    }
+    if (type === "secretlint-disable-next-line") {
+      return {
+        type,
+        options: parseComment(match.groups?.options),
+        line: source2.indexToPosition(index).line + 1
+      };
+    }
+    return {
+      type,
+      options: parseComment(match.groups?.options),
+      index
+    };
+  });
+};
+function parseComment(options) {
+  if (!options) {
+    return [];
+  }
+  const commentStart = options.indexOf("--");
+  const ruleIdString = commentStart === -1 ? options : options.slice(0, commentStart);
+  return ruleIdString.split(/,/).map((arg) => arg.trim()).filter((arg) => arg !== "") ?? [];
+}
+
+// node_modules/@secretlint/core/module/builtin/rules/filter-comments/CommentState.js
+var CommentState = class {
+  source;
+  reportingConfig;
+  endIndex;
+  constructor(source2) {
+    this.source = source2;
+    this.reportingConfig = [];
+    this.endIndex = source2.content.length;
+  }
+  getIgnoringMessages() {
+    const isFilledMessage = (message) => {
+      return message.startIndex !== null && message.endIndex !== null && message.ruleId !== null;
+    };
+    return this.reportingConfig.map((reporting) => {
+      if (reporting.endIndex === null) {
+        reporting.endIndex = this.endIndex;
+      }
+      return reporting;
+    }).filter(isFilledMessage);
+  }
+  disableLine(lineNumber, rulesToDisable) {
+    const reportingConfig = this.reportingConfig;
+    const range = this.source.locationToRange({
+      start: {
+        line: lineNumber,
+        column: 0
+      },
+      end: {
+        line: lineNumber + 1,
+        column: 0
+      }
+    });
+    if (rulesToDisable.length) {
+      rulesToDisable.forEach((ruleId) => {
+        reportingConfig.push({
+          startIndex: range[0],
+          endIndex: range[1] - 1,
+          ruleId
+        });
+      });
+    } else {
+      reportingConfig.push({
+        startIndex: range[0],
+        endIndex: range[1] - 1,
+        ruleId: "*"
+      });
+    }
+  }
+  /**
+   * Add data to reporting configuration to disable reporting for list of rules
+   * starting from start location
+   * @returns {void}
+   */
+  disableReporting(startIndex, rulesToDisable) {
+    const reportingConfig = this.reportingConfig;
+    if (rulesToDisable.length) {
+      rulesToDisable.forEach(function(ruleId) {
+        reportingConfig.push({
+          startIndex,
+          endIndex: null,
+          ruleId
+        });
+      });
+    } else {
+      reportingConfig.push({
+        startIndex,
+        endIndex: null,
+        ruleId: "*"
+      });
+    }
+  }
+  /**
+   * Add data to reporting configuration to enable reporting for list of rules
+   * starting from start location
+   */
+  enableReporting(endIndex, rulesToEnable) {
+    const reportingConfig = this.reportingConfig;
+    if (rulesToEnable.length) {
+      rulesToEnable.forEach(function(ruleId) {
+        for (let i = reportingConfig.length - 1; i >= 0; i--) {
+          if (reportingConfig[i].endIndex === null && reportingConfig[i].ruleId === ruleId) {
+            reportingConfig[i].endIndex = endIndex;
+            break;
+          }
+        }
+      });
+    } else {
+      for (const config2 of reportingConfig) {
+        if (config2.endIndex === null) {
+          config2.endIndex = endIndex;
+        }
+      }
+    }
+  }
+};
+
+// node_modules/@secretlint/core/module/builtin/rules/filter-comments/index.js
+var messages39 = {
+  IGNORE_MESSAGE: {
+    en: () => `disable by secretlint-disable comment`
+  }
+};
+var creator39 = {
+  messages: messages39,
+  meta: {
+    id: "@secretlint/secretlint-rule-filter-comments",
+    recommended: true,
+    type: "scanner",
+    supportedContentTypes: ["text"],
+    keywords: ["secretlint-"],
+    docs: {
+      url: "https://github.com/secretlint/secretlint/blob/HEAD/docs/rules/filter-comments.md"
+    }
+  },
+  create(context2) {
+    const t = context2.createTranslator(messages39);
+    return {
+      file(source2) {
+        const state = new CommentState(source2);
+        const comments = parseComments(source2);
+        for (const comment of comments) {
+          if (comment.type === "secretlint-disable") {
+            state.disableReporting(comment.index, comment.options);
+          } else if (comment.type === "secretlint-enable") {
+            state.enableReporting(comment.index, comment.options);
+          } else if (comment.type === "secretlint-disable-line") {
+            state.disableLine(comment.line, comment.options);
+          } else if (comment.type === "secretlint-disable-next-line") {
+            state.disableLine(comment.line, comment.options);
+          }
+        }
+        state.getIgnoringMessages().forEach((message) => {
+          context2.ignore({
+            message: t("IGNORE_MESSAGE"),
+            range: [message.startIndex, message.endIndex],
+            targetRuleId: message.ruleId
+          });
+        });
+      }
+    };
+  }
+};
+
+// node_modules/@secretlint/core/module/builtin/create-preset.js
+var createPreset = (id, rules) => {
+  return {
+    meta: {
+      id,
+      recommended: true,
+      type: "preset"
+    },
+    rules: [...rules],
+    create(context2) {
+      rules.forEach((rule) => {
+        context2.registerRule(rule);
+      });
+    }
+  };
+};
+
+// node_modules/@secretlint/core/module/builtin/recommend.js
+var recommendedRules = [
+  creator2,
+  creator3,
+  creator4,
+  creator5,
+  creator6,
+  creator7,
+  creator8,
+  creator9,
+  creator10,
+  creator11,
+  creator12,
+  creator13,
+  creator14,
+  creator15,
+  creator16,
+  creator17,
+  creator18,
+  creator19,
+  creator20,
+  creator21,
+  creator22,
+  creator23,
+  creator24,
+  creator25,
+  creator26,
+  creator27,
+  creator28,
+  creator29,
+  creator30,
+  creator31,
+  creator32,
+  creator33,
+  creator34,
+  creator35,
+  creator36,
+  creator37,
+  creator38,
+  creator39
+];
+var presetRecommend = createPreset("@secretlint/secretlint-rule-preset-recommend", recommendedRules);
+var recommendTable = new Map([...recommendedRules, presetRecommend].map((creator40) => [creator40.meta.id, creator40]));
+
+// src/secrets.ts
+var config = {
+  rules: recommendedRules.filter((rule) => rule.meta.id !== "@secretlint/secretlint-rule-filter-comments").map((rule) => ({ id: rule.meta.id, rule }))
+};
+function sensitive(text) {
+  return /-----BEGIN [\w ]*PRIVATE KEY|bearer\s+[a-z0-9._-]+/i.test(text) || /(?:password|passwd|(?:\b|[_-])pass|secret(?:[_-]?(?:access[_-]?)?key(?:[_-]?base)?)?|api[_-]?key|token|authorization|client[_-]?key|private[_-]?key)['"]?\s*(?:\]\s*)?(?:=|:(?!:))\s*\S/i.test(
+    text
+  ) || /\bx-api-key\b['"]?\s*(?:[:,=]|\s+)\s*\S/i.test(text) || /:\/\/[^\s/@:]*:[^\s/@]+@/i.test(text) || /\beyJ[\w-]+\.[\w-]+\.[\w-]*/.test(text) || /gh[pousr]_\w{15,}|github_pat_|(?:AKIA|ASIA)[A-Z0-9]{16}|\bsk-[a-z0-9_-]{16,}|(?:sk|rk)_(?:live|test)_[a-z0-9]{16,}|glpat-[\w-]{16,}|xox[baprs]-[\w-]{10,}|AIza[\w-]{35}|npm_\w{30,}|pypi-[\w-]{20,}/i.test(
+    text
+  );
+}
+async function containsSecret(fields) {
+  if (fields.some(sensitive)) return true;
+  const { messages: messages40 } = await lintSource({
+    source: { content: fields.join("\n"), filePath: "selection.txt", contentType: "text" },
+    options: { config, maskSecrets: true, noPhysicFilePath: true }
+  });
+  return messages40.length > 0;
+}
+
+// src/git.ts
 import { resolve as resolvePath } from "node:path";
 var UnsafeChange = class extends Error {
   code;
@@ -21174,15 +30132,15 @@ async function event(env) {
     throw new Untrusted();
   return { base: sha(pr.base.sha), head: sha(pr.head.sha), merge: env.GITHUB_SHA };
 }
-async function revisions(run2, root, config, pr) {
+async function revisions(run2, root, config2, pr) {
   const git = async (...args) => (await run2("git", args, root, 8192, 1e4)).trimEnd();
   if (resolvePath(await git("rev-parse", "--show-toplevel")) !== root)
     throw new Error("Expected workspace root");
-  const resolve9 = async (ref) => sha(await git("rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`));
-  const head = await resolve9("HEAD");
-  if (config.head && await resolve9(config.head) !== head) throw new Error("Wrong checkout");
-  if (pr && !config.head && head !== pr.head && head !== pr.merge) throw new Error("Wrong PR");
-  if (config.base) return { base: await resolve9(config.base), head };
+  const resolve8 = async (ref) => sha(await git("rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`));
+  const head = await resolve8("HEAD");
+  if (config2.head && await resolve8(config2.head) !== head) throw new Error("Wrong checkout");
+  if (pr && !config2.head && head !== pr.head && head !== pr.merge) throw new Error("Wrong PR");
+  if (config2.base) return { base: await resolve8(config2.base), head };
   if (!pr) throw new Error("Supply base outside PRs");
   if (head === pr.head) {
     if (await git("rev-parse", "--is-shallow-repository") !== "false")
@@ -21193,7 +30151,7 @@ async function revisions(run2, root, config, pr) {
   const [base, second, ...more] = (await git("show", "-s", "--format=%P", head)).split(" ");
   if (head !== pr.merge || second !== pr.head || more.length || !base)
     throw new Error("Invalid merge");
-  return { base: await resolve9(sha(base)), head };
+  return { base: await resolve8(sha(base)), head };
 }
 var diff = [
   "diff",
@@ -21241,7 +30199,7 @@ function broad(path) {
     path
   ) || /(?:^|\/)(?:build\.rs|settings\.gradle\.kts|.*\.csproj|assemblyinfo\.cs|.*\.d\.ts|(?:vitest\.workspace|jest\.preset|karma\.conf|gulpfile|gruntfile|webpack\.mix)(?:\.babel)?\.[cm]?[jt]s|noxfile\.py)$/i.test(
     path
-  ) || /(?:^|\/)\./.test(path) || /(?:secret|credential|private[-_]?key|api[-_]?key|password|provision|entitlement|snapshot|fixture|generated|\.g\.|\.gen\.|\.pb\.|\.min\.|\.designer\.|\.config\.|buildsettings|base[-_]?test|test[-_]?(?:base|setup|helper|support|utils|environment)|global[-_]?(?:setup|teardown)|(?:setup|teardown)[-_]?tests)/i.test(
+  ) || /(?:^|\/)\./.test(path) || /(?:secret|credential|private[-_]?key|api[-_]?key|password|provision|entitlement|snapshot|fixture|generated|\.g\.|\.gen\.|\.pb\.|\.min\.|\.designer\.|\.config\.|buildsettings|base[-_]?test|test[-_]?(?:base|setup|helper|support|utils|environment)|global[-_]?(?:setup|teardown)|(?:setup|teardown)[-_.]?(?:tests|jest|vitest|playwright)|(?:jest|vitest|playwright)[-_.]?(?:setup|teardown))/i.test(
     path
   ) || /(^|\/)(?:package(?:@[^/]*)?|conftest|setup|teardown|bootstrap|gradlew|dependencies|.*\.gradle|.*\.lock|globalusings|.*\.setup|.*\.teardown)\./i.test(
     path
@@ -21269,6 +30227,8 @@ function evidence(changed, tests, testPaths = []) {
   for (const { paths, status } of changed) {
     if (paths.some((p) => index.has(p) && !testFile(p))) throw new UnsafeChange("mixed-source");
     if (paths.some(testFile)) {
+      if (paths.some((path) => /\.(swift|cs)$/i.test(path)))
+        throw new UnsafeChange("shared-test-source");
       const ids = index.get(paths.at(-1) ?? "");
       if (status === "D" || !ids || status === "R" && !testFile(paths[0] ?? ""))
         throw new UnsafeChange("unmapped-test");
@@ -21280,13 +30240,6 @@ function evidence(changed, tests, testPaths = []) {
       throw new UnsafeChange();
   }
   return { mandatory, production };
-}
-function sensitive(text) {
-  return /-----BEGIN [\w ]*PRIVATE KEY|bearer\s+[a-z0-9._-]+/i.test(text) || /(?:password|passwd|secret(?:[_-]?(?:access[_-]?)?key)?|api[_-]?key|token|authorization|client[_-]?key|private[_-]?key)['"]?\s*(?:=|:(?!:))\s*\S/i.test(
-    text
-  ) || /gh[pousr]_\w{15,}|github_pat_|(?:AKIA|ASIA)[A-Z0-9]{16}|\bsk-[a-z0-9_-]{16,}|(?:sk|rk)_(?:live|test)_[a-z0-9]{16,}|glpat-[\w-]{16,}|xox[baprs]-[\w-]{10,}|AIza[\w-]{35}|npm_\w{30,}|pypi-[\w-]{20,}/i.test(
-    text
-  );
 }
 async function checkTestReferences(run2, root, head, paths) {
   const groups = [
@@ -21306,7 +30259,7 @@ async function checkTestReferences(run2, root, head, paths) {
       throw new UnsafeChange("shared-test-module");
     const pattern = names.map((name) => name.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&")).join("|");
     const quoted = `["'\`/](${pattern})([.][cm]?[jt]sx?|[.]py|[.]rs)?["'\`]`;
-    const reference = syntax === "python" ? `${quoted}|(^|[[:space:]])(import|from)[[:space:]](.*[.[:space:],(])?(${pattern})([^[:alnum:]_]|$)|^[[:space:]]*(${pattern})([,[:space:]]|$)` : syntax === "rust" ? `${quoted}|mod[[:space:]]+(${pattern})[[:space:]]*;` : quoted;
+    const reference = syntax === "python" ? `${quoted}|[.](${pattern})["']|(^|[[:space:]])(import|from)[[:space:]](.*[.[:space:],(])?(${pattern})([^[:alnum:]_]|$)|^[[:space:]]*(${pattern})([,[:space:]]|$)` : syntax === "rust" ? `${quoted}|mod[[:space:]]+(${pattern})[[:space:]]*;` : quoted;
     const hits = await run2(
       "git",
       [
@@ -21423,9 +30376,9 @@ function filterArgs(kind, ids, selectedFile) {
     case "xcode":
       return ids.map((id) => `-only-testing:${id}`);
     case "vstest": {
-      if (ids.some((id) => /[%"'\\]|^\s|\s$/.test(id)))
+      if (ids.some((id) => /[%"'\\&|=!~\s]/.test(id)))
         throw new Error("Ambiguous VSTest identifier");
-      const expr = ids.map((id) => `FullyQualifiedName=${id.replace(/[()&|=!~]/g, "\\$&")}`).join("|");
+      const expr = ids.map((id) => `FullyQualifiedName=${id.replace(/[()]/g, "\\$&")}`).join("|");
       return [`--TestCaseFilter:${expr}`];
     }
     case "mtp":
@@ -21451,119 +30404,19 @@ function filterArgs(kind, ids, selectedFile) {
   }
 }
 
-// src/mapping.ts
-import { matchesGlob as matchesGlob2 } from "node:path/posix";
-import { basename, resolve as resolve8 } from "node:path";
-async function mapSources(inv, changed, run2, root, scope, head, testPaths = []) {
-  if (inv.kind !== "xcode" && inv.kind !== "vstest") return;
-  const swift = inv.kind === "xcode";
-  const ext = swift ? ".swift" : ".cs";
-  const project = resolve8(root, scope);
-  const typeName = (path) => basename(path).slice(0, -ext.length);
-  const paths = changed.filter((c) => c.status !== "D").map((c) => c.paths.at(-1)).filter(
-    (p) => !!p && p.toLowerCase().endsWith(ext) && inside(project, resolve8(root, p)) && (looksLikeTest(p) || testPaths.some((glob) => matchesGlob2(p, glob)))
-  );
-  if (!paths.length) return;
-  const targetsWithTopLevelTests = /* @__PURE__ */ new Set();
-  if (swift) {
-    for (const { id } of inv.tests) {
-      const parts = id.split("/");
-      if (parts.length === 2 && parts[0]) targetsWithTopLevelTests.add(parts[0]);
-    }
-  }
-  const types = new Set(
-    paths.map(typeName).filter((name) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name))
-  );
-  if (!types.size) return;
-  const keywords = /* @__PURE__ */ new Set([
-    "class",
-    "struct",
-    "actor",
-    "extension",
-    "record",
-    "enum",
-    "protocol",
-    "interface"
-  ]);
-  const pattern = `(partial[[:space:]]+)?(${[...keywords].join("|")})([[:space:]]+[a-zA-Z_][a-zA-Z0-9_]*)?`;
-  const markers = swift ? "XCTestCase|@Suite|@Test" : "[[]([a-zA-Z0-9_.]+[.])?(TestClass|TestMethod|Fact|Theory|Test|TestCase|TestFixture)(Attribute)?";
-  const grep = (...options) => run2(
-    "git",
-    [
-      "--no-literal-pathspecs",
-      "grep",
-      "--no-textconv",
-      "-z",
-      ...options,
-      head,
-      "--",
-      `:(icase)*${ext}`
-    ],
-    root,
-    2 * 1024 * 1024,
-    1e4,
-    { allowNoMatch: true }
-  );
-  const all = await grep("-a", "-l", "-F", "-e", "");
-  if (!all || all !== await grep("-I", "-l", "-e", "^")) return;
-  const output = await grep(
-    "-I",
-    "-o",
-    "-w",
-    "-E",
-    "-e",
-    `${pattern}|${markers}|${[...types].join("|")}`
-  );
-  const declarations = /* @__PURE__ */ new Map(), counts = /* @__PURE__ */ new Map(), marked = /* @__PURE__ */ new Set(), ambiguous = /* @__PURE__ */ new Set();
-  for (const line of output.split("\n")) {
-    if (!line) continue;
-    const [key, token] = line.split("\0");
-    if (!key?.startsWith(`${head}:`) || !key.toLowerCase().endsWith(ext) || !token) continue;
-    const path = key.slice(head.length + 1);
-    if (keywords.has(token)) {
-      ambiguous.add(path);
-      continue;
-    }
-    if (types.has(token)) {
-      if (!paths.includes(path) || typeName(path) !== token)
-        counts.set(token, (counts.get(token) ?? 0) + 1);
-      continue;
-    }
-    if (swift && /^class\s+(?:func|var|subscript)$/.test(token)) continue;
-    const parts = token.split(/\s+/);
-    const name = parts.at(-1);
-    if (parts.length < 2 || !name) {
-      marked.add(path);
-      continue;
-    }
-    counts.set(name, (counts.get(name) ?? 0) + 1);
-    const list = declarations.get(path) ?? [];
-    list.push(parts[0] === "class" || parts[0] === "struct" ? name : "");
-    declarations.set(path, list);
-  }
-  for (const path of paths) {
-    const name = typeName(path);
-    const declared = declarations.get(path);
-    if (ambiguous.has(path) || !marked.has(path) || declared?.length !== 1 || declared[0] !== name || counts.get(name) !== 1)
-      continue;
-    const candidates = inv.tests.filter(
-      (t) => swift ? t.id.split("/")[1] === name : t.id.split("(")[0]?.split(".").at(-2) === name
-    );
-    const owners = new Set(
-      candidates.map(
-        (t) => swift ? t.id.split("/")[0] : t.id.split("(")[0]?.split(".").slice(0, -1).join(".")
-      )
-    );
-    const [owner] = owners;
-    if (!owner || owners.size !== 1 || targetsWithTopLevelTests.has(owner) || candidates.some((t) => t.sourcePath && t.sourcePath !== path))
-      continue;
-    for (const test of candidates) test.sourcePath = path;
-  }
-}
-
 // src/policy.ts
-import { matchesGlob as matchesGlob3 } from "node:path/posix";
-function matchAlways(tests, patterns) {
+import { matchesGlob as matchesGlob2 } from "node:path/posix";
+function titleGlob(value, plainTitle) {
+  if (plainTitle) return value.replaceAll("/", "\0");
+  const project = value.match(/^\[[^\]]+\] › /)?.[0].length ?? 0;
+  const rest = value.slice(project);
+  const separator = rest.search(/::| › /);
+  const marker = separator >= 0 ? separator : rest.search(/[([\s]/);
+  if (marker === -1) return value;
+  const start = project + marker;
+  return value.slice(0, start) + value.slice(start).replaceAll("/", "\0");
+}
+function matchAlways(tests, patterns, kind) {
   const known = new Set(tests.map((t) => t.id));
   const ids = /* @__PURE__ */ new Set();
   const unmatched = [];
@@ -21573,9 +30426,11 @@ function matchAlways(tests, patterns) {
       continue;
     }
     const glob = pattern.replace(/\(([^()/]*:|)\)$/, "[(]$1[)]");
+    const plainTitle = kind === "jest" || kind === "vstest" || kind === "mtp" || (!kind || kind === "custom") && !glob.includes("/");
+    const title = titleGlob(glob, plainTitle).replace(/^\[([^\]]+)\] › /, "[[]$1[]] \u203A ").replace(/\[\*\]$/, "[[]*[]]");
     let matched = false;
     for (const id of known) {
-      if (!matchesGlob3(id, glob)) continue;
+      if (!matchesGlob2(id, glob) && !matchesGlob2(titleGlob(id, plainTitle), title)) continue;
       ids.add(id);
       matched = true;
     }
@@ -21648,7 +30503,7 @@ var outcomes = {
   shadow: "Preview only. Run the full suite.",
   subset: "Validated subset available."
 };
-async function select(config, key, deps = { run, now: Date.now, env: process.env }) {
+async function select(config2, key, deps = { run, now: Date.now, env: process.env }) {
   const { env, now, run: run2 } = deps;
   const start = now();
   if (!env.GITHUB_WORKSPACE || !env.RUNNER_TEMP) throw new Error("Missing runner directories");
@@ -21665,25 +30520,25 @@ async function select(config, key, deps = { run, now: Date.now, env: process.env
     dir,
     decision: { ...data, reason, elapsedMs: now() - start }
   });
-  if (key && config.model.includes(key) || sensitive(config.model))
+  if (key && config2.model.includes(key) || sensitive(config2.model))
     throw new ConfigurationError("Do not put a credential in model");
-  if (config.force) return finish("force-full");
+  if (config2.force) return finish("force-full");
   if (!key) return finish("missing-key");
   let failure = "git-unavailable";
   try {
     const pr = await event(env);
-    if (["CI", ...config.extraEnv].some((name) => env[name]?.includes(key)))
+    if (["CI", ...config2.extraEnv].some((name) => env[name]?.includes(key)))
       throw new ConfigurationError("Do not put the API key in discovery variables");
-    if (config.command.includes(key))
+    if (config2.command.includes(key))
       throw new ConfigurationError("Do not put the API key in list-command");
-    if (config.testPaths.includes("")) return finish("invalid-test-paths");
-    if (config.fullPaths.includes("")) return finish("invalid-force-full-paths");
-    const rev = await revisions(run2, root, config, pr);
+    if (config2.testPaths.includes("")) return finish("invalid-test-paths");
+    if (config2.fullPaths.includes("")) return finish("invalid-force-full-paths");
+    const rev = await revisions(run2, root, config2, pr);
     data.revisions = rev;
-    const changed = await changes(run2, root, rev, config.fullPaths);
+    const changed = await changes(run2, root, rev, config2.fullPaths);
     if (!changed.length) return finish("empty-diff");
     failure = "discovery-failed";
-    const inv = await inventory(config, root, temp, dir, run2, env);
+    const inv = await inventory(config2, root, temp, dir, run2, env);
     const { tests, kind } = inv;
     data.runner = kind;
     data.total = tests.length;
@@ -21691,49 +30546,49 @@ async function select(config, key, deps = { run, now: Date.now, env: process.env
       (t) => t.name.includes(key) || t.id.includes(key) || sensitive(t.name) || sensitive(t.id)
     ))
       return finish("unsafe-change");
-    const always = matchAlways(tests, config.always);
+    const always = matchAlways(tests, config2.always, kind);
     data.unmatchedAlways = always.unmatched;
-    if (config.min >= tests.length) return finish("minimum-covers-all");
+    if (config2.min >= tests.length) return finish("minimum-covers-all");
     failure = "unsafe-change";
-    if (!config.file && !config.command)
-      await mapSources(
-        inv,
-        changed,
-        run2,
-        root,
-        config.workingDirectory,
-        rev.head,
-        config.testPaths
-      );
-    const { mandatory, production } = evidence(changed, tests, config.testPaths);
-    const must = required(tests, mandatory, config, always.ids);
+    const { mandatory, production } = evidence(changed, tests, config2.testPaths);
+    const must = required(tests, mandatory, config2, always.ids);
     if (must.size === tests.length) return finish("mandatory-all");
     const state = await context(run2, root, rev, changed, production);
-    if (sensitive(JSON.stringify(state)) || state.patch.includes(key) || state.paths.some((path) => path.includes(key)))
+    if (state.patch.includes(key) || state.paths.some((path) => path.includes(key)) || await containsSecret([
+      config2.model,
+      ...state.paths,
+      state.patch,
+      ...tests.map((t) => t.name)
+    ]))
       return finish("unsafe-change");
     failure = "api-error";
-    const backend = providerFor(config.provider);
+    const backend = providerFor(config2.provider);
     if (!backend) throw new ConfigurationError("Unknown provider");
     const scores = await (deps.score ?? backend.score)({
       signal: AbortSignal.timeout(backend.limits.timeoutMs),
       key,
-      model: config.model,
+      model: config2.model,
       change: state,
       tests: tests.map(({ id, name }) => ({ id, name })),
       metrics: data.metrics
     });
-    const proposal = propose(tests, must, scores, config);
+    const proposal = propose(tests, must, scores, config2);
     if (!proposal) return finish("no-signal");
+    if (kind === "pytest") {
+      const selected = new Set(proposal.ids);
+      proposal.ids = tests.map((test) => test.id).filter((id) => selected.has(id));
+    }
     data.proposal = proposal;
     data.scores = scores;
     if (proposal.ids.length === tests.length) return finish("all-selected");
     failure = "unsafe-filter";
     const args = filterArgs(kind, proposal.ids, join8(dir, "selected.txt"));
+    if (kind === "pytest" && inv.pytestConfig) args.unshift("-c", inv.pytestConfig);
     if (args.some((arg) => /[\r\n\0]/.test(arg)) || Buffer.byteLength(JSON.stringify(args)) > (process.platform === "win32" ? 2e4 : 96e3))
       return finish("unsafe-filter");
     if (kind === "vitest") await checkVitestFiles(args, inv);
-    if (config.mode === "select") data.args = args;
-    return finish(config.mode === "select" ? "subset" : "shadow");
+    if (config2.mode === "select") data.args = args;
+    return finish(config2.mode === "select" ? "subset" : "shadow");
   } catch (error2) {
     if (error2 instanceof ConfigurationError) throw error2;
     if (error2 instanceof Untrusted) return finish("untrusted-pr");
@@ -21763,13 +30618,13 @@ async function atomic(dir, name, text) {
   await rename2(`${path}.tmp`, path);
   return path;
 }
-async function publish(config, dir, d) {
+async function publish(config2, dir, d) {
   if (!process.env.GITHUB_OUTPUT || !process.env.GITHUB_STEP_SUMMARY)
     throw new Error("Missing Actions command files");
   const { reason, total, proposal, elapsedMs } = d;
   const runAll = reason !== "subset";
   const selected = runAll ? void 0 : proposal?.ids;
-  if (!runAll && (config.mode !== "select" || !total || !selected?.length || selected.length >= total))
+  if (!runAll && (config2.mode !== "select" || !total || !selected?.length || selected.length >= total))
     throw new Error("Invalid decision");
   const reduction = (count) => Number((100 * (1 - count / (total ?? count))).toFixed(2));
   const proposed = proposal?.ids.length;
@@ -21781,12 +30636,12 @@ async function publish(config, dir, d) {
     "report.json",
     `${JSON.stringify({
       version: 1,
-      provider: config.provider,
-      framework: config.framework,
+      provider: config2.provider,
+      framework: config2.framework,
       runner: d.runner ?? null,
       detail: d.detail ?? null,
       unmatchedAlways: d.unmatchedAlways ?? null,
-      mode: config.mode,
+      mode: config2.mode,
       reason,
       runAll,
       total: total ?? null,
@@ -21800,10 +30655,10 @@ async function publish(config, dir, d) {
       scores: d.scores ? Object.fromEntries(d.scores) : void 0,
       elapsedMs,
       revisions: d.revisions ?? null,
-      model: config.model,
+      model: config2.model,
       analysis: "names",
-      threshold: config.threshold,
-      minTests: config.min,
+      threshold: config2.threshold,
+      minTests: config2.min,
       scoring: d.metrics
     })}
 `
@@ -21821,7 +30676,7 @@ async function publish(config, dir, d) {
   if (!proposal && reason !== "force-full" || reason === "unsafe-filter")
     warning(`${reason} \u2014 ${outcomes[reason]}`);
   const summary2 = [
-    `### Smart Test Selector \xB7 ${config.provider} \xB7 ${d.runner ?? config.framework}`,
+    `### Smart Test Selector \xB7 ${config2.provider} \xB7 ${d.runner ?? config2.framework}`,
     `**${reason}** \u2014 ${outcomes[reason]} ${d.detail ?? ""}`,
     "Inventory | Proposed | Effective | Selection time",
     "--- | --- | --- | ---",
@@ -21857,9 +30712,9 @@ ${summary2.slice(2).join("\n")}
 async function main() {
   const key = getInput("api-key");
   if (key) setSecret(key);
-  const config = parseInputs(getInput);
-  const { dir, decision } = await select(config, key);
-  await publish(config, dir, decision);
+  const config2 = parseInputs(getInput);
+  const { dir, decision } = await select(config2, key);
+  await publish(config2, dir, decision);
 }
 main().catch(
   (error2) => setFailed(

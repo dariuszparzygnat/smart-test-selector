@@ -418,6 +418,38 @@ for (const [group, runner, title] of selected) {
         ]);
         assert.match(text, /test_add\[first item\] PASSED/);
         assert.match(text, /1 passed/);
+        // A subset wholly under nested/ must keep the original root and
+        // collection order, even when the consumer has a higher score.
+        mkdirSync(join(cwd, "nested"));
+        writeFileSync(
+          join(cwd, "conftest.py"),
+          "import pytest\n@pytest.fixture\ndef parent(): return 42\n",
+        );
+        writeFileSync(join(cwd, "nested/pytest.ini"), "[pytest]\n");
+        writeFileSync(
+          join(cwd, "nested/test_order.py"),
+          [
+            "state = []",
+            "def test_z_prepare(parent): state.append(parent)",
+            "def test_a_consume(): assert state == [42]",
+          ].join("\n"),
+        );
+        const prepare = "nested/test_order.py::test_z_prepare";
+        const consume = "nested/test_order.py::test_a_consume";
+        const ordered = invoke({ SCORES: JSON.stringify({ [consume]: 0.99, [prepare]: 0.7 }) });
+        assert.equal(ordered.reason, "subset", JSON.stringify(json(ordered.report)));
+        const orderedArgs = json(ordered["runner-args-file"]);
+        assert.deepEqual(orderedArgs, ["-c", "pytest.ini", "--", prepare, consume]);
+        assert.deepEqual(json(ordered.report).proposedIds, [prepare, consume]);
+        const orderedRun = exec(process.platform === "win32" ? "python" : "python3", [
+          "-m",
+          "pytest",
+          "-v",
+          ...orderedArgs,
+        ]);
+        assert.match(orderedRun, /2 passed/);
+        rmSync(join(cwd, "nested"), { recursive: true, force: true });
+        rmSync(join(cwd, "conftest.py"));
         writeFileSync(join(temp, "selector_feature.py"), "");
         writeFileSync(
           join(cwd, "test_optional.py"),
@@ -456,6 +488,9 @@ for (const [group, runner, title] of selected) {
         const text = exec("go", ["test", "-v", ...args, "./..."]);
         assert.match(text, /PASS: TestAdd\/with_space/);
         assert.doesNotMatch(text, /TestAddLater/);
+        const GOENV = join(temp, "saved-go-env");
+        exec("go", ["env", "-w", "GOFLAGS=-tags=integration"], { GOENV });
+        expectFull({ GOENV }, "discovery-environment");
         break;
       }
       case "gradle":
@@ -541,6 +576,7 @@ for (const [group, runner, title] of selected) {
           { CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "--cfg extended" },
           "discovery-environment",
         );
+        expectFull({ CARGO_PROFILE_TEST_DEBUG_ASSERTIONS: "false" }, "discovery-environment");
         expectFull({ RUSTFLAGS: "" }, "discovery-environment");
         expectFull({ CARGO_ENCODED_RUSTFLAGS: "" }, "discovery-environment");
         const text = exec("cargo", ["test", "--offline", "--locked", "--tests", ...args]);
@@ -570,6 +606,15 @@ for (const [group, runner, title] of selected) {
           listed.tests.map((t: { uid: string }) => t.uid),
           report.proposedIds,
         );
+        // MTP location metadata cannot establish dependents of a test class.
+        const cart = join(cwd, "CartTests.cs");
+        writeFileSync(
+          cart,
+          readFileSync(cart, "utf8") + "\n[TestClass] public class OtherTests : CartTests {}\n",
+        );
+        commitFiles("CartTests.cs");
+        exec("dotnet", ["build", "--no-restore", "-v:q"]);
+        assert.equal(expectFull({}, "unsafe-change").detail, "shared-test-source");
         break;
       }
       default: {
@@ -583,6 +628,40 @@ for (const [group, runner, title] of selected) {
         if (runner === "Nunit") assert.match(text, /Passed .*Quantity\(1,2\)/);
         assert.doesNotMatch(text, /Passed .*(Opens|Closes)/);
         assert.match(text, runner === "Nunit" ? /Passed:\s*1\b/ : /Passed:\s*2\b/);
+        if (runner === "Nunit") {
+          const cart = join(cwd, "CartTests.cs");
+          const original = readFileSync(cart, "utf8");
+          writeFileSync(
+            cart,
+            original +
+              `
+public class NamedCases {
+    [TestCase(1, TestName = "A&B"), TestCase(2, TestName = "With space"), TestCase(3, TestName = "Has.dot")]
+    [TestCase(4, TestName = "A|B"), TestCase(5, TestName = "A=B"), TestCase(6, TestName = "A!B"), TestCase(7, TestName = "A~B")]
+    public void Named(int n) { }
+}
+`,
+          );
+          exec("dotnet", ["build", "--no-restore", "-v:q"]);
+          for (const name of ["A&B", "With space", "A|B", "A=B", "A!B", "A~B"]) {
+            const id = "Probe.NamedCases." + name;
+            const unsafe = invoke({ SCORES: JSON.stringify({ [id]: 0.9 }) });
+            assert.equal(unsafe.reason, "unsafe-filter", JSON.stringify(json(unsafe.report)));
+            assert.equal(unsafe["run-all"], "true");
+            assert.equal(unsafe["runner-args-file"], "");
+          }
+          commitFiles("CartTests.cs");
+          assert.equal(expectFull({}, "unsafe-change").detail, "shared-test-source");
+          const prior = git("rev-parse", "HEAD");
+          writeFileSync(
+            cart,
+            original.replace("TestCase(1,2)", 'TestCase(1,2, IgnoreReason = "disabled")'),
+          );
+          exec("dotnet", ["build", "--no-restore", "-v:q"]);
+          writeFileSync(join(cwd, "Session.ts"), "const ttl=300\n");
+          commitFiles("Session.ts");
+          expectFull({ INPUT_BASE: prior }, "discovery-failed");
+        }
         if (runner === "Xunit") {
           // A second valid declaration spans two lines in a changed file.
           const cart = join(cwd, "CartTests.cs");
@@ -595,7 +674,7 @@ for (const [group, runner, title] of selected) {
           exec("dotnet", ["build", "--no-restore", "-v:q"]);
           const split = expectFull({}, "unsafe-change");
           assert.equal(split.total, 4);
-          assert.equal(split.detail, "unmapped-test");
+          assert.equal(split.detail, "shared-test-source");
           const project = "App.Tests/Probe.Tests.csproj";
           const source = "App.Tests/BasketTests.cs";
           mkdirSync(join(cwd, "App.Tests"));
@@ -634,7 +713,7 @@ for (const [group, runner, title] of selected) {
               "unsafe-change",
             );
             assert.equal(inherited.total, 2);
-            assert.equal(inherited.detail, "unmapped-test");
+            assert.equal(inherited.detail, "shared-test-source");
             rmSync(join(cwd, linked));
           }
         }

@@ -28,7 +28,7 @@ export async function inspect(cwd: string): Promise<Markers> {
     if (pkg.jest !== undefined) packages.add("jest");
   }
   let python = files.some((f) =>
-    /^(?:pytest\.ini|\.pytest\.ini|pytest\.toml|conftest\.py|test_.*\.py|.*_test\.py)$/.test(f),
+    /^(?:\.?pytest\.(?:ini|toml)|conftest\.py|test_.*\.py|.*_test\.py)$/.test(f),
   );
   for (const name of files.filter((f) =>
     /^(?:pyproject\.toml|setup\.cfg|tox\.ini|requirements(?:[-_.]\w+)?\.txt)$/.test(f),

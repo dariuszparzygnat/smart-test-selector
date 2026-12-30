@@ -22,7 +22,7 @@ const ids = [A, B, C, D];
 const scores = { [A]: 0.91, [B]: 0.57, [C]: 0.08, [D]: 0.02 };
 const read = (path: string) => readFileSync(path, "utf8");
 const manifest = parse(read("action.yml"));
-function setup(t: TestContext, testPath = "Tests/SmokeTests.swift") {
+function setup(t: TestContext, testPath = "Tests/SmokeTests.m") {
   const { write, commit, temp, env, root } = fixture(t);
   const out = join(temp, "out");
   const summary = join(temp, "summary");
@@ -225,7 +225,7 @@ test("large subset is file-backed and complete across multiple batches", (t) => 
   );
   writeFileSync(
     inventory,
-    JSON.stringify([...rows, D, { id: C, sourcePath: "Tests/SmokeTests.swift" }]),
+    JSON.stringify([...rows, D, { id: C, sourcePath: "Tests/SmokeTests.m" }]),
   );
   const { get, report } = invoke({
     INPUT_MODE: "select",
@@ -289,7 +289,7 @@ test("unmatched mandatory rules warn without printing names or patterns", (t) =>
   assert.doesNotMatch(logs, /PRIVATE_UNMATCHED_RULE/);
 });
 test("test-paths normalization prevents scoring custom test bodies and rejects invalid paths", (t) => {
-  const { invoke, inventory } = setup(t, "probes/Cart.cs");
+  const { invoke, inventory } = setup(t, "probes/Cart.py");
   for (const rule of ["./probes/**", "probes/", "./probes/"]) {
     for (const mode of ["shadow", "select"]) {
       const inputs = { "INPUT_TEST-PATHS": rule, INPUT_MODE: mode };
@@ -298,7 +298,7 @@ test("test-paths normalization prevents scoring custom test bodies and rejects i
       assert.equal(unmapped.report.detail, "unmapped-test");
       assert.equal(unmapped.trace, "");
       assert.equal(unmapped.get("run-all"), "true");
-      writeFileSync(inventory, JSON.stringify([A, B, { id: D, sourcePath: "probes/Cart.cs" }, C]));
+      writeFileSync(inventory, JSON.stringify([A, B, { id: D, sourcePath: "probes/Cart.py" }, C]));
       const mapped = invoke(inputs);
       assert.ok(mapped.report.reasons[D].includes("changed-test"));
       assert.ok(mapped.trace);
@@ -341,4 +341,68 @@ test("ambiguous Vitest filters never publish executable arguments from a supplie
     assert.equal(get("reason"), "unsafe-filter");
     assert.equal(get("run-all"), "true");
   }
+});
+test("a mapped Swift or C# edit requests a full suite in either mode, even with custom paths", (t) => {
+  for (const path of ["Tests/CartTests.swift", "checks/Cart.cs"]) {
+    const { invoke } = setup(t, path);
+    for (const mode of ["shadow", "select"]) {
+      const result = invoke({ INPUT_MODE: mode, "INPUT_TEST-PATHS": "./checks/**" });
+      assert.equal(result.get("run-all"), "true");
+      assert.equal(result.report.detail, "shared-test-source");
+      assert.equal(result.trace, "");
+    }
+  }
+});
+test("Secretlint catches vendor credentials in test names before any scoring request", (t) => {
+  const { invoke, inventory } = setup(t);
+  const secret = "lin_api_" + "1xArqX2b3".repeat(4);
+  writeFileSync(
+    inventory,
+    JSON.stringify([{ id: A, name: secret }, B, { id: C, sourcePath: "Tests/SmokeTests.m" }, D]),
+  );
+  for (const mode of ["shadow", "select"]) {
+    const result = invoke({ INPUT_MODE: mode });
+    assert.equal(result.get("reason"), "unsafe-change");
+    assert.equal(result.trace, "");
+    assert.ok(!(result.logs + result.summary + JSON.stringify(result.report)).includes(secret));
+  }
+});
+test("pytest example preserves configuration, collection order and literal arguments", (t) => {
+  const { root, temp, write, env } = fixture(t);
+  const binary = join(root, ".venv/bin/python");
+  write(
+    ".venv/bin/python",
+    "#!/usr/bin/env node\nconsole.log(JSON.stringify(process.argv.slice(2)))",
+  );
+  chmodSync(binary, 0o700);
+  const script = parse(read("examples/pytest.yml")).jobs.tests.steps.at(-1).run;
+  const argsFile = join(temp, "args.json");
+  const ids = ["nested/test_a.py::test_z[a/b c]", "nested/test_a.py::test_a"];
+  const execute = (args: string[], runAll = "false") => {
+    writeFileSync(argsFile, JSON.stringify(args));
+    return JSON.parse(
+      execFileSync("/bin/bash", ["-eo", "pipefail", "-c", script], {
+        cwd: root,
+        env: { ...env, RUN_ALL: runAll, RUNNER: "pytest", ARGS_FILE: argsFile, EXPECTED: "2" },
+        encoding: "utf8",
+      }),
+    );
+  };
+  for (const prefix of [["-c", "pytest.ini", "--"], ["--"]]) {
+    const args = [...prefix, ...ids];
+    assert.deepEqual(execute(args), ["-m", "pytest", ...args]);
+    assert.deepEqual(execute(args, "true"), ["-m", "pytest"]);
+    assert.deepEqual(execute(args.slice(0, -1)), ["-m", "pytest"]);
+  }
+});
+test("the Action omits documentation keys and still blocks Docker credentials before scoring", (t) => {
+  const bundle = read("dist/index.js");
+  assert.doesNotMatch(bundle, /SWMKEY-1-[A-Za-z0-9+/]{43}|shp(?:ss|at|ca|pa)_[A-Za-z0-9]{32,64}/);
+  const { inventory, invoke } = setup(t);
+  const ids = JSON.parse(read(inventory));
+  ids.push(`SWMKEY-1-${"r1CxTyPt".repeat(6).slice(0, 43)}`);
+  writeFileSync(inventory, JSON.stringify(ids));
+  const { get, trace } = invoke();
+  assert.equal(get("reason"), "unsafe-change");
+  assert.equal(trace, "");
 });

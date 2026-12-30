@@ -21,7 +21,8 @@
     "test:ios": "node scripts/check-ios.ts"
   },
   "dependencies": {
-    "@actions/core": "3.0.1"
+    "@actions/core": "3.0.1",
+    "@secretlint/core": "15.5.0"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",

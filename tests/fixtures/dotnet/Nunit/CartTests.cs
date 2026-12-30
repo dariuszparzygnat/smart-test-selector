@@ -7,3 +7,20 @@ public class CartTests
     [TestCase(1,2), TestCase(2,3)] public void Quantity(int amount, int other) { if (amount >= other) throw new System.Exception(); }
     [Test, Ignore("disabled")] public void Omitted() { throw new System.Exception(); }
 }
+
+[TestFixture(Ignore = "disabled")]
+public class IgnoredCases
+{
+    [Test] public void Omitted() { throw new System.Exception(); }
+}
+
+[TestFixture(Explicit = true)]
+public class ManualCases
+{
+    [Test] public void Omitted() { throw new System.Exception(); }
+}
+[TestFixture(IgnoreReason = "disabled")]
+public class IgnoredWithReason
+{
+    [Test] public void Omitted() { throw new System.Exception(); }
+}

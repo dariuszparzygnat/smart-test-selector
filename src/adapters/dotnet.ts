@@ -56,6 +56,12 @@ async function skippedMethods(ctx: Context, dll: string) {
       "ExplicitAttribute",
       "Skip",
       "IgnoreMessage",
+      "IgnoreReason",
+      "ConditionAttribute",
+      "PlatformAttribute",
+      "CultureAttribute",
+      "IncludePlatform",
+      "ExcludePlatform",
       "\x06Ignore",
       "\x08Explicit",
     ].some((part) => image.includes(part))

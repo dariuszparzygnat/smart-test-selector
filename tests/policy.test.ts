@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { propose, required } from "../src/policy.ts";
+import { matchAlways, propose, required } from "../src/policy.ts";
 import { normalize } from "../src/discovery.ts";
 const tests = normalize('["D","C","B","A"]');
 const rules = { min: 2, threshold: 0.6, always: ["C"] };
@@ -71,4 +71,30 @@ test("selecting a mandatory serial step includes its prerequisite with the origi
   );
   assert.deepEqual(chosen?.ids, ["baseline", "verify", "setup"]);
   assert.deepEqual(chosen?.reasons.setup, ["run-together"]);
+});
+test("always-include covers slash-containing parameter values and test titles", () => {
+  const titles = normalize('["fetch/cart/1","fetch/other"]');
+  assert.deepEqual(
+    [...matchAlways(titles, ["fetch/*"], "jest").ids],
+    ["fetch/cart/1", "fetch/other"],
+  );
+  assert.deepEqual([...matchAlways(titles, ["fetch/*"], "jest-files").ids], ["fetch/other"]);
+  const cases = [
+    ["tests/test_api.py::test_path*", "tests/test_api.py::test_path[/a/b]"],
+    ["tests/test_api.py::test_path[*]", "tests/test_api.py::test_path[/a/b]"],
+    ["**/cart.spec.js › *", "[web] › tests/cart.spec.js › loads /cart"],
+    ["fetch*", "fetch/cart"],
+    ["**/test_api.py::test_*", "tests/sub/test_api.py::test_path[with/slash]"],
+    ["[web] › flow.spec.js › *", "[web] › flow.spec.js › loads /api/cart"],
+    ["* › loads *", "flow.spec.js › loads /api/cart"],
+    ["fetches *", "fetches /items/list"],
+    ["Example.Cart.*", "Example.Cart.Get(/api/cart)"],
+  ] as const;
+  for (const [pattern, id] of cases) {
+    const matches = required(normalize(JSON.stringify([id, "different"])), new Set(), {
+      ...rules,
+      always: [pattern],
+    });
+    assert.deepEqual([...matches.keys()], [id], pattern);
+  }
 });

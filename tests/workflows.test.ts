@@ -55,7 +55,7 @@ test("action contract matches the runtime defaults and consumer workflows", () =
     }
     const execute = steps[steps.indexOf(selection) + 1];
     assert.match(execute.run, /RUN_ALL/);
-    if (["javascript", "go", "rust", "dotnet", "junit"].includes(name))
+    if (["javascript", "go", "rust", "dotnet", "junit", "pytest"].includes(name))
       assert.match(execute.env.ARGS_FILE, /runner-args-file/);
     for (const step of steps)
       if (step.run && name !== "dotnet") execFileSync("/bin/bash", ["-n", "-c", step.run]);
@@ -138,4 +138,44 @@ test("Playwright refuses an all-skipped inventory or tests registered in a helpe
     );
     assert.equal(existsSync(join(temp, "playwright-tests.json")), false);
   }
+});
+test("Playwright refuses configured shards and leaves dependency projects to the runner", (t) => {
+  const { write, temp, root, env } = fixture(t);
+  const pkg = resolve("node_modules/@playwright/test");
+  const reporter = "--reporter=" + resolve("dist/playwright-inventory.mjs");
+  const list = (...args: string[]) =>
+    execFileSync(process.execPath, [join(pkg, "cli.js"), "test", "--list", ...args], {
+      cwd: root,
+      env,
+      encoding: "utf8",
+      stdio: "pipe",
+    });
+  const inventory = join(temp, "playwright-tests.json");
+  for (const name of ["prepare", "clean", "cart", "other"]) {
+    write(
+      name + ".spec.js",
+      "const {test}=require(" + JSON.stringify(pkg) + ");test('" + name + "',async()=>{});",
+    );
+  }
+  write("playwright.config.js", "module.exports = { shard: {current: 1, total: 2} };");
+  assert.throws(() => list(reporter));
+  assert.equal(existsSync(inventory), false);
+  write(
+    "playwright.config.js",
+    `module.exports = { projects: [
+    {name: "prepare", testMatch: "**/prepare.spec.js", teardown: "clean"},
+    {name: "clean", testMatch: "**/clean.spec.js"},
+    {name: "web", testMatch: ["**/cart.spec.js", "**/other.spec.js"], dependencies: ["prepare"]}
+  ] };`,
+  );
+  list(reporter);
+  const ids = normalize(readFileSync(inventory, "utf8")).map((test) => test.id);
+  assert.deepEqual(ids, ["[web] › cart.spec.js › cart", "[web] › other.spec.js › other"]);
+  const selected = join(temp, "selected.txt");
+  writeFileSync(selected, ids[0] + "\n");
+  const filtered = list("--test-list", selected);
+  assert.match(filtered, /prepare\.spec/);
+  assert.match(filtered, /clean\.spec/);
+  assert.match(filtered, /cart\.spec/);
+  assert.doesNotMatch(filtered, /other\.spec/);
 });

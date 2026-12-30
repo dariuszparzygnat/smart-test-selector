@@ -15,22 +15,36 @@ static class SelectorSkips
             if (name == "Microsoft.VisualStudio.TestTools.UnitTesting.IgnoreAttribute" ||
                 name == "NUnit.Framework.IgnoreAttribute" || name == "NUnit.Framework.ExplicitAttribute")
                 return true;
+            if (name == "NUnit.Framework.PlatformAttribute" || name == "NUnit.Framework.CultureAttribute" ||
+                (name.StartsWith("Microsoft.VisualStudio.TestTools.UnitTesting.") && name.EndsWith("ConditionAttribute")))
+                throw new InvalidDataException("Conditional test");
+            if (name == "NUnit.Framework.TestFixtureAttribute" && attribute.NamedArguments.Any(a =>
+                (a.MemberName == "Explicit" && Equals(a.TypedValue.Value, true)) ||
+                ((a.MemberName == "Ignore" || a.MemberName == "IgnoreReason") &&
+                 a.TypedValue.Value is string reason && reason.Length > 0)))
+            {
+                if (attributes.Count(a => a.AttributeType.FullName == name ||
+                    a.AttributeType.FullName == "NUnit.Framework.TestFixtureSourceAttribute") != 1)
+                    throw new InvalidDataException("Individual skipped fixture");
+                return true;
+            }
             if (name == "Xunit.FactAttribute" || name == "Xunit.TheoryAttribute")
             {
-                if (attribute.NamedArguments.Any(a => a.MemberName == "SkipWhen" || a.MemberName == "SkipUnless"))
+                if (attribute.NamedArguments.Any(a => a.MemberName == "SkipWhen" || a.MemberName == "SkipUnless" ||
+                    a.MemberName == "SkipExceptions"))
                     throw new InvalidDataException("Conditional skip");
-                if (attribute.NamedArguments.Any(a => a.MemberName == "Skip" && a.TypedValue.Value is string))
+                if (attribute.NamedArguments.Any(a => (a.MemberName == "Skip" && a.TypedValue.Value is string) ||
+                    (a.MemberName == "Explicit" && Equals(a.TypedValue.Value, true))))
                     return true;
             }
-            else if (name == "NUnit.Framework.TestCaseAttribute" ||
-                     name == "Xunit.InlineDataAttribute" ||
-                     name == "Microsoft.VisualStudio.TestTools.UnitTesting.DataRowAttribute")
-            {
-                if (attribute.NamedArguments.Any(a =>
-                    a.MemberName == "Ignore" || a.MemberName == "Explicit" ||
-                    a.MemberName == "Skip" || a.MemberName == "IgnoreMessage"))
-                    throw new InvalidDataException("Individual skipped data row");
-            }
+            // A method can supply both active and skipped data rows. The
+            // listed names alone cannot prove which row an attribute owns.
+            else if (attribute.NamedArguments.Any(a =>
+                a.MemberName == "Ignore" || a.MemberName == "Explicit" ||
+                a.MemberName == "Skip" || a.MemberName == "IgnoreMessage" ||
+                a.MemberName == "IgnoreReason" || a.MemberName == "IncludePlatform" ||
+                a.MemberName == "ExcludePlatform"))
+                throw new InvalidDataException("Individual skipped data row");
         }
         return false;
     }

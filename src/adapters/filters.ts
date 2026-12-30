@@ -56,11 +56,9 @@ export function filterArgs(kind: FilterKind, ids: string[], selectedFile: string
       return ids.map((id) => `-only-testing:${id}`);
     case "vstest": {
       // VSTest parses an expression, not a series of literal command arguments.
-      if (ids.some((id) => /[%"'\\]|^\s|\s$/.test(id)))
+      if (ids.some((id) => /[%"'\\&|=!~\s]/.test(id)))
         throw new Error("Ambiguous VSTest identifier");
-      const expr = ids
-        .map((id) => `FullyQualifiedName=${id.replace(/[()&|=!~]/g, "\\$&")}`)
-        .join("|");
+      const expr = ids.map((id) => `FullyQualifiedName=${id.replace(/[()]/g, "\\$&")}`).join("|");
       return [`--TestCaseFilter:${expr}`];
     }
     case "mtp":
