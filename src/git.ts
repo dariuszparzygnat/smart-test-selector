@@ -1,0 +1,202 @@
+import { readFile } from "node:fs/promises";
+import { matchesGlob } from "node:path/posix";
+import type { Config } from "./config.ts";
+import { type TestCase, validPath } from "./discovery.ts";
+import type { Run } from "./runtime.ts";
+
+export type Revisions = { base: string; head: string };
+export type PullRequest = Revisions & { merge?: string };
+export type Change = { paths: string[]; status: string };
+export type State = { changed_paths: string[]; patch: string };
+export class UnsafeChange extends Error {}
+export class Untrusted extends Error {}
+
+function sha(value: unknown): string {
+  if (typeof value !== "string" || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value))
+    throw new Error("Missing Git identity");
+  return value;
+}
+export async function event(env: NodeJS.ProcessEnv): Promise<PullRequest | undefined> {
+  if (env.GITHUB_EVENT_NAME === "pull_request_target") throw new Untrusted();
+  if (env.GITHUB_EVENT_NAME !== "pull_request") return;
+  const data = JSON.parse(await readFile(env.GITHUB_EVENT_PATH ?? "", "utf8"));
+  const pr = data?.pull_request;
+  const source = pr?.head?.repo;
+  const target = pr?.base?.repo;
+  if (
+    !source ||
+    !target ||
+    source.fork !== false ||
+    !target.full_name ||
+    source.full_name !== target.full_name ||
+    (env.GITHUB_REPOSITORY && env.GITHUB_REPOSITORY !== target.full_name)
+  )
+    throw new Untrusted();
+  return { base: sha(pr.base.sha), head: sha(pr.head.sha), merge: env.GITHUB_SHA };
+}
+
+// Overrides are exact endpoints. Without a base override, preserve PR semantics.
+export async function revisions(
+  run: Run,
+  root: string,
+  config: Config,
+  pr?: PullRequest,
+): Promise<Revisions> {
+  const git = async (...args: string[]) => (await run("git", args, root, 8192, 10_000)).trimEnd();
+  if ((await git("rev-parse", "--show-toplevel")) !== root)
+    throw new Error("Expected workspace root");
+  const resolve = async (ref: string) =>
+    sha(await git("rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`));
+  const head = await resolve("HEAD");
+  if (config.head && (await resolve(config.head)) !== head) throw new Error("Wrong checkout");
+  if (pr && !config.head && head !== pr.head && head !== pr.merge) throw new Error("Wrong PR");
+  if (config.base) return { base: await resolve(config.base), head };
+  if (!pr) throw new Error("Supply base outside PRs");
+  if (head === pr.head) {
+    if ((await git("rev-parse", "--is-shallow-repository")) !== "false")
+      throw new Error("Full history required to compute the merge base");
+    const base = sha(await git("merge-base", "--all", pr.base, head));
+    return { base, head };
+  }
+  const [base, second, ...more] = (await git("show", "-s", "--format=%P", head)).split(" ");
+  if (head !== pr.merge || second !== pr.head || more.length || !base)
+    throw new Error("Invalid merge");
+  return { base: await resolve(sha(base)), head };
+}
+
+const diff = [
+  "diff",
+  "--no-ext-diff",
+  "--no-textconv",
+  "--no-color",
+  "--find-renames",
+  "--ignore-submodules=none",
+];
+export async function changes(
+  run: Run,
+  root: string,
+  rev: Revisions,
+  globs: string[],
+): Promise<Change[]> {
+  const raw = await run(
+    "git",
+    [...diff, "--raw", "--no-abbrev", "-z", rev.base, rev.head, "--"],
+    root,
+    128 * 1024,
+    10_000,
+  );
+  if (!raw) return [];
+  const tokens = raw.split("\0");
+  if (tokens.pop() !== "") throw new UnsafeChange();
+  const result: Change[] = [];
+  for (let i = 0; i < tokens.length; ) {
+    const header = tokens[i++] ?? "";
+    const match =
+      /^:(?:100(?:644|755)|000000) (?:100(?:644|755)|000000) [0-9a-f]+ [0-9a-f]+ ([AMD]|R\d+)$/.exec(
+        header,
+      );
+    if (!match?.[1] || result.length >= 150) throw new UnsafeChange();
+    const status = match[1][0] ?? "";
+    const paths = tokens.slice(i, i + (status === "R" ? 2 : 1));
+    i += paths.length;
+    if (paths.length !== (status === "R" ? 2 : 1)) throw new UnsafeChange();
+    for (const path of paths) {
+      if (!validPath(path) || broad(path) || globs.some((g) => matchesGlob(path, g)))
+        throw new UnsafeChange();
+    }
+    result.push({ paths, status });
+  }
+  return result;
+}
+
+// Unknown extensions and infrastructure changes are deliberately ineligible.
+function broad(path: string) {
+  return (
+    !/\.(?:swift|m|mm|h|c|cc|cpp|hpp|py|js|jsx|ts|tsx|java|kt|kts|cs|go|rb|php|scala|dart|rs)$/i.test(
+      path,
+    ) ||
+    /(^|\/)(?:\.|__?(?:mocks|snapshots|fixtures)__?|node_modules|pods|vendor|build|dist|generated|coverage|scripts?|ci|fastlane|support|sharedtests?|test(?:helpers?|support|utils?|data|resources)|fixtures?|snapshots?|mocks?)(?:\/|$)/i.test(
+      path,
+    ) ||
+    /(?:^|\/)\./.test(path) ||
+    /(?:secret|credential|private[-_]?key|api[-_]?key|password|provision|entitlement|snapshot|fixture|generated|\.g\.|\.gen\.|\.pb\.|\.min\.|\.designer\.|\.config\.|buildsettings|base[-_]?test|test[-_]?(?:base|setup|helper|support|utils|environment)|global[-_]?(?:setup|teardown)|(?:setup|teardown)[-_]?tests)/i.test(
+      path,
+    ) ||
+    /(^|\/)(?:package(?:@[^/]*)?|conftest|setup|teardown|bootstrap|settings|build|manifest|config|gradlew|dependencies|.*\.gradle|.*lock|.*\.setup|.*\.teardown)\./i.test(
+      path,
+    )
+  );
+}
+function looksLikeTest(path: string) {
+  return /(^|\/)(?:__(?:tests|specs)__|[^/]*(?:tests?|testcases?|specs?|e2e)|(?:tests?|spec|e2e)[^/]*)(?:\/|\.|$)/i.test(
+    path,
+  );
+}
+
+export function evidence(changed: Change[], tests: TestCase[]) {
+  const index = new Map<string, string[]>();
+  for (const t of tests) {
+    if (t.sourcePath) {
+      const ids = index.get(t.sourcePath) ?? [];
+      ids.push(t.id);
+      index.set(t.sourcePath, ids);
+    }
+  }
+  const mandatory = new Set<string>();
+  const production: string[] = [];
+  for (const { paths, status } of changed) {
+    if (paths.some((p) => looksLikeTest(p) || index.has(p))) {
+      const ids = index.get(paths.at(-1) ?? "");
+      if (
+        status === "D" ||
+        !ids ||
+        (status === "R" && !looksLikeTest(paths[0] ?? "") && !index.has(paths[0] ?? ""))
+      )
+        throw new UnsafeChange();
+      for (const id of ids) mandatory.add(id);
+    } else production.push(...paths);
+  }
+  // A file replaced by a directory can make a literal Git pathspec recursive.
+  for (const file of production) {
+    if (changed.some((c) => c.paths.some((p) => p.startsWith(`${file}/`))))
+      throw new UnsafeChange();
+  }
+  return { mandatory, production };
+}
+
+export function sensitive(text: string) {
+  return /-----BEGIN [\w ]*PRIVATE KEY|(?:password|passwd|secret|api[_-]?key|access[_-]?token|authorization|client[_-]?key)\s*['"]?\s*[:=]\s*['"]?\S|bearer\s+[a-z0-9._-]+|gh[pousr]_[\w]{15,}|github_pat_|AKIA[A-Z0-9]{16}|sk-[a-z0-9_-]{16,}/i.test(
+    text,
+  );
+}
+
+export async function context(
+  run: Run,
+  root: string,
+  rev: Revisions,
+  changed: Change[],
+  production: string[],
+): Promise<State> {
+  const changed_paths = changed.flatMap((c) => c.paths);
+  if (!production.length) return { changed_paths, patch: "" };
+  const args = [
+    ...diff,
+    "--unified=0",
+    "--no-function-context",
+    "--no-relative",
+    rev.base,
+    rev.head,
+    "--",
+    ...production,
+  ];
+  const patch = await run("git", args, root, 24_000, 10_000);
+  if (
+    !patch ||
+    /Binary files |GIT binary patch|\0|^[-+].*(?:@generated|auto-generated|do not edit|code generated|XCTestCase|@Test\b|\bdef test_|\b(?:describe|test|it)\s*\()/im.test(
+      patch,
+    ) ||
+    sensitive(patch)
+  )
+    throw new UnsafeChange();
+  return { changed_paths, patch };
+}

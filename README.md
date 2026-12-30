@@ -1,0 +1,201 @@
+# Smart Test Selector
+
+Add one GitHub Action before your test step. It reads a local Git change and an inventory of runnable test names, asks Jev for relevance scores, then proposes a set of tests. Your existing runner handles execution, reporting, parallelism, retries and pass/fail decisions.
+
+**Start in `shadow`.** The Action calculates a proposal and your workflow runs every test. Switch to `select` after evaluating missed failures. Only a validated, nonempty proper subset produces `run-all=false`. Treat every other value, including a missing output, as a request for the original unfiltered suite.
+
+**Privacy** · With a key, both modes can send changed repository paths, production patch text and test names to TypeSafe. Check your organization's policy and the [security guide](SECURITY.md) before enabling this. Names alone cannot establish coverage.
+
+## Quick start
+
+Use a trusted `pull_request` workflow with `contents: read`, `actions/checkout` with `fetch-depth: 0` and `persist-credentials: false`. Set a `JEV_API_KEY` Actions secret. Replace `OWNER` and `REVIEWED_COMMIT_SHA` with an accessible repository and a reviewed full commit SHA. These are placeholders for a future release. The bundled Node 24 Action needs no install in a consumer job.
+
+For an existing Playwright job that has already exported a fresh, runner-compatible inventory, insert the selection step and pass the result to your separate test step.
+
+```yaml
+- name: Select tests
+  id: selector
+  uses: OWNER/smart-test-selector@REVIEWED_COMMIT_SHA
+  with:
+    api-key: ${{ secrets.JEV_API_KEY }}
+    tests-file: ${{ runner.temp }}/playwright-tests.json
+    mode: shadow
+
+- name: Run existing tests
+  if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+  shell: bash
+  env:
+    RUN_ALL: ${{ steps.selector.outputs.run-all }}
+    SELECTED_FILE: ${{ steps.selector.outputs.selected-tests-file }}
+  run: |
+    filters=()
+    if [[ "$RUN_ALL" == false && -s "$SELECTED_FILE" ]]; then
+      filters=(--test-list "$SELECTED_FILE")
+    fi
+    npx playwright test "${filters[@]}"
+```
+
+Here `setup` is the dependency installation step. The [complete Playwright workflow](examples/playwright.yml) includes checkout, installation, inventory export, and a count check. The condition keeps the test step available even if the selector itself fails. Keep the selector failure visible.
+
+| Runner | Copy into the consumer |
+| --- | --- |
+| [Xcode](examples/xcode.yml) | Replace ExampleApp, workspace, scheme and Regression plan, set `XCODE_DESTINATION` to a specific installed simulator, and adjust both path and smoke rules. |
+| [pytest](examples/pytest.yml) | Copy [list_pytest.py](examples/list_pytest.py) to `ci/` and use your test requirements file including pytest. |
+| [Playwright, file only](examples/playwright.yml) | Copy [playwright-inventory.mjs](examples/playwright-inventory.mjs) to `ci/`. Use a locked version with `--test-list` support. |
+
+All three examples keep tests in their own step. Change only `mode: shadow` to `mode: select` to enable filtering. Pin the other Actions in production too. For a private Action, grant the consumer repository access as described in [release and adoption](RELEASING.md).
+
+## Inputs
+
+Inputs are strings. Quote numbers and booleans. Empty optional values use the defaults below. Invalid static settings fail the Action with an input error.
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `api-key` | Empty | TypeSafe bearer key from a secret. Missing key requests all tests without discovery. |
+| `framework` | `auto` | `auto` prefers an inventory or command, then Xcode. `custom` requires a file or command. `xcode` accepts a file or native discovery. |
+| `working-directory` | `.` | Directory within `GITHUB_WORKSPACE` for discovery. The Git diff remains repository-wide. |
+| `tests-file` | Empty | UTF-8 inventory relative to the working directory within the checkout, or absolute under `RUNNER_TEMP`. No discovery command runs. |
+| `list-command` | Empty | Trusted Bash discovery script, single line, or multiline command. Exclusive with `tests-file`. |
+| `scheme` | Auto | Built Xcode scheme. |
+| `destination` | Auto when unambiguous | Exact Xcode destination used at build and execution. Required with explicit `xctestrun`. |
+| `workspace` | Auto | Xcode workspace path. Exclusive with `project`. |
+| `project` | Auto | Xcode project path. |
+| `test-plan` | Scheme default | Matching Xcode test plan. |
+| `derived-data-path` | Xcode default | Derived data path used at build time. |
+| `xctestrun` | Empty | Prebuilt `.xctestrun` path. Only `destination` may accompany it among Xcode settings. |
+| `analysis` | `names` | The sole supported analysis. |
+| `mode` | `shadow` | `shadow` previews. `select` exposes a validated subset when available. |
+| `model` | `jev-1.16.0` | Exact compatible Jev ID. An alias resolving to a different ID fails validation. |
+| `threshold` | `0.40` | Inclusive cutoff. Use decimal notation from `0` to `1` with a leading digit. |
+| `min-tests` | `10` | Positive integer floor, capped at the inventory size. |
+| `always-include` | Empty | Newline-separated case-sensitive globs against original IDs. |
+| `force-full-paths` | Empty | Additional newline-separated globs against repository-relative paths, including both names on renames. |
+| `base` | PR event | Optional exact base commit ID or simple Git ref. Required outside PRs for scoring. |
+| `head` | Tested checkout | Optional exact commit ID or simple ref. Must resolve to checked-out HEAD. |
+| `force-full` | `false` | `true` bypasses Git analysis, discovery and Jev. Use on scheduled and release runs. |
+
+Supply either native Xcode options or a file/command. Globs use Node's POSIX `matchesGlob` semantics. Use `*` within a component, `**` across directories and forward slashes. Review the matching IDs in the report. An unmatched rule adds nothing. For an iOS extension, use `ShareExtension/**` and `**/AppGroup*.swift` as separate full-run rules, and `AppUITests/ShareExtensionTests/**` in `always-include`.
+
+## Inventory and discovery
+
+Supply the complete set of independently runnable IDs for **this exact revision, build and test configuration**. A stale or silently incomplete inventory can omit relevant tests. The Action cannot infer missing IDs. Rebuild the inventory when anything affecting discovery changes.
+
+Use UTF-8 JSON strings or records. A record's `id` is the exact selector accepted by your runner. Optional `name` replaces it in the scoring question for opaque IDs. Optional `sourcePath` is a case-sensitive path from the Git root used only for local mapping. Supply all IDs in each mapped file. A path can independently appear in the Git change list.
+
+```json
+[
+  "AppTests/Links/testOpen()",
+  { "id": "AppTests/Session/testExpiry()", "sourcePath": "Tests/Session.swift" },
+  { "id": "case-42", "name": "AppTests/Cart/testAddItem", "sourcePath": "Tests/Cart.swift" }
+]
+```
+
+Alternatively use one exact qualified ID per line, LF or CRLF, with an optional final newline. The line format requires a `/`, `::` or `#` between non-space characters, or a dotted ID without whitespace. Use JSON for opaque IDs, IDs starting with `[` or `{` and unusual names that resemble logs. No banners, summaries, blank lines, embedded controls or newlines. Keep spaces, parentheses, Unicode, punctuation and parameter syntax intact. Identical records collapse. Conflicting metadata for one ID, invalid UTF-8, reported errors, empty results and over-limit data invalidate discovery. Distinct IDs may have the same display name. If the runner only addresses a group, list its real group ID once.
+
+### Xcode
+
+Build once with `xcodebuild build-for-testing` before native selection. Reuse its exact product, destination, plan and build paths. The selector calls `xcodebuild test-without-building -enumerate-tests` with flat JSON output to a temporary file. It reads enabled identifiers across plans, including two-part IDs, and rejects enumeration errors even with exit code zero. It never builds, runs the suite or retries with an ordinary test invocation.
+
+With no explicit container, discovery looks in the working directory for one workspace, project, Swift package or eligible prebuilt run file. It can use `-list -json` for a single scheme and `-showdestinations` for a single concrete Mac or simulator. Multiple plausible choices request all tests. Prefer explicit settings in CI. Xcode itself resolves an explicitly supplied destination, so use a device ID or precise simulator and OS combination.
+
+The [Mac workflow](examples/xcode.yml) passes one `-only-testing:` argument per line using a Bash array. It discards the entire filter if the count differs or estimated argument bytes exceed 96,000. With an existing inventory, replace the native discovery inputs with `tests-file: ci/test-ids.json`. Keep the build, scoring rules and separate execution step unchanged. An exported [flat enumeration](tests/fixtures/flat.json) is also a valid file. It carries no test-source mappings.
+
+Validate filters on your toolchain. On the local Xcode 27 macOS fixture, filtered enumeration omitted a Swift Testing group even though actual filtered execution ran both cases. The native verification script checks execution independently. The fixture covers XCTest and Swift Testing. iOS UI targets, custom plans and simulator versions require their own validation.
+
+### Custom discovery
+
+These are interchangeable `with` blocks for the selector in the [pytest workflow](examples/pytest.yml). Keep the key and mode alongside them. Commands run in noninteractive `/bin/bash --noprofile --norc -eo pipefail` on Linux or macOS. Emit only the inventory to stdout. Route diagnostics to stderr and exit nonzero on any incomplete collection.
+
+```yaml
+with:
+  framework: custom
+  list-command: .venv/bin/python ci/list_pytest.py
+```
+
+```yaml
+with:
+  framework: custom
+  list-command: |
+    source .venv/bin/activate
+    python ci/list_pytest.py
+```
+
+```yaml
+with:
+  framework: custom
+  working-directory: ./backend
+  list-command: ./ci/list-tests.sh
+```
+
+Make the external script executable and give it a shebang. For a nested working directory, return repository-relative source paths and run the test step in the same directory. The supplied pytest adapter is for the repository root. It uses the [collection hook](https://docs.pytest.org/en/stable/reference/reference.html#pytest.hookspec.pytest_collection_finish) to export node IDs, including parameter groups, without totals. Its runner step uses a Bash array after `--`. Avoid passing positional selectors that alter your existing collection semantics.
+
+The Playwright reporter emits project, file, suite and title using the [native test list format](https://playwright.dev/docs/test-cli#test-list). Validate unique names and file paths for your configuration. Line numbers do not distinguish duplicate titles. The file-only example runs discovery before the Action without passing the key. For stronger isolation, use separate jobs as described in [SECURITY.md](SECURITY.md).
+
+## How a decision is made
+
+1. Explicit full runs, missing credentials and untrusted PRs bypass selection. For a [PR merge checkout](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request), verify the event merge SHA and second parent, then compare the actual first parent to the merge. For a PR-head checkout use the unique merge base of event base and head. A supplied `base` selects the exact comparison start. A supplied `head` explicitly identifies the tested commit. Use simple refs or hashes, no revision expressions.
+2. Git lists statuses and paths before reading any hunks. The selector considers additions, modifications, deletions and both sides of renames across the entire repository. It requests all tests on missing history, uncertain identity, an empty change, path rules, nonregular files or unsupported changes. No branch name or previous-commit assumption is built in.
+3. Only recognized source extensions qualify for a zero-context patch. Unknown files including Markdown, manifests, locks, project files, workflows, test plans, entitlements, shared setup, fixtures, snapshots, generated paths, binaries, suspected secrets and excessive changes trigger full runs. See the [exact rules](src/git.ts). Extend them with `force-full-paths` for repository conventions. Path and content heuristics cannot find every sensitive or mixed-source file.
+4. Recognized changed tests are mandatory through exact source mappings. Mapped test hunks are withheld. Unmapped test changes or deleted test files request all tests. A names-only inventory cannot prove a test is new. No history or test bodies are used for scoring.
+5. The Action skips Jev when the floor or mandatory set already covers the suite. Otherwise every unique test gets one independent [Noul question](https://docs.typesafe.ai/primitives/noul) against the same change state. Opaque keys link responses back to runner IDs locally. Any wrong model, missing or extra answer, wrong answer type or invalid score discards the whole result.
+6. Rank by descending relevance and break ties by ascending exact UTF-16 code units, independent of locale. Take the union of mandatory IDs, scores at or above the threshold and the top `min-tests`. The floor is never a cap. An all-zero signal, invalid subset or full proposal leaves the run unfiltered.
+
+For example, with scores A 0.91, B 0.57, C 0.08 and D 0.02, a 0.60 threshold and floor of two choose A and B. Making C mandatory adds C. If B and D both clear 0.60 the proposal covers the suite and no filter is published. Relevance measures the model's judgment of possible impact. It cannot predict an observed failure rate or guarantee coverage.
+
+## Outputs
+
+Read values via `steps.selector.outputs`. Pass paths through `env` and read them as data. Avoid shell evaluation and direct interpolation of IDs.
+
+| Output | Contract |
+| --- | --- |
+| `run-all` | String `true` unless `select` produced a validated proper subset. |
+| `selected-tests-file` | Absolute path to exact effective IDs, one per line, only for `false`. Otherwise empty. |
+| `selected-tests` | Compact JSON array when the effective subset fits 16,384 UTF-8 bytes. Otherwise empty. Never truncated. |
+| `total-count` | Unique inventory size, empty when unknown. |
+| `selected-count` | Effective count, including all known tests on full runs. Empty when unknown. |
+| `reduction-percentage` | Effective test-count reduction rounded to two decimals. Zero on full runs. |
+| `proposed-count` | Proposal size including in shadow mode. Empty without a reliable proposal. |
+| `proposed-reduction-percentage` | Proposed test-count reduction. Empty without a reliable proposal. |
+| `reason` | Stable outcome code, including `shadow`, `subset` or a full-run reason. |
+| `report` | Absolute path to private version 1 JSON in the same job. |
+
+The file is authoritative. The summary shows proposed and effective counts and reduction, status and elapsed time. The report adds `runAll`, `proposedIds`, per-ID `reasons` (`mandatory`, `changed-test`, `above-threshold`, `top-k`), `fallback`, optional `scores`, resolved `revisions`, model, thresholds, request counts, timing and available token totals. A fallback without a proposal has `proposedIds: null`. Use the report for audits only. IDs may be confidential. Files are written atomically with mode 0600 in a new 0700 directory under `RUNNER_TEMP` outside the checkout. Cross-job use requires explicit, access-controlled artifact transfer. The Action uploads nothing automatically.
+
+## Limits and troubleshooting
+
+| Resource | Bound |
+| --- | --- |
+| Inventory | 8 MiB, 50,000 rows before deduplication, 4,096 UTF-8 bytes per field. |
+| Discovery | 60 seconds per process, up to three Xcode calls. 8 MiB each for stdout and stderr. |
+| Git | 10 seconds per call, 128 KiB status data, 150 changes, 24,000 patch bytes. |
+| Jev | One request at a time, 10 seconds per attempt, three attempts per batch, 80 total requests and 45 seconds total scoring. Responses capped at 256 KiB. |
+| Context | Estimate one token per serialized byte. Budget 56,000 bytes per request and 28,000 for state plus one question, below the [64k and 32k standard limits](https://docs.typesafe.ai/models#context-length). Split overflowing batches up to four levels. |
+
+Transient errors including 429 and 529 use exponential backoff with jitter and honor `Retry-After` within the deadline. Auth errors and redirects stop selection. No candidate or patch is truncated to fit. See the [System One contract](https://docs.typesafe.ai/api/system-one) and [error reference](https://docs.typesafe.ai/api/errors).
+
+| Reason | What to check |
+| --- | --- |
+| `missing-key`, `untrusted-pr`, `force-full` | Secret availability, fork identity or explicit bypass. Keep fork jobs unprivileged. |
+| `git-unavailable`, `empty-diff` | Full checkout, PR payload, matching commits and history. Supply `base` for a replay. |
+| `unsafe-change` | Check changed paths, file types, size and test mappings locally. |
+| `ambiguous-xcode`, `discovery-failed` | Give exact settings, verify matching products, regenerate a clean complete inventory and check command exit status locally. |
+| `minimum-covers-all`, `mandatory-all`, `all-selected` | Inspect the floor and rules. A full proposal can be correct. |
+| `context-limit`, `api-error`, `no-signal` | Review request budgets, credentials, model ID, quota and service health. Keep the full run. |
+
+If output or summary files cannot be written the step fails visibly. A selector error must never cause a skipped or empty test invocation.
+
+## Evaluate before rollout
+
+1. Begin in shadow with `0.40` and `10` as hypotheses. Retain the report privately alongside a configuration label identifying the same scheme, plan, OS, runner settings and inventory. Record full-suite results for the tested SHA, including failures from the initial run. Classify reproducible failures separately from flakes.
+2. Export full-run outcomes using the exact same IDs. For example, save `{"head":"FULL_TESTED_SHA","configuration":"ios-regression-1","complete":true,"reproducible":["AppTests/Links/testOpen()"],"flaky":[]}`. Substitute actual values. Run `node examples/audit.mjs report.json ios-regression-1 failures.json` with the configuration label saved at selection time. The [audit helper](examples/audit.mjs) checks the revision, label, completion and known IDs. It prints counts only. Treat incomplete runs and unavailable proposals separately.
+3. Count a missed failing PR if no reproducible failing ID was proposed on a PR with reproducible failures. Also count individual missed failures even when another failure was caught. Track flake counts, fallback rates and full-suite audit coverage. Measure feedback latency and billed runner minutes separately, including builds, discovery, scoring, retries and audits. Test-count reduction alone says nothing about minutes saved.
+4. Tune the threshold, floor and mandatory rules on earlier PRs. Lowering the threshold or increasing the floor includes more tests. Validate on later, unseen PRs. Recheck after changing the suite or model. Keep shadow mode until the measured risk is acceptable.
+5. After enabling selection, independently sample PRs for full-suite audits at the **same SHA and configuration**. Keep the saved proposal and a separate unfiltered run. Run all tests on schedules and before releases. Revert to shadow or use `force-full: 'true'` if misses increase.
+
+The evaluation approach draws on [Predictive Test Selection](https://arxiv.org/abs/1810.05286), [Data-Driven Test Selection at Scale](https://dl.acm.org/doi/10.1145/3468264.3473916) and [Targeted Test Selection Approach in Continuous Integration](https://arxiv.org/abs/2509.10279). This Action keeps no training history.
+
+## Development and release
+
+With Node 24, run `npm ci --ignore-scripts` and `npm run verify`. Use `npm run demo` for the offline shadow/select demo. See [Contributing](CONTRIBUTING.md) for native verification and fixture details.
+
+Before release, verify a fresh build and committed distribution, review privacy and runner compatibility, confirm Marketplace naming and owner approval, test a private consumer at a pinned SHA and follow the [manual release checklist](RELEASING.md). No Marketplace listing or published tag is assumed.

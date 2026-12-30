@@ -1,0 +1,243 @@
+import assert from "node:assert/strict";
+import { writeFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import {
+  changes,
+  context,
+  evidence,
+  event,
+  revisions,
+  UnsafeChange,
+  Untrusted,
+} from "../src/git.ts";
+import { run } from "../src/runtime.ts";
+import { select } from "../src/action.ts";
+import { config, fixture } from "./helpers.ts";
+
+test("diverged PR head uses merge base, multi-commit change, actual merge uses parent one", async (t) => {
+  const { root, git, write, commit, temp, env } = fixture(t);
+  write("Sources/old name.swift", "let old = 1\n");
+  write("Sources/deleted.swift", "let gone = 2\n");
+  const common = commit();
+  git("switch", "-qc", "feature");
+  git("mv", "Sources/old name.swift", "Sources/new name.swift");
+  write("Sources/other.swift", "let mapped = 2\n");
+  commit();
+  rmSync(join(root, "Sources/deleted.swift"));
+  const head = commit();
+  git("switch", "-q", "trunk");
+  write("README.md", "unrelated");
+  const base = commit();
+  git("switch", "-q", "feature");
+  const file = join(temp, "event.json");
+  const repo = { fork: false, full_name: "test/repo" };
+  writeFileSync(
+    file,
+    JSON.stringify({ pull_request: { head: { sha: head, repo }, base: { sha: base, repo } } }),
+  );
+  const pr = await event({ ...env, GITHUB_EVENT_PATH: file, GITHUB_EVENT_NAME: "pull_request" });
+  assert.ok(pr);
+  const endpoints = await revisions(run, root, config(), pr);
+  assert.deepEqual(endpoints, { base: common, head });
+  const changed = await changes(run, root, endpoints, []);
+  assert.deepEqual(changed, [
+    { paths: ["Sources/deleted.swift"], status: "D" },
+    { paths: ["Sources/old name.swift", "Sources/new name.swift"], status: "R" },
+    { paths: ["Sources/other.swift"], status: "A" },
+  ]);
+  const { patch } = await context(run, root, endpoints, changed, evidence(changed, []).production);
+  assert.match(patch, /-let gone/);
+  assert.match(patch, /\+let mapped/);
+  assert.doesNotMatch(patch, /unrelated/);
+  await assert.rejects(changes(run, root, endpoints, ["**/old*"]), UnsafeChange);
+  git("switch", "-q", "trunk");
+  await assert.rejects(revisions(run, root, config(), pr));
+  git("merge", "--no-ff", "-qm", "synthetic", "feature");
+  const merge = git("rev-parse", "HEAD");
+  assert.deepEqual(await revisions(run, root, config(), { ...pr, base: common, merge }), {
+    base,
+    head: merge,
+  });
+  await assert.rejects(revisions(run, root, config(), { ...pr, head: common, merge }));
+  assert.deepEqual(await revisions(run, root, config({ base: "trunk", head: "HEAD" })), {
+    base: merge,
+    head: merge,
+  });
+  await assert.rejects(revisions(run, root, config({ base, head })));
+  await assert.rejects(revisions(run, root, config({ base: "missing" })));
+  await assert.rejects(revisions(run, root, config()));
+});
+test("fork, missing provenance, privileged PR events, force and missing key bypass command and scoring", async (t) => {
+  const { env, temp } = fixture(t);
+  const file = join(temp, "event.json");
+  const deps = {
+    env: { ...env, GITHUB_EVENT_PATH: file, GITHUB_EVENT_NAME: "pull_request" },
+    now: () => 1,
+    score: async () => assert.fail(),
+    run: async () => assert.fail(),
+  };
+  for (const repo of [
+    null,
+    { fork: true, full_name: "org/repo" },
+    { fork: false, full_name: "different" },
+  ]) {
+    writeFileSync(
+      file,
+      JSON.stringify({
+        pull_request: { head: { repo }, base: { repo: { full_name: "org/repo" } } },
+      }),
+    );
+    assert.equal(
+      (await select(config({ base: "trunk" }), "synthetic-key", deps)).decision.reason,
+      "untrusted-pr",
+    );
+  }
+  await assert.rejects(event({ GITHUB_EVENT_NAME: "pull_request_target" }), Untrusted);
+  assert.equal((await select(config(), "", deps)).decision.reason, "missing-key");
+  assert.equal(
+    (await select(config({ "force-full": "true" }), "synthetic-key", deps)).decision.reason,
+    "force-full",
+  );
+});
+test("conservative broad, sensitive and unrecognized defaults", async () => {
+  for (const path of [
+    "Package.swift",
+    "App.xcodeproj/project.pbxproj",
+    "App.entitlements",
+    "config/Build.xcconfig",
+    "App.xctestplan",
+    ".github/workflows/run.yml",
+    "docs/readme.md",
+    "package-lock.json",
+    "Podfile.lock",
+    "tests/conftest.py",
+    "src/Fixtures/data.ts",
+    "Tests/TestSupport.swift",
+    "App.generated.swift",
+    "Tests/__snapshots__/a.ts",
+    "src/keys.pem",
+    "src/.env",
+    "Secret.swift",
+    "TestSetup.ts",
+    "release.mobileprovision",
+    "../outside.ts",
+    "Sources/\nfoo.ts",
+  ]) {
+    const fake = async () => `:100644 100644 a b M\0${path}\0`;
+    await assert.rejects(changes(fake, ".", { base: "a", head: "b" }, []), UnsafeChange, path);
+  }
+});
+test("mapped changes select all tests in that source and withhold bodies, pathspecs are literal", async (t) => {
+  const { root, env, write, commit } = fixture(t);
+  write("src/[a].ts", "export const x=1\n");
+  const base = commit();
+  write("src/[a].ts", "export const x=2\n");
+  write("Tests/SessionTests.swift", "PRIVATE_TEST_BODY");
+  const head = commit();
+  const changed = await changes(run, root, { base, head }, []);
+  const tests = ["X", "Y"].map((id) => ({ id, name: id, sourcePath: "Tests/SessionTests.swift" }));
+  const { mandatory, production } = evidence(changed, tests);
+  assert.deepEqual([...mandatory], ["X", "Y"]);
+  assert.throws(() => evidence(changed, []), UnsafeChange);
+  assert.throws(
+    () => evidence([{ status: "D", paths: ["Tests/SessionTests.swift"] }], tests),
+    UnsafeChange,
+  );
+  const state = await context(run, root, { base, head }, changed, production);
+  assert.match(state.patch, /const x=2/);
+  assert.doesNotMatch(state.patch, /PRIVATE_TEST_BODY/);
+  write("inventory", JSON.stringify([...tests, "Z", "A"]));
+  const deps = {
+    env,
+    run,
+    now: () => 0,
+    score: async () =>
+      new Map([
+        ["X", 0],
+        ["Y", 0],
+        ["A", 0],
+        ["Z", 1],
+      ]),
+  };
+  const settings = { base, "tests-file": "inventory", "min-tests": "1" };
+  assert.deepEqual((await select(config(settings), "fake-key", deps)).decision.proposal?.ids, [
+    "Z",
+    "X",
+    "Y",
+  ]);
+  write("inventory", '["X","Y","Z","A"]');
+  assert.equal((await select(config(settings), "fake-key", deps)).decision.reason, "unsafe-change");
+});
+test("no HTTP for missing history, floor, empty diff, binary data, path rules, huge or sensitive hunks", async (t) => {
+  const { env, write, commit } = fixture(t);
+  write("a.ts", "before\n");
+  const base = commit();
+  write("ids", '["one","two"]');
+  let calls = 0;
+  const check = async (reason: string, extra: Record<string, string> = {}) => {
+    const result = await select(
+      config({ base, "tests-file": "ids", "min-tests": "1", ...extra }),
+      "my-test-key",
+      {
+        env,
+        run,
+        now: Date.now,
+        score: async () => {
+          calls++;
+          return new Map();
+        },
+      },
+    );
+    assert.equal(result.decision.reason, reason);
+    assert.equal(calls, 0);
+  };
+  await check("empty-diff");
+  await check("git-unavailable", { base: "unknown" });
+  rmSync(join(env.GITHUB_WORKSPACE, "ids"));
+  write("a.ts", "new\n");
+  commit();
+  write("ids", '["one","two"]');
+  await check("minimum-covers-all", { "min-tests": "3" });
+  await check("mandatory-all", { "always-include": "*" });
+  await check("unsafe-change", { "force-full-paths": "*.ts" });
+  for (const data of ["a\0b", "let api_key = 'private'", "a".repeat(25000), "my-test-key"]) {
+    rmSync(join(env.GITHUB_WORKSPACE, "ids"));
+    write("a.ts", data);
+    commit();
+    write("ids", '["one","two"]');
+    await check("unsafe-change");
+  }
+});
+
+test("real shallow head checkout declines PR analysis before discovery", async (t) => {
+  const { write, commit, git, temp, root, env } = fixture(t);
+  write("Sources/core.ts", "one");
+  const base = commit();
+  write("Sources/core.ts", "two");
+  const head = commit();
+  const clone = join(temp, "shallow");
+  git("clone", "-q", "--depth=1", "--no-local", root, clone);
+  const repo = { fork: false, full_name: "test/repo" };
+  const file = join(temp, "event.json");
+  writeFileSync(
+    file,
+    JSON.stringify({ pull_request: { head: { sha: head, repo }, base: { sha: base, repo } } }),
+  );
+  const { decision } = await select(config({ "list-command": "echo A/B" }), "synthetic-key", {
+    env: {
+      ...env,
+      GITHUB_WORKSPACE: clone,
+      GITHUB_EVENT_NAME: "pull_request",
+      GITHUB_EVENT_PATH: file,
+    },
+    now: Date.now,
+    run: async (program, ...args) => {
+      assert.equal(program, "git");
+      return run(program, ...args);
+    },
+    score: async () => assert.fail(),
+  });
+  assert.equal(decision.reason, "git-unavailable");
+  assert.equal(decision.total, undefined);
+});

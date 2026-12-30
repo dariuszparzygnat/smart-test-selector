@@ -1,0 +1,47 @@
+name: Playwright tests with file inventory
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Install dependencies
+        id: setup
+        run: |
+          npm ci
+          npx playwright install --with-deps
+      - name: Export a fresh inventory without secrets
+        id: list
+        continue-on-error: true
+        run: |
+          npx playwright test --list --reporter=./ci/playwright-inventory.mjs
+      - name: Select tests
+        id: selector
+        if: steps.list.outcome == 'success'
+        uses: OWNER/smart-test-selector@REVIEWED_COMMIT_SHA
+        with:
+          api-key: ${{ secrets.JEV_API_KEY }}
+          tests-file: ${{ runner.temp }}/playwright-tests.json
+          mode: shadow
+      - name: Run existing tests
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        shell: bash
+        env:
+          RUN_ALL: ${{ steps.selector.outputs.run-all }}
+          SELECTED_FILE: ${{ steps.selector.outputs.selected-tests-file }}
+          EXPECTED: ${{ steps.selector.outputs.selected-count }}
+        run: |
+          filters=()
+          if [[ "$RUN_ALL" == false && -s "$SELECTED_FILE" ]] &&
+             (( $(wc -l < "$SELECTED_FILE") == EXPECTED )); then
+            filters=(--test-list "$SELECTED_FILE")
+          fi
+          npx playwright test "${filters[@]}"

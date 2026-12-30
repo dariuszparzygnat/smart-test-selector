@@ -1,0 +1,56 @@
+name: CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: npm ci --ignore-scripts
+      - run: npm run format:check
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run check:dist
+      - run: npm run build
+      - run: git diff --exit-code -- dist
+      - run: python -m pip install pytest
+      - run: python tests/pytest_adapter.py
+      - name: Smoke test local Action without credentials
+        id: smoke
+        uses: ./
+      - name: Assert unfiltered decision
+        env:
+          RUN_ALL: ${{ steps.smoke.outputs.run-all }}
+          FILTER_FILE: ${{ steps.smoke.outputs.selected-tests-file }}
+          REASON: ${{ steps.smoke.outputs.reason }}
+          REPORT: ${{ steps.smoke.outputs.report }}
+        run: |
+          test "$RUN_ALL" = true
+          test -z "$FILTER_FILE"
+          test "$REASON" = missing-key
+          test -s "$REPORT"
+  native:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts
+      - run: npm run test:native

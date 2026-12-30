@@ -1,0 +1,24 @@
+{
+  "errors" : [
+
+  ],
+  "values" : [
+    {
+      "disabledTests" : [
+
+      ],
+      "enabledTests" : [
+        {
+          "identifier" : "ProbeTests/Classic/testAnswer()"
+        },
+        {
+          "identifier" : "ProbeTests/Modern/answer()"
+        },
+        {
+          "identifier" : "ProbeTests/Modern/parameter(_:)"
+        }
+      ],
+      "testPlan" : "Probe"
+    }
+  ]
+}

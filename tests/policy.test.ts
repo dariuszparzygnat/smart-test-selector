@@ -1,0 +1,35 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { propose, required } from "../src/policy.ts";
+import { normalize } from "../src/discovery.ts";
+const tests = normalize('["D","C","B","A"]');
+const rules = { min: 2, threshold: 0.6, always: ["C"] };
+const must = required(tests, new Set(), rules);
+const pick = (...scores: number[]) =>
+  propose(tests, must, new Map(scores.map((s, i) => [String.fromCharCode(i + 65), s])), rules);
+test("threshold union, top-k and mandatory acceptance case", () => {
+  assert.deepEqual(pick(0.91, 0.57, 0.08, 0.02), {
+    ids: ["A", "B", "C"],
+    reasons: { A: ["above-threshold", "top-k"], B: ["top-k"], C: ["mandatory"] },
+  });
+  assert.deepEqual(pick(0.91, 0.65, 0.08, 0.6)?.ids, ["A", "B", "D", "C"]);
+  assert.deepEqual(pick(0.91, 0.57, 0.08, 0.57)?.ids, ["A", "B", "C"]);
+  assert.deepEqual(pick(0.5, 0.1, 0.4, 0.1)?.ids, ["A", "C"]);
+  for (const scores of [
+    [0, 0, 0, 0],
+    [1, 1],
+    [0.2, 0.3, 1, NaN],
+    [0, 0, 0, 1.1],
+  ])
+    assert.equal(pick(...scores), undefined);
+});
+test("case-sensitive globs and changed tests cannot be dropped, UTF-16 ties", () => {
+  const tests = normalize('["Tests/Smoke/Z","Tests/Smoke/ä","tests/Smoke/C","__proto__","Other"]');
+  const rules = { min: 1, threshold: 0.8, always: ["Tests/Smoke/**"] };
+  const must = required(tests, new Set(["__proto__", "Tests/Smoke/Z"]), rules);
+  const scores = new Map(tests.map((t) => [t.id, 0.2]));
+  const result = propose(tests, must, scores, rules);
+  assert.deepEqual(result?.ids, ["Other", "Tests/Smoke/Z", "Tests/Smoke/ä", "__proto__"]);
+  assert.deepEqual(result?.reasons["Tests/Smoke/Z"], ["changed-test", "mandatory"]);
+  assert.deepEqual(result, propose([...tests].reverse(), must, scores, rules));
+});

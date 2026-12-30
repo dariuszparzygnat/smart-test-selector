@@ -1,0 +1,82 @@
+name: Smart Test Selector
+description: Propose relevant tests from a Git change and a test inventory, leaving execution to your workflow.
+branding:
+  icon: filter
+  color: blue
+inputs:
+  api-key:
+    description: TypeSafe API secret. An empty value requests all tests.
+  framework:
+    description: auto, xcode or custom
+    default: auto
+  working-directory:
+    description: Discovery directory relative to GITHUB_WORKSPACE
+    default: '.'
+  tests-file:
+    description: UTF-8 test inventory relative to the discovery directory or under RUNNER_TEMP
+  list-command:
+    description: Trusted Bash command or script for listing tests only
+  scheme:
+    description: Built Xcode scheme
+  destination:
+    description: Matching Xcode destination
+  workspace:
+    description: Xcode workspace path
+  project:
+    description: Xcode project path
+  test-plan:
+    description: Xcode test plan
+  derived-data-path:
+    description: Derived data directory used for build-for-testing
+  xctestrun:
+    description: Path to a prebuilt .xctestrun file instead of a scheme
+  analysis:
+    description: Test representation (names only)
+    default: names
+  mode:
+    description: shadow for preview or select for a usable subset
+    default: shadow
+  model:
+    description: Exact compatible Jev model ID
+    default: jev-1.16.0
+  threshold:
+    description: Inclusive relevance threshold
+    default: '0.40'
+  min-tests:
+    description: Minimum number of ranked tests
+    default: '10'
+  always-include:
+    description: One mandatory test ID glob per line
+  force-full-paths:
+    description: One additional repository path glob per line requiring all tests
+  base:
+    description: Explicit base revision
+  head:
+    description: Explicit tested revision (must match checkout)
+  force-full:
+    description: Request all tests without discovery or scoring
+    default: 'false'
+outputs:
+  run-all:
+    description: 'true unless there is an effective subset in select mode'
+  selected-tests-file:
+    description: Absolute path to effective test IDs, one per line, or empty
+  selected-tests:
+    description: Compact JSON array for small effective subsets, otherwise empty
+  total-count:
+    description: Unique inventory size if known
+  selected-count:
+    description: Effective test count if known
+  reduction-percentage:
+    description: Effective test-count reduction percent
+  proposed-count:
+    description: Reliable proposal size if available
+  proposed-reduction-percentage:
+    description: Proposed test-count reduction percent if available
+  reason:
+    description: Stable decision or fallback code
+  report:
+    description: Absolute path to a private JSON report for this job
+runs:
+  using: node24
+  main: dist/index.js

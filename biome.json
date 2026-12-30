@@ -1,0 +1,15 @@
+{
+  "files": {
+    "includes": [
+      "src/**",
+      "tests/**/*.ts",
+      "tests/fixtures/*.mjs",
+      "scripts/**",
+      "*.json",
+      "!package-lock.json",
+      "examples/**/*.mjs"
+    ]
+  },
+  "formatter": { "indentStyle": "space", "lineWidth": 100 },
+  "linter": { "rules": { "preset": "recommended" } }
+}

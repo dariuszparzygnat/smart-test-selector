@@ -1,0 +1,45 @@
+name: Python tests
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Install test dependencies
+        id: setup
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -r requirements-test.txt
+      - name: Select tests
+        id: selector
+        uses: OWNER/smart-test-selector@REVIEWED_COMMIT_SHA
+        with:
+          api-key: ${{ secrets.JEV_API_KEY }}
+          framework: custom
+          mode: shadow
+          list-command: |
+            source .venv/bin/activate
+            python ci/list_pytest.py
+      - name: Run existing tests
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        shell: bash
+        env:
+          RUN_ALL: ${{ steps.selector.outputs.run-all }}
+          SELECTED_FILE: ${{ steps.selector.outputs.selected-tests-file }}
+          EXPECTED: ${{ steps.selector.outputs.selected-count }}
+        run: |
+          tests=()
+          if [[ "$RUN_ALL" == false && -s "$SELECTED_FILE" ]] &&
+             (( $(wc -c < "$SELECTED_FILE") < 96000 )); then
+            mapfile -t tests < "$SELECTED_FILE"
+            [[ "${#tests[@]}" == "$EXPECTED" ]] || tests=()
+          fi
+          .venv/bin/python -m pytest -- "${tests[@]}"

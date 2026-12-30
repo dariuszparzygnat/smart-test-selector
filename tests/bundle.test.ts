@@ -1,0 +1,241 @@
+import assert from "node:assert/strict";
+import { spawnSync, execFileSync } from "node:child_process";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { join, resolve, dirname } from "node:path";
+import { test, type TestContext } from "node:test";
+import { parse } from "yaml";
+import { fixture } from "./helpers.ts";
+
+const A = "AppTests/Links/test open()";
+const B = "AppTests/Session/λ; $(touch INJECTED) ' 🌏 ";
+const C = "AppTests/Smoke/test[✓]";
+const D = "AppTests/Other/run";
+const ids = [A, B, C, D];
+const scores = { [A]: 0.91, [B]: 0.57, [C]: 0.08, [D]: 0.02 };
+const read = (path: string) => readFileSync(path, "utf8");
+const manifest = parse(read("action.yml"));
+function setup(t: TestContext) {
+  const { write, commit, temp, env, root } = fixture(t);
+  const out = join(temp, "out");
+  const summary = join(temp, "summary");
+  const trace = join(temp, "requests");
+  const bundle = join(temp, "index.js");
+  copyFileSync("dist/index.js", bundle);
+  writeFileSync(join(temp, "package.json"), '{"type":"module"}');
+  write("src/Session.swift", "let ttl=3600\n");
+  const base = commit();
+  write("src/Session.swift", "let ttl=1800\n");
+  write("Tests/SmokeTests.swift", "PRIVATE_TEST_BODY");
+  const head = commit();
+  const inventory = join(temp, "tests.json");
+  writeFileSync(
+    inventory,
+    JSON.stringify([A, B, { id: C, sourcePath: "Tests/SmokeTests.swift" }, D]),
+  );
+  const inputs = {
+    "INPUT_API-KEY": "offline-secret",
+    "INPUT_TESTS-FILE": inventory,
+    INPUT_BASE: base,
+    INPUT_HEAD: head,
+    "INPUT_MIN-TESTS": "2",
+    INPUT_THRESHOLD: "0.60",
+    "INPUT_ALWAYS-INCLUDE": "AppTests/Smoke/**",
+  };
+  function invoke(extra: NodeJS.ProcessEnv = {}, fail = false) {
+    for (const path of [out, summary, trace]) writeFileSync(path, "");
+    const child = spawnSync(
+      process.execPath,
+      ["--import", resolve("tests/fixtures/fake-jev.mjs"), bundle],
+      {
+        cwd: root,
+        encoding: "utf8",
+        env: {
+          ...env,
+          ...inputs,
+          GITHUB_OUTPUT: out,
+          GITHUB_STEP_SUMMARY: summary,
+          TRACE: trace,
+          SCORES: JSON.stringify(scores),
+          ...extra,
+        },
+      },
+    );
+    const logs = (child.stdout + child.stderr).replace("::add-mask::offline-secret", "");
+    assert.doesNotMatch(
+      logs + read(summary) + read(out) + read(trace),
+      /offline-secret|PRIVATE_TEST_BODY|PRIVATE_PROVIDER_DETAIL|PRIVATE_COMMAND_OUTPUT/,
+    );
+    assert.equal(child.status, fail ? 1 : 0, logs);
+    const values: Record<string, string> = {};
+    for (const m of read(out).matchAll(/^([a-z-]+)<<([^\n]+)\n(.*?)\n\2$/gms))
+      values[String(m[1])] = String(m[3]);
+    if (!fail) assert.deepEqual(Object.keys(values).sort(), Object.keys(manifest.outputs).sort());
+    const get = (name: string) => values[name] ?? "";
+    if (!fail && get("run-all") === "true") {
+      assert.equal(get("selected-tests-file"), "");
+      assert.equal(get("selected-tests"), "");
+      assert.equal(get("reduction-percentage"), "0");
+      assert.equal(get("selected-count"), get("total-count"));
+    }
+    const report = fail ? "{}" : read(get("report"));
+    assert.doesNotMatch(
+      report + read(summary) + logs,
+      /let ttl|offline-secret|PRIVATE_TEST_BODY|PRIVATE_PROVIDER_DETAIL|PRIVATE_COMMAND_OUTPUT/,
+    );
+    return { get, report: JSON.parse(report), trace: read(trace), summary: read(summary), logs };
+  }
+  return { invoke, base, head, temp, root, inventory };
+}
+test("bundled shadow and select with the actual Xcode consumer step and an external stub", (t) => {
+  const { invoke, base, head, temp, root } = setup(t);
+  const bin = join(temp, "bin");
+  mkdirSync(bin);
+  const runner = join(bin, "xcodebuild");
+  writeFileSync(
+    runner,
+    "#!/usr/bin/env node\nimport {writeFileSync} from 'node:fs'; writeFileSync(process.env.CAPTURE,JSON.stringify(process.argv.slice(2)))",
+  );
+  chmodSync(runner, 0o700);
+  const script = parse(read("examples/xcode.yml")).jobs.tests.steps.at(-1).run;
+  for (const mode of ["shadow", "select"]) {
+    const capture = join(temp, mode);
+    const { get, report, trace, summary } = invoke({
+      INPUT_MODE: mode,
+      PATH: `${bin}:${process.env.PATH}`,
+      CAPTURE: capture,
+    });
+    assert.equal(existsSync(capture), false);
+    assert.equal(get("reason"), mode === "shadow" ? "shadow" : "subset");
+    assert.equal(get("total-count"), "4");
+    assert.equal(get("proposed-count"), "3");
+    assert.equal(get("proposed-reduction-percentage"), "25");
+    assert.equal(get("selected-count"), mode === "shadow" ? "4" : "3");
+    assert.equal(get("run-all"), String(mode === "shadow"));
+    assert.equal(get("reduction-percentage"), mode === "shadow" ? "0" : "25");
+    assert.equal(report.version, 1);
+    assert.deepEqual(report.revisions, { base, head });
+    assert.deepEqual(report.proposedIds, [A, B, C]);
+    assert.deepEqual(report.reasons[C], ["changed-test", "mandatory"]);
+    assert.ok(report.proposedIds.every((id: string) => ids.includes(id)));
+    assert.match(trace, /let ttl=1800/);
+    assert.match(summary, /25% fewer/);
+    assert.doesNotMatch(summary, /AppTests/);
+    assert.equal(statSync(get("report")).mode & 0o777, 0o600);
+    assert.equal(statSync(dirname(get("report"))).mode & 0o777, 0o700);
+    if (mode === "select") {
+      assert.deepEqual(JSON.parse(get("selected-tests")), [A, B, C]);
+      assert.equal(read(get("selected-tests-file")), [A, B, C, ""].join("\n"));
+      assert.equal(statSync(get("selected-tests-file")).mode & 0o777, 0o600);
+    }
+    const step = {
+      PATH: `${bin}:${process.env.PATH}`,
+      CAPTURE: capture,
+      RUNNER_TEMP: temp,
+      DESTINATION: "id=fake",
+      RUN_ALL: get("run-all"),
+      SELECTED_FILE: get("selected-tests-file"),
+      EXPECTED: get("selected-count"),
+    };
+    const execute = (expected: string) => {
+      execFileSync("/bin/bash", ["-eo", "pipefail", "-c", script], {
+        cwd: root,
+        env: { ...step, EXPECTED: expected },
+      });
+      assert.equal(existsSync(join(root, "INJECTED")), false);
+      const args: string[] = JSON.parse(read(capture));
+      assert.equal(args[0], "test-without-building");
+      return args.filter((arg) => arg.startsWith("-only-testing:"));
+    };
+    assert.deepEqual(
+      execute(step.EXPECTED),
+      mode === "shadow" ? [] : [A, B, C].map((id) => `-only-testing:${id}`),
+    );
+    assert.deepEqual(execute("999"), []);
+  }
+});
+test("no executable subset for full proposals, zero signal, failed discovery, bad history or API failure", (t) => {
+  const { invoke, head } = setup(t);
+  const cases: [string, NodeJS.ProcessEnv][] = [
+    ["missing-key", { "INPUT_API-KEY": "" }],
+    ["force-full", { "INPUT_FORCE-FULL": "true" }],
+    ["api-error", { BROKEN: "partial" }],
+    ["api-error", { BROKEN: "auth" }],
+    ["git-unavailable", { INPUT_BASE: "absent" }],
+    ["empty-diff", { INPUT_BASE: head }],
+    ["unsafe-change", { "INPUT_FORCE-FULL-PATHS": "src/**" }],
+    [
+      "discovery-failed",
+      { "INPUT_TESTS-FILE": "", "INPUT_LIST-COMMAND": "echo PRIVATE_COMMAND_OUTPUT >&2\nexit 1" },
+    ],
+    ["minimum-covers-all", { "INPUT_MIN-TESTS": "10" }],
+    ["no-signal", { SCORES: JSON.stringify(Object.fromEntries(ids.map((id) => [id, 0]))) }],
+    ["all-selected", { SCORES: JSON.stringify({ ...scores, [B]: 0.8, [D]: 0.7 }) }],
+  ];
+  for (const [reason, env] of cases) {
+    const { get, trace, logs } = invoke({ INPUT_MODE: "select", ...env });
+    assert.equal(get("reason"), reason);
+    assert.equal(get("run-all"), "true");
+    assert.equal(get("proposed-count"), reason === "all-selected" ? "4" : "");
+    if (!["api-error", "no-signal", "all-selected"].includes(reason)) assert.equal(trace, "");
+    if (!["force-full", "all-selected"].includes(reason)) assert.match(logs, /::warning/);
+  }
+  assert.match(invoke({ INPUT_THRESHOLD: "nonsense" }, true).logs, /threshold/);
+  assert.match(invoke({ GITHUB_OUTPUT: "" }, true).logs, /Unable to publish/);
+});
+test("large subset is file-backed and complete across multiple batches", (t) => {
+  const { invoke, inventory } = setup(t);
+  const rows = Array.from(
+    { length: 500 },
+    (_, i) => `AppTests/All/a very long example identifier ${i}`,
+  );
+  writeFileSync(
+    inventory,
+    JSON.stringify([...rows, D, { id: C, sourcePath: "Tests/SmokeTests.swift" }]),
+  );
+  const { get, report } = invoke({
+    INPUT_MODE: "select",
+    "INPUT_ALWAYS-INCLUDE": "AppTests/All/**",
+  });
+  assert.equal(get("run-all"), "false");
+  assert.equal(get("selected-tests"), "");
+  assert.equal(get("selected-count"), "501");
+  assert.ok(report.scoring.requests > 1);
+  assert.deepEqual(read(get("selected-tests-file")).split("\n"), [...rows.sort(), C, ""]);
+});
+
+test("audit distinguishes a missed PR from missed failures and rejects the wrong revision", (t) => {
+  const { invoke, head, temp } = setup(t);
+  const { get } = invoke();
+  const file = join(temp, "failures.json");
+  const audit = (reproducible: string[], sha = head) => {
+    writeFileSync(
+      file,
+      JSON.stringify({ head: sha, configuration: "cfg", complete: true, reproducible, flaky: [C] }),
+    );
+    return JSON.parse(
+      execFileSync(process.execPath, ["examples/audit.mjs", get("report"), "cfg", file], {
+        encoding: "utf8",
+        stdio: "pipe",
+      }),
+    );
+  };
+  assert.deepEqual(audit([D]), {
+    failingPR: true,
+    missedFailingPR: true,
+    reproducible: 1,
+    missedReproducible: 1,
+    flaky: 1,
+    missedFlaky: 0,
+  });
+  assert.equal(audit([A, D]).missedFailingPR, false);
+  assert.throws(() => audit([D], "wrong"));
+  assert.throws(() => audit(["not in inventory"]));
+});

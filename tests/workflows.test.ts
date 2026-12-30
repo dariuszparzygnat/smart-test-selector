@@ -1,0 +1,92 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { test } from "node:test";
+import { parse } from "yaml";
+import { parseInputs } from "../src/config.ts";
+import { normalize } from "../src/discovery.ts";
+import { fixture } from "./helpers.ts";
+
+const yaml = (file: string) => parse(readFileSync(file, "utf8"));
+test("action contract matches the runtime defaults and consumer workflows", () => {
+  const action = yaml("action.yml");
+  assert.deepEqual(action.runs, { using: "node24", main: "dist/index.js" });
+  const keys = new Set<string>();
+  const defaults = parseInputs((k) => {
+    keys.add(k);
+    return action.inputs[k]?.default ?? "";
+  });
+  assert.deepEqual(
+    defaults,
+    parseInputs(() => ""),
+  );
+  keys.add("api-key");
+  assert.deepEqual(keys, new Set(Object.keys(action.inputs)));
+  for (const name of ["xcode", "pytest", "playwright"]) {
+    const doc = yaml(`examples/${name}.yml`);
+    assert.equal(doc.on, "pull_request");
+    assert.deepEqual(doc.permissions, { contents: "read" });
+    const steps = doc.jobs.tests.steps;
+    assert.equal(steps[0].with["fetch-depth"], 0);
+    const selection = steps.at(-2);
+    assert.equal(selection.id, "selector");
+    assert.equal(selection.with.mode, "shadow");
+    for (const input in selection.with) assert.ok(keys.has(input));
+    parseInputs((key) => selection.with[key] ?? "");
+    assert.match(steps.at(-1).run, /RUN_ALL/);
+    for (const step of steps) if (step.run) execFileSync("/bin/bash", ["-n", "-c", step.run]);
+  }
+});
+
+test("Playwright reporter round-trips one exact test in one project without a browser", (t) => {
+  const { write, temp, root, env } = fixture(t);
+  const pkg = resolve("node_modules/@playwright/test");
+  write(
+    "playwright.config.js",
+    "module.exports={testDir:'./tests',projects:[{name:'chromium'},{name:'webkit'}]}",
+  );
+  write(
+    "tests/first.spec.js",
+    `const {test}=require(${JSON.stringify(pkg)});test.describe('nested',()=>{test('opens first',async()=>{});test('second',async()=>{})});`,
+  );
+  const list = (...args: string[]) =>
+    execFileSync(process.execPath, [join(pkg, "cli.js"), "test", "--list", ...args], {
+      cwd: root,
+      env,
+      encoding: "utf8",
+    });
+  list(`--reporter=${resolve("examples/playwright-inventory.mjs")}`);
+  const rows = normalize(readFileSync(join(temp, "playwright-tests.json"), "utf8"));
+  assert.equal(rows.length, 4);
+  assert.equal(rows[0]?.sourcePath, "tests/first.spec.js");
+  const selected = join(temp, "selected.txt");
+  writeFileSync(selected, `${rows[0]?.id}\n`);
+  const output = list("--test-list", selected);
+  assert.match(output, /chromium.*opens first/);
+  assert.match(output, /Total: 1 test in 1 file/);
+});
+
+test("README tables and snippets agree with the metadata", () => {
+  const readme = readFileSync("README.md", "utf8");
+  const manifest = yaml("action.yml");
+  for (const [section, fields] of [
+    ["Inputs", manifest.inputs],
+    ["Outputs", manifest.outputs],
+  ] as const) {
+    const block = readme.split(`## ${section}\n`)[1]?.split("\n## ")[0] ?? "";
+    const documented = [...block.matchAll(/^\| `([a-z-]+)` \|/gm)].map((m) => m[1]);
+    assert.deepEqual(documented, Object.keys(fields));
+  }
+  for (const match of readme.matchAll(/```(yaml|json)\n([\s\S]*?)\n```/g)) {
+    const snippet = String(match[2]);
+    if (match[1] === "json") normalize(snippet);
+    else {
+      const data = parse(snippet);
+      for (const step of Array.isArray(data) ? data : [data]) {
+        if (step.with) parseInputs((k) => step.with[k] ?? "");
+        if (step.run) execFileSync("/bin/bash", ["-n", "-c", step.run]);
+      }
+    }
+  }
+});
