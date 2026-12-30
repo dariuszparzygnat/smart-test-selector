@@ -2,7 +2,7 @@ import { realpath, stat } from "node:fs/promises";
 import { delimiter, join, resolve } from "node:path";
 import { asset } from "../assets.ts";
 import { invalid, normalize } from "../inventory.ts";
-import { inside, readBounded } from "../runtime.ts";
+import { inside, readBounded, record } from "../runtime.ts";
 import { type Adapter, Ambiguous, Unsupported } from "./types.ts";
 
 export const junit: Adapter = {
@@ -16,7 +16,11 @@ export const junit: Adapter = {
       "build/classes/java/test",
       "build/classes/kotlin/test",
     ]) {
-      if ((await stat(join(cwd, path), { throwIfNoEntry: false }))?.isDirectory()) paths.push(path);
+      try {
+        if ((await stat(join(cwd, path))).isDirectory()) paths.push(path);
+      } catch (error) {
+        if (!record(error) || error.code !== "ENOENT") throw error;
+      }
     }
     if (paths.length > 1) throw new Ambiguous();
     const jar = process.env.JUNIT_CONSOLE_JAR;

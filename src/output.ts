@@ -35,6 +35,7 @@ export async function publish(config: Config, dir: string, d: Decision) {
       framework: config.framework,
       runner: d.runner ?? null,
       detail: d.detail ?? null,
+      unmatchedAlways: d.unmatchedAlways ?? null,
       mode: config.mode,
       reason,
       runAll,
@@ -62,6 +63,11 @@ export async function publish(config: Config, dir: string, d: Decision) {
       ? await atomic(dir, "runner-args.json", `${JSON.stringify(d.args)}\n`)
       : "";
   const compact = selected ? JSON.stringify(selected) : "";
+  if (d.unmatchedAlways?.length) {
+    core.warning(
+      `No tests matched ${d.unmatchedAlways.length} always-include rule(s). Check the rule numbers in the private report.`,
+    );
+  }
   if ((!proposal && reason !== "force-full") || reason === "unsafe-filter")
     core.warning(`${reason} — ${outcomes[reason]}`);
   const summary = [

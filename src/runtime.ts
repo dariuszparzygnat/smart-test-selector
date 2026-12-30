@@ -62,10 +62,16 @@ export const extraVariables = [
   "PYTHONPATH",
   "GOWORK",
 ];
-type ChildOptions = { extra?: string[]; allowNoMatch?: boolean; profile?: string; dir?: string };
+type ChildOptions = {
+  extra?: string[];
+  allowNoMatch?: boolean;
+  profile?: string;
+  dir?: string;
+  gitRoot?: string;
+};
 export function childEnvironment(
   env: NodeJS.ProcessEnv,
-  { profile, dir, extra = [] }: ChildOptions = {},
+  { profile, dir, extra = [], gitRoot }: ChildOptions = {},
 ) {
   const result: NodeJS.ProcessEnv = {
     LANG: "en_US.UTF-8",
@@ -74,8 +80,15 @@ export function childEnvironment(
     GIT_TERMINAL_PROMPT: "0",
     GIT_NO_LAZY_FETCH: "1",
     GIT_NO_REPLACE_OBJECTS: "1",
-    GIT_LITERAL_PATHSPECS: "1",
   };
+  if (gitRoot) result.GIT_LITERAL_PATHSPECS = "1";
+  // Trust only this checkout, without inheriting user-wide Git configuration.
+  const workspace = gitRoot ?? env.GITHUB_WORKSPACE;
+  if (workspace && isAbsolute(workspace) && !workspace.includes("*")) {
+    result.GIT_CONFIG_COUNT = "1";
+    result.GIT_CONFIG_KEY_0 = "safe.directory";
+    result.GIT_CONFIG_VALUE_0 = resolve(workspace).split(sep).join("/");
+  }
   const paths: Record<string, string[]> = {
     dotnet: ["DOTNET_ROOT", "DOTNET_CLI_HOME", "NUGET_PACKAGES", "TESTINGPLATFORM_PIPE_DIRECTORY"],
     junit: ["JAVA_HOME", "JUNIT_CONSOLE_JAR"],
@@ -97,6 +110,7 @@ export function childEnvironment(
     "APPDATA",
     "PATHEXT",
     "COMSPEC",
+    "RUNNER_TRACKING_ID",
     ...names,
     ...extra.filter((key) => extraVariables.includes(key)),
   ])
@@ -120,6 +134,35 @@ export function childEnvironment(
   return result;
 }
 
+// These switches can change the inventory or even override list mode. Don't
+// run a different configuration or pass opaque user options to discovery.
+export function incompatibleOptions(profile: string, env: NodeJS.ProcessEnv, extra: string[]) {
+  const flags: Record<string, string[]> = {
+    go: ["GOFLAGS", "GOOS", "GOARCH", "CGO_ENABLED", "GOWORK"],
+    rust: ["RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "CARGO_BUILD_TARGET", "CARGO_BUILD_RUSTFLAGS"],
+    pytest: ["PYTEST_ADDOPTS", "PYTEST_PLUGINS", "PYTEST_DISABLE_PLUGIN_AUTOLOAD"],
+  };
+  const keys = profile === "custom" ? Object.values(flags).flat() : (flags[profile] ?? []);
+  return keys.some((key) => env[key]?.trim() && !extra.includes(key));
+}
+
+// Detached discovery lives in its own process group. On cancellation kill
+// every active group before returning the signal to Node's default handler.
+const active = new Set<() => void>();
+const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+function cancel(signal: NodeJS.Signals) {
+  for (const stop of [...active]) stop();
+  process.kill(process.pid, signal);
+}
+function track(stop: () => void) {
+  if (!active.size) for (const signal of signals) process.on(signal, cancel);
+  active.add(stop);
+  return () => {
+    active.delete(stop);
+    if (!active.size) for (const signal of signals) process.off(signal, cancel);
+  };
+}
+
 // Never forward child output to the Actions workflow command parser.
 export const run: Run = (
   program,
@@ -133,7 +176,10 @@ export const run: Run = (
     const grouped = process.platform !== "win32";
     const child = spawn(program, args, {
       cwd,
-      env: childEnvironment(process.env, options),
+      env: childEnvironment(
+        process.env,
+        program === "git" && !options.profile ? { ...options, gitRoot: cwd } : options,
+      ),
       stdio: ["ignore", "pipe", "pipe"],
       detached: grouped,
     });
@@ -143,6 +189,7 @@ export const run: Run = (
     function fail() {
       if (stopped) return;
       stopped = true;
+      untrack();
       clearTimeout(timer);
       if (child.pid) {
         try {
@@ -164,6 +211,7 @@ export const run: Run = (
       reject(new Error("Command failed or exceeded its limits"));
     }
     const timer = setTimeout(fail, timeout);
+    const untrack = track(fail);
     child.on("error", fail);
     child.stdout.on("data", (chunk: Buffer) => {
       bytes += chunk.length;
@@ -178,6 +226,7 @@ export const run: Run = (
     child.on("close", (code) => {
       clearTimeout(timer);
       if (stopped) return;
+      untrack();
       if (code !== 0 && !(options.allowNoMatch && code === 1 && !diagnostics && !bytes)) {
         reject(new Error("Command failed"));
         return;

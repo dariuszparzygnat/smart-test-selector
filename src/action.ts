@@ -1,7 +1,7 @@
 import { mkdtemp, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { ConfigurationError, type Config } from "./config.ts";
-import { AmbiguousXcode, inventory } from "./discovery.ts";
+import { AmbiguousXcode, IncompatibleEnvironment, inventory } from "./discovery.ts";
 import {
   Untrusted,
   UnsafeChange,
@@ -18,12 +18,12 @@ import { ScoringError, type Metrics, type Scorer } from "./providers/types.ts";
 import { Ambiguous, Unsupported, type FilterKind } from "./adapters/types.ts";
 import { filterArgs } from "./adapters/filters.ts";
 import { mapSources } from "./mapping.ts";
-import { propose, required, type Proposal } from "./policy.ts";
+import { matchAlways, propose, required, type Proposal } from "./policy.ts";
 import { inside, run, type Run } from "./runtime.ts";
 
 export const outcomes = {
   "force-full": "Full suite explicitly requested.",
-  "untrusted-pr": "Fork or untrusted PR context. Selection disabled.",
+  "untrusted-pr": "Cross-repository PR or unsupported event. Selection disabled.",
   "missing-key": "No scoring provider key supplied.",
   "git-unavailable":
     "Check the tested revision, event and fetch-depth: 0. Supply base outside PRs.",
@@ -34,6 +34,8 @@ export const outcomes = {
     "Several runners or build products match. Choose framework, working-directory or dotnet-assembly.",
   "unsupported-framework":
     "No supported runner or compatible discovery interface found. Provide tests-file.",
+  "discovery-environment":
+    "Runner options could change collection. Supply a complete tests-file from the same configuration.",
   "unsafe-filter": "Cannot represent this subset safely for the runner.",
   "ambiguous-xcode": "Specify one Xcode container, scheme and destination or provide tests-file.",
   "discovery-failed": "Check inventory format, path, discovery status and prebuilt test products.",
@@ -53,6 +55,7 @@ export type Decision = {
   runner?: FilterKind;
   args?: string[];
   detail?: string;
+  unmatchedAlways?: number[];
   proposal?: Proposal;
   scores?: Map<string, number>;
   revisions?: Revisions;
@@ -98,7 +101,7 @@ export async function select(
     const changed = await changes(run, root, rev, config.fullPaths);
     if (!changed.length) return finish("empty-diff");
     failure = "discovery-failed";
-    const inv = await inventory(config, root, temp, dir, run);
+    const inv = await inventory(config, root, temp, dir, run, env);
     const { tests, kind } = inv;
     data.runner = kind;
     data.total = tests.length;
@@ -108,6 +111,8 @@ export async function select(
       )
     )
       return finish("unsafe-change");
+    const always = matchAlways(tests, config.always);
+    data.unmatchedAlways = always.unmatched;
     if (config.min >= tests.length) return finish("minimum-covers-all");
     failure = "unsafe-change";
     if (!config.file && !config.command)
@@ -121,7 +126,7 @@ export async function select(
         config.testPaths,
       );
     const { mandatory, production } = evidence(changed, tests, config.testPaths);
-    const must = required(tests, mandatory, config);
+    const must = required(tests, mandatory, config, always.ids);
     if (must.size === tests.length) return finish("mandatory-all");
     const state = await context(run, root, rev, changed, production);
     if (
@@ -163,6 +168,7 @@ export async function select(
       return finish("unsafe-change");
     }
     if (error instanceof Ambiguous) return finish("ambiguous-framework");
+    if (error instanceof IncompatibleEnvironment) return finish("discovery-environment");
     if (error instanceof Unsupported) return finish("unsupported-framework");
     if (error instanceof AmbiguousXcode) return finish("ambiguous-xcode");
     if (error instanceof ScoringError) {

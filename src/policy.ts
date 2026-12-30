@@ -4,12 +4,37 @@ import type { TestCase } from "./inventory.ts";
 
 export type Rules = Pick<Config, "min" | "threshold" | "always">;
 export type Proposal = { ids: string[]; reasons: Record<string, string[]> };
-export function required(tests: TestCase[], changed: Set<string>, rules: Rules) {
+export function matchAlways(tests: TestCase[], patterns: string[]) {
+  const known = new Set(tests.map((t) => t.id));
+  const ids = new Set<string>();
+  const unmatched: number[] = [];
+  for (const [index, pattern] of patterns.entries()) {
+    if (known.has(pattern)) {
+      ids.add(pattern);
+      continue;
+    }
+    let matched = false;
+    for (const id of known) {
+      if (!matchesGlob(id, pattern)) continue;
+      ids.add(id);
+      matched = true;
+    }
+    if (!matched) unmatched.push(index + 1);
+  }
+  return { ids, unmatched };
+}
+
+export function required(
+  tests: TestCase[],
+  changed: Set<string>,
+  rules: Rules,
+  always = matchAlways(tests, rules.always).ids,
+) {
   const result = new Map<string, string[]>();
   for (const { id } of tests) {
     const reasons = [];
     if (changed.has(id)) reasons.push("changed-test");
-    if (rules.always.some((g) => matchesGlob(id, g))) reasons.push("mandatory");
+    if (always.has(id)) reasons.push("mandatory");
     if (reasons.length) result.set(id, reasons);
   }
   return result;

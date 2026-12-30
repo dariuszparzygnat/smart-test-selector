@@ -1,9 +1,25 @@
 import { createRequire } from "node:module";
-import { dirname, join, resolve } from "node:path";
+import { accessSync, constants } from "node:fs";
+import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import { asset } from "../assets.ts";
 import { field, invalid, normalize, noErrors, validPath } from "../inventory.ts";
 import { readBounded, maxInventory, record } from "../runtime.ts";
 import { type Adapter, type Context, type Markers, posixRelative, Unsupported } from "./types.ts";
+
+// Prefer the toolchain selected by the workflow (for example setup-node).
+export function projectNode(path = process.env.PATH) {
+  for (const dir of path?.split(delimiter) ?? []) {
+    if (!isAbsolute(dir)) continue;
+    const bin = join(dir, process.platform === "win32" ? "node.exe" : "node");
+    try {
+      accessSync(bin, constants.X_OK);
+      return bin;
+    } catch {
+      /* Continue the PATH search. */
+    }
+  }
+  return process.execPath;
+}
 
 function detect(name: string) {
   return ({ files, packages }: Markers) =>
@@ -38,7 +54,7 @@ function fromLines(ctx: Context, rows: unknown[], kind: "vitest" | "e2e") {
     )
       invalid();
     const { path, local } = source(ctx, row.file);
-    if (/^[-@]|[*?[\]{}!:]/.test(local)) invalid();
+    if (/^[-@]|[*?{}!:]/.test(local) || (kind === "e2e" && /[[\]]/.test(local))) invalid();
     let title: string;
     if (kind === "e2e") {
       if (
@@ -72,9 +88,13 @@ export const vitest: Adapter = {
   async list(ctx) {
     const path = join(ctx.dir, "vitest.json");
     const bin = cli(ctx.cwd, "vitest", "vitest.mjs");
-    const help = await ctx.run(process.execPath, [bin, "--help"], ctx.cwd);
+    const help = await ctx.run(projectNode(), [bin, "--help"], ctx.cwd);
     if (!/^\s*list\s/m.test(help)) throw new Unsupported();
-    await ctx.run(process.execPath, [bin, "list", `--json=${path}`], ctx.cwd);
+    await ctx.run(
+      projectNode(),
+      [bin, "list", "--no-static-parse", "--includeTaskLocation", `--json=${path}`],
+      ctx.cwd,
+    );
     const rows: unknown = JSON.parse(await readBounded(path, maxInventory, [ctx.dir]));
     if (!Array.isArray(rows)) invalid();
     return { kind: "vitest", tests: fromLines(ctx, rows, "vitest") };
@@ -86,7 +106,7 @@ export const e2e: Adapter = {
   async list(ctx) {
     const data: unknown = JSON.parse(
       await ctx.run(
-        process.execPath,
+        projectNode(),
         [cli(ctx.cwd, "e2e", "dist/cli/bin.js"), "list", "--reporter", "json"],
         ctx.cwd,
       ),
@@ -103,12 +123,12 @@ export const jest: Adapter = {
     const path = join(ctx.dir, "jest.json");
     const bin = cli(ctx.cwd, "jest", "bin/jest.js");
     // Older Jest versions can ignore unknown flags. Never invoke them in test mode.
-    const help = await ctx.run(process.execPath, [bin, "--help"], ctx.cwd);
+    const help = await ctx.run(projectNode(), [bin, "--help"], ctx.cwd);
     if (!/--collectTests\b/.test(help)) {
       if (!/--listTests\b/.test(help) || !/--runTestsByPath\b/.test(help)) throw new Unsupported();
       const files: unknown = JSON.parse(
         await ctx.run(
-          process.execPath,
+          projectNode(),
           [bin, "--listTests", "--json", "--runInBand", "--watch=false"],
           ctx.cwd,
         ),
@@ -121,7 +141,7 @@ export const jest: Adapter = {
       return { kind: "jest-files", tests: normalize(JSON.stringify(rows)) };
     }
     await ctx.run(
-      process.execPath,
+      projectNode(),
       [bin, "--collectTests", "--json", "--runInBand", "--watch=false", `--outputFile=${path}`],
       ctx.cwd,
     );
@@ -165,10 +185,10 @@ export const playwright: Adapter = {
   detect: detect("playwright"),
   async list(ctx) {
     const bin = cli(ctx.cwd, "@playwright/test", "cli.js");
-    const help = await ctx.run(process.execPath, [bin, "test", "--help"], ctx.cwd);
+    const help = await ctx.run(projectNode(), [bin, "test", "--help"], ctx.cwd);
     if (!/--test-list\s/.test(help)) throw new Unsupported();
     await ctx.run(
-      process.execPath,
+      projectNode(),
       [bin, "test", "--list", `--reporter=${asset("playwright-inventory.mjs")}`],
       ctx.cwd,
     );

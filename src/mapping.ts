@@ -37,8 +37,14 @@ export async function mapSources(
       if (parts.length === 2 && parts[0]) targetsWithTopLevelTests.add(parts[0]);
     }
   }
+  // An external reference could be a derived test class (including a
+  // qualified or multiline base type). Do not guess its inherited IDs.
+  const types = new Set(
+    paths.map((p) => basename(p, ext)).filter((name) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name)),
+  );
+  if (!types.size) return;
   const pattern =
-    "(partial[[:space:]]+)?(class|struct|extension|record|enum|protocol|interface)[[:space:]]+[a-zA-Z_][a-zA-Z0-9_]*";
+    "(partial[[:space:]]+)?(class|struct|actor|extension|record|enum|protocol|interface)[[:space:]]+[a-zA-Z_][a-zA-Z0-9_]*";
   const markers = swift
     ? "XCTestCase|@Suite|@Test"
     : "[[]([a-zA-Z0-9_.]+[.])?(TestClass|TestMethod|Fact|Theory|Test|TestCase|TestFixture)";
@@ -52,7 +58,7 @@ export async function mapSources(
       "-o",
       "-E",
       "-e",
-      `${pattern}|${markers}`,
+      `${pattern}|${markers}|${[...types].join("|")}`,
       head,
       "--",
       scope,
@@ -70,6 +76,10 @@ export async function mapSources(
     const [key, token] = line.split("\0");
     if (!key?.startsWith(`${head}:`) || !key.endsWith(ext) || !token) continue;
     const path = key.slice(head.length + 1);
+    if (types.has(token)) {
+      counts.set(token, (counts.get(token) ?? 0) + 1);
+      continue;
+    }
     const parts = token.split(/\s+/);
     const name = parts.at(-1);
     if (parts.length < 2 || !name) {

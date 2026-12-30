@@ -169,6 +169,12 @@ test("no executable subset for full proposals, zero signal, failed discovery, ba
   const cases: [string, NodeJS.ProcessEnv][] = [
     ["missing-key", { "INPUT_API-KEY": "" }],
     ["force-full", { "INPUT_FORCE-FULL": "true" }],
+    ["untrusted-pr", { GITHUB_EVENT_NAME: "workflow_run" }],
+    ["untrusted-pr", { GITHUB_EVENT_NAME: "issue_comment" }],
+    [
+      "discovery-environment",
+      { "INPUT_TESTS-FILE": "", INPUT_FRAMEWORK: "go", GOFLAGS: "-tags=integration" },
+    ],
     ["api-error", { BROKEN: "partial" }],
     ["api-error", { BROKEN: "auth" }],
     ["git-unavailable", { INPUT_BASE: "absent" }],
@@ -255,4 +261,12 @@ test("the bundle emits native argument data only for a safe effective subset", (
   const unsafe = invoke({ ...inputs, INPUT_FRAMEWORK: "vitest" });
   assert.equal(unsafe.get("reason"), "unsafe-filter");
   assert.equal(unsafe.get("runner-args-file"), "");
+});
+test("unmatched mandatory rules warn without printing names or patterns", (t) => {
+  const { invoke } = setup(t);
+  const { logs, report } = invoke({ "INPUT_ALWAYS-INCLUDE": `${C}\nPRIVATE_UNMATCHED_RULE` });
+  assert.deepEqual(report.unmatchedAlways, [2]);
+  assert.ok(report.reasons[C].includes("mandatory"));
+  assert.match(logs, /::warning::.*always-include/);
+  assert.doesNotMatch(logs, /PRIVATE_UNMATCHED_RULE/);
 });

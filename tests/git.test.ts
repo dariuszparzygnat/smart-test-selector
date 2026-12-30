@@ -7,6 +7,7 @@ import {
   context,
   evidence,
   event,
+  sensitive,
   revisions,
   UnsafeChange,
   Untrusted,
@@ -79,7 +80,7 @@ test("fork, missing provenance, privileged PR events, force and missing key bypa
   };
   for (const repo of [
     null,
-    { fork: true, full_name: "org/repo" },
+    { fork: true, full_name: "external/repo" },
     { fork: false, full_name: "different" },
   ]) {
     writeFileSync(
@@ -120,6 +121,12 @@ test("conservative broad, sensitive and unrecognized defaults", async () => {
     "src/.env",
     "Secret.swift",
     "TestSetup.ts",
+    "app/vitest.workspace.ts",
+    "jest.preset.js",
+    "web/karma.conf.js",
+    "gulpfile.js",
+    "scripts/noxfile.py",
+    "noxfile.py",
     "release.mobileprovision",
     "../outside.ts",
     "Sources/\nfoo.ts",
@@ -240,4 +247,88 @@ test("real shallow head checkout declines PR analysis before discovery", async (
   });
   assert.equal(decision.reason, "git-unavailable");
   assert.equal(decision.total, undefined);
+});
+test("event allowlist blocks privileged contexts before touching the checkout and accepts internal fork PRs", async (t) => {
+  const { temp, env } = fixture(t);
+  for (const name of [
+    "issue_comment",
+    "workflow_run",
+    "pull_request_target",
+    "repository_dispatch",
+    "unknown",
+    undefined,
+  ]) {
+    let calls = 0;
+    const { decision } = await select(
+      config({ base: "trunk", "list-command": "echo A/B" }),
+      "fake-key",
+      {
+        env: { ...env, GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: name },
+        now: Date.now,
+        run: async () => {
+          calls++;
+          return "";
+        },
+      },
+    );
+    assert.equal(decision.reason, "untrusted-pr");
+    assert.equal(calls, 0);
+  }
+  for (const name of ["push", "workflow_dispatch", "schedule", "merge_group"])
+    assert.equal(await event({ GITHUB_EVENT_NAME: name }), undefined);
+  const repo = { fork: true, full_name: "user/myfork", id: 12 };
+  const file = join(temp, "event.json");
+  const input = {
+    GITHUB_EVENT_NAME: "pull_request",
+    GITHUB_EVENT_PATH: file,
+    GITHUB_REPOSITORY: repo.full_name,
+  };
+  const head = "a".repeat(40),
+    base = "b".repeat(40);
+  const emit = (id: number) =>
+    writeFileSync(
+      file,
+      JSON.stringify({
+        pull_request: { head: { repo: { ...repo, id }, sha: head }, base: { repo, sha: base } },
+      }),
+    );
+  emit(12);
+  assert.deepEqual(await event(input), { head, base, merge: undefined });
+  await assert.rejects(event({ ...input, GITHUB_REPOSITORY: "unrelated/repo" }), Untrusted);
+  emit(13);
+  await assert.rejects(event(input), Untrusted);
+});
+
+test("mapped production files and unmapped test projects never contribute a partial patch", () => {
+  for (const path of ["lib/cart.py", "src/cart.ts", "widgets/Cart.vue"]) {
+    const changes = [{ paths: [path], status: "M" }];
+    const tests = [{ id: "cart", name: "cart", sourcePath: path }];
+    assert.throws(
+      () => evidence(changes, tests),
+      (e) => e instanceof UnsafeChange && e.code === "mixed-source",
+    );
+    assert.ok(evidence(changes, tests, [path]).mandatory.has("cart"));
+  }
+  for (const path of [
+    "MyApp.IntegrationTests/Utility.cs",
+    "src/MyApp.UnitTests.Support/Settings.cs",
+  ]) {
+    assert.throws(
+      () => evidence([{ paths: [path], status: "M" }], []),
+      (e) => e instanceof UnsafeChange && e.code === "unmapped-test",
+    );
+  }
+});
+
+test("qualified test names are distinct from credential assignments", () => {
+  for (const id of ["TestPassword::test_reset", "TestSecret::redacted", "ApiKey::test_default"])
+    assert.equal(sensitive(id), false);
+  for (const value of [
+    "password: hidden",
+    "password = 'secret'",
+    '{"api_key":"value"}',
+    "clientSecret: value",
+    "Bearer token",
+  ])
+    assert.equal(sensitive(value), true);
 });

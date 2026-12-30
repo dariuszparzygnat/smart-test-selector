@@ -4,5 +4,5 @@ public class CartTests
 {
     [Test] public void Opens() { }
     [Test] public void Closes() { }
-    [TestCase(1), TestCase(2)] public void Quantity(int amount) { if (amount < 1) throw new System.Exception(); }
+    [TestCase(1,2), TestCase(2,3)] public void Quantity(int amount, int other) { if (amount >= other) throw new System.Exception(); }
 }

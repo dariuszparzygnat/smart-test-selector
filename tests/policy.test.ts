@@ -33,3 +33,13 @@ test("case-sensitive globs and changed tests cannot be dropped, UTF-16 ties", ()
   assert.deepEqual(result?.reasons["Tests/Smoke/Z"], ["changed-test", "mandatory"]);
   assert.deepEqual(result, propose([...tests].reverse(), must, scores, rules));
 });
+test("literal bracketed IDs take precedence over glob character classes", () => {
+  const tests = normalize(
+    JSON.stringify(["test.py::test[abc]", "test.py::testa", "[webkit] › checkout", "other"]),
+  );
+  const matches = required(tests, new Set(), {
+    ...rules,
+    always: ["test.py::test[abc]", "[webkit] › checkout"],
+  });
+  assert.deepEqual([...matches.keys()], ["[webkit] › checkout", "test.py::test[abc]"]);
+});

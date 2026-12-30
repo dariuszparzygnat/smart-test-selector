@@ -5785,7 +5785,7 @@ var require_client_h1 = __commonJS({
       kResume,
       kHTTPContext
     } = require_symbols();
-    var constants4 = require_constants2();
+    var constants5 = require_constants2();
     var EMPTY_BUF = Buffer.alloc(0);
     var FastBuffer = Buffer[Symbol.species];
     var addListener = util.addListener;
@@ -5860,7 +5860,7 @@ var require_client_h1 = __commonJS({
       constructor(client, socket, { exports: exports2 }) {
         assert(Number.isFinite(client[kMaxHeadersSize]) && client[kMaxHeadersSize] > 0);
         this.llhttp = exports2;
-        this.ptr = this.llhttp.llhttp_alloc(constants4.TYPE.RESPONSE);
+        this.ptr = this.llhttp.llhttp_alloc(constants5.TYPE.RESPONSE);
         this.client = client;
         this.socket = socket;
         this.timeout = null;
@@ -5955,11 +5955,11 @@ var require_client_h1 = __commonJS({
             currentBufferRef = null;
           }
           const offset = llhttp.llhttp_get_error_pos(this.ptr) - currentBufferPtr;
-          if (ret !== constants4.ERROR.OK) {
+          if (ret !== constants5.ERROR.OK) {
             const body2 = data.subarray(offset);
-            if (ret === constants4.ERROR.PAUSED_UPGRADE) {
+            if (ret === constants5.ERROR.PAUSED_UPGRADE) {
               this.onUpgrade(body2);
-            } else if (ret === constants4.ERROR.PAUSED) {
+            } else if (ret === constants5.ERROR.PAUSED) {
               this.paused = true;
               socket.unshift(body2);
             } else {
@@ -5994,10 +5994,10 @@ var require_client_h1 = __commonJS({
         } finally {
           currentParser = null;
         }
-        if (ret === constants4.ERROR.OK) {
+        if (ret === constants5.ERROR.OK) {
           return null;
         }
-        if (ret === constants4.ERROR.PAUSED || ret === constants4.ERROR.PAUSED_UPGRADE) {
+        if (ret === constants5.ERROR.PAUSED || ret === constants5.ERROR.PAUSED_UPGRADE) {
           this.paused = true;
           return null;
         }
@@ -6014,7 +6014,7 @@ var require_client_h1 = __commonJS({
           const len = new Uint8Array(llhttp.memory.buffer, ptr).indexOf(0);
           message = "Response does not match the HTTP/1.1 protocol (" + Buffer.from(llhttp.memory.buffer, ptr, len).toString() + ")";
         }
-        return new HTTPParserError(message, constants4.ERROR[ret], data);
+        return new HTTPParserError(message, constants5.ERROR[ret], data);
       }
       destroy() {
         assert(this.ptr != null);
@@ -6194,7 +6194,7 @@ var require_client_h1 = __commonJS({
           socket[kBlocking] = false;
           client[kResume]();
         }
-        return pause ? constants4.ERROR.PAUSED : 0;
+        return pause ? constants5.ERROR.PAUSED : 0;
       }
       onBody(buf) {
         const { client, socket, statusCode, maxResponseSize } = this;
@@ -6216,7 +6216,7 @@ var require_client_h1 = __commonJS({
         }
         this.bytesRead += buf.length;
         if (request.onData(buf) === false) {
-          return constants4.ERROR.PAUSED;
+          return constants5.ERROR.PAUSED;
         }
       }
       onMessageComplete() {
@@ -6252,13 +6252,13 @@ var require_client_h1 = __commonJS({
         if (socket[kWriting]) {
           assert(client[kRunning] === 0);
           util.destroy(socket, new InformationalError("reset"));
-          return constants4.ERROR.PAUSED;
+          return constants5.ERROR.PAUSED;
         } else if (!shouldKeepAlive) {
           util.destroy(socket, new InformationalError("reset"));
-          return constants4.ERROR.PAUSED;
+          return constants5.ERROR.PAUSED;
         } else if (socket[kReset] && client[kRunning] === 0) {
           util.destroy(socket, new InformationalError("reset"));
-          return constants4.ERROR.PAUSED;
+          return constants5.ERROR.PAUSED;
         } else if (client[kPipelining] == null || client[kPipelining] === 1) {
           setImmediate(() => client[kResume]());
         } else {
@@ -12071,10 +12071,10 @@ var require_headers = __commonJS({
         const lowercaseName = isLowerCase ? name : name.toLowerCase();
         const exists2 = this[kHeadersMap].get(lowercaseName);
         if (exists2) {
-          const delimiter2 = lowercaseName === "cookie" ? "; " : ", ";
+          const delimiter3 = lowercaseName === "cookie" ? "; " : ", ";
           this[kHeadersMap].set(lowercaseName, {
             name: exists2.name,
-            value: `${exists2.value}${delimiter2}${value}`
+            value: `${exists2.value}${delimiter3}${value}`
           });
         } else {
           this[kHeadersMap].set(lowercaseName, { name, value });
@@ -19284,15 +19284,15 @@ function issueFileCommand(command, message) {
   });
 }
 function prepareKeyValueMessage(key, value) {
-  const delimiter2 = `ghadelimiter_${crypto.randomUUID()}`;
+  const delimiter3 = `ghadelimiter_${crypto.randomUUID()}`;
   const convertedValue = toCommandValue(value);
-  if (key.includes(delimiter2)) {
-    throw new Error(`Unexpected input: name should not contain the delimiter "${delimiter2}"`);
+  if (key.includes(delimiter3)) {
+    throw new Error(`Unexpected input: name should not contain the delimiter "${delimiter3}"`);
   }
-  if (convertedValue.includes(delimiter2)) {
-    throw new Error(`Unexpected input: value should not contain the delimiter "${delimiter2}"`);
+  if (convertedValue.includes(delimiter3)) {
+    throw new Error(`Unexpected input: value should not contain the delimiter "${delimiter3}"`);
   }
-  return `${key}<<${delimiter2}${os2.EOL}${convertedValue}${os2.EOL}${delimiter2}`;
+  return `${key}<<${delimiter3}${os2.EOL}${convertedValue}${os2.EOL}${delimiter3}`;
 }
 
 // node_modules/@actions/core/lib/core.js
@@ -19754,16 +19754,22 @@ var extraVariables = [
   "PYTHONPATH",
   "GOWORK"
 ];
-function childEnvironment(env, { profile, dir, extra = [] } = {}) {
+function childEnvironment(env, { profile, dir, extra = [], gitRoot } = {}) {
   const result = {
     LANG: "en_US.UTF-8",
     GIT_CONFIG_NOSYSTEM: "1",
     GIT_CONFIG_GLOBAL: process.platform === "win32" ? "NUL" : "/dev/null",
     GIT_TERMINAL_PROMPT: "0",
     GIT_NO_LAZY_FETCH: "1",
-    GIT_NO_REPLACE_OBJECTS: "1",
-    GIT_LITERAL_PATHSPECS: "1"
+    GIT_NO_REPLACE_OBJECTS: "1"
   };
+  if (gitRoot) result.GIT_LITERAL_PATHSPECS = "1";
+  const workspace = gitRoot ?? env.GITHUB_WORKSPACE;
+  if (workspace && isAbsolute(workspace) && !workspace.includes("*")) {
+    result.GIT_CONFIG_COUNT = "1";
+    result.GIT_CONFIG_KEY_0 = "safe.directory";
+    result.GIT_CONFIG_VALUE_0 = resolve(workspace).split(sep).join("/");
+  }
   const paths = {
     dotnet: ["DOTNET_ROOT", "DOTNET_CLI_HOME", "NUGET_PACKAGES", "TESTINGPLATFORM_PIPE_DIRECTORY"],
     junit: ["JAVA_HOME", "JUNIT_CONSOLE_JAR"],
@@ -19785,6 +19791,7 @@ function childEnvironment(env, { profile, dir, extra = [] } = {}) {
     "APPDATA",
     "PATHEXT",
     "COMSPEC",
+    "RUNNER_TRACKING_ID",
     ...names,
     ...extra.filter((key2) => extraVariables.includes(key2))
   ])
@@ -19807,11 +19814,37 @@ function childEnvironment(env, { profile, dir, extra = [] } = {}) {
   if (profile === "pytest") result.PYTHONUTF8 = "1";
   return result;
 }
+function incompatibleOptions(profile, env, extra) {
+  const flags = {
+    go: ["GOFLAGS", "GOOS", "GOARCH", "CGO_ENABLED", "GOWORK"],
+    rust: ["RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "CARGO_BUILD_TARGET", "CARGO_BUILD_RUSTFLAGS"],
+    pytest: ["PYTEST_ADDOPTS", "PYTEST_PLUGINS", "PYTEST_DISABLE_PLUGIN_AUTOLOAD"]
+  };
+  const keys = profile === "custom" ? Object.values(flags).flat() : flags[profile] ?? [];
+  return keys.some((key) => env[key]?.trim() && !extra.includes(key));
+}
+var active = /* @__PURE__ */ new Set();
+var signals = ["SIGINT", "SIGTERM", "SIGHUP"];
+function cancel(signal) {
+  for (const stop of [...active]) stop();
+  process.kill(process.pid, signal);
+}
+function track(stop) {
+  if (!active.size) for (const signal of signals) process.on(signal, cancel);
+  active.add(stop);
+  return () => {
+    active.delete(stop);
+    if (!active.size) for (const signal of signals) process.off(signal, cancel);
+  };
+}
 var run = (program, args, cwd, limit = maxInventory, timeout = 6e4, options = {}) => new Promise((accept, reject) => {
   const grouped = process.platform !== "win32";
   const child = spawn(program, args, {
     cwd,
-    env: childEnvironment(process.env, options),
+    env: childEnvironment(
+      process.env,
+      program === "git" && !options.profile ? { ...options, gitRoot: cwd } : options
+    ),
     stdio: ["ignore", "pipe", "pipe"],
     detached: grouped
   });
@@ -19821,6 +19854,7 @@ var run = (program, args, cwd, limit = maxInventory, timeout = 6e4, options = {}
   function fail() {
     if (stopped) return;
     stopped = true;
+    untrack();
     clearTimeout(timer);
     if (child.pid) {
       try {
@@ -19841,6 +19875,7 @@ var run = (program, args, cwd, limit = maxInventory, timeout = 6e4, options = {}
     reject(new Error("Command failed or exceeded its limits"));
   }
   const timer = setTimeout(fail, timeout);
+  const untrack = track(fail);
   child.on("error", fail);
   child.stdout.on("data", (chunk) => {
     bytes += chunk.length;
@@ -19855,6 +19890,7 @@ var run = (program, args, cwd, limit = maxInventory, timeout = 6e4, options = {}
   child.on("close", (code) => {
     clearTimeout(timer);
     if (stopped) return;
+    untrack();
     if (code !== 0 && !(options.allowNoMatch && code === 1 && !diagnostics && !bytes)) {
       reject(new Error("Command failed"));
       return;
@@ -20331,7 +20367,20 @@ var pytest = {
 
 // src/adapters/javascript.ts
 import { createRequire } from "node:module";
-import { dirname, join as join5, resolve as resolve4 } from "node:path";
+import { accessSync, constants as constants4 } from "node:fs";
+import { delimiter, dirname, isAbsolute as isAbsolute3, join as join5, resolve as resolve4 } from "node:path";
+function projectNode(path = process.env.PATH) {
+  for (const dir of path?.split(delimiter) ?? []) {
+    if (!isAbsolute3(dir)) continue;
+    const bin = join5(dir, process.platform === "win32" ? "node.exe" : "node");
+    try {
+      accessSync(bin, constants4.X_OK);
+      return bin;
+    } catch {
+    }
+  }
+  return process.execPath;
+}
 function detect(name) {
   return ({ files, packages }) => packages.has(name === "playwright" ? "@playwright/test" : name) || files.some((f) => f.startsWith(`${name}.config.`));
 }
@@ -20357,7 +20406,7 @@ function fromLines(ctx, rows, kind) {
     if (!record(location) || typeof location.line !== "number" || !Number.isSafeInteger(location.line) || location.line < 1)
       invalid();
     const { path, local } = source(ctx, row.file);
-    if (/^[-@]|[*?[\]{}!:]/.test(local)) invalid();
+    if (/^[-@]|[*?{}!:]/.test(local) || kind === "e2e" && /[[\]]/.test(local)) invalid();
     let title;
     if (kind === "e2e") {
       if (row.disposition !== "run" || row.filter !== void 0 || source(ctx, location.file).path !== path || !Array.isArray(row.titlePath) || !row.titlePath.length)
@@ -20385,9 +20434,13 @@ var vitest = {
   async list(ctx) {
     const path = join5(ctx.dir, "vitest.json");
     const bin = cli(ctx.cwd, "vitest", "vitest.mjs");
-    const help = await ctx.run(process.execPath, [bin, "--help"], ctx.cwd);
+    const help = await ctx.run(projectNode(), [bin, "--help"], ctx.cwd);
     if (!/^\s*list\s/m.test(help)) throw new Unsupported();
-    await ctx.run(process.execPath, [bin, "list", `--json=${path}`], ctx.cwd);
+    await ctx.run(
+      projectNode(),
+      [bin, "list", "--no-static-parse", "--includeTaskLocation", `--json=${path}`],
+      ctx.cwd
+    );
     const rows = JSON.parse(await readBounded(path, maxInventory, [ctx.dir]));
     if (!Array.isArray(rows)) invalid();
     return { kind: "vitest", tests: fromLines(ctx, rows, "vitest") };
@@ -20399,7 +20452,7 @@ var e2e = {
   async list(ctx) {
     const data = JSON.parse(
       await ctx.run(
-        process.execPath,
+        projectNode(),
         [cli(ctx.cwd, "e2e", "dist/cli/bin.js"), "list", "--reporter", "json"],
         ctx.cwd
       )
@@ -20415,12 +20468,12 @@ var jest = {
   async list(ctx) {
     const path = join5(ctx.dir, "jest.json");
     const bin = cli(ctx.cwd, "jest", "bin/jest.js");
-    const help = await ctx.run(process.execPath, [bin, "--help"], ctx.cwd);
+    const help = await ctx.run(projectNode(), [bin, "--help"], ctx.cwd);
     if (!/--collectTests\b/.test(help)) {
       if (!/--listTests\b/.test(help) || !/--runTestsByPath\b/.test(help)) throw new Unsupported();
       const files = JSON.parse(
         await ctx.run(
-          process.execPath,
+          projectNode(),
           [bin, "--listTests", "--json", "--runInBand", "--watch=false"],
           ctx.cwd
         )
@@ -20433,7 +20486,7 @@ var jest = {
       return { kind: "jest-files", tests: normalize(JSON.stringify(rows)) };
     }
     await ctx.run(
-      process.execPath,
+      projectNode(),
       [bin, "--collectTests", "--json", "--runInBand", "--watch=false", `--outputFile=${path}`],
       ctx.cwd
     );
@@ -20470,10 +20523,10 @@ var playwright = {
   detect: detect("playwright"),
   async list(ctx) {
     const bin = cli(ctx.cwd, "@playwright/test", "cli.js");
-    const help = await ctx.run(process.execPath, [bin, "test", "--help"], ctx.cwd);
+    const help = await ctx.run(projectNode(), [bin, "test", "--help"], ctx.cwd);
     if (!/--test-list\s/.test(help)) throw new Unsupported();
     await ctx.run(
-      process.execPath,
+      projectNode(),
       [bin, "test", "--list", `--reporter=${asset("playwright-inventory.mjs")}`],
       ctx.cwd
     );
@@ -20529,7 +20582,7 @@ var go = {
 
 // src/adapters/junit.ts
 import { realpath as realpath3, stat as stat3 } from "node:fs/promises";
-import { delimiter, join as join6, resolve as resolve5 } from "node:path";
+import { delimiter as delimiter2, join as join6, resolve as resolve5 } from "node:path";
 var junit = {
   id: "junit",
   detect: ({ files }) => files.some((f) => ["pom.xml", "build.gradle", "build.gradle.kts"].includes(f)),
@@ -20540,7 +20593,11 @@ var junit = {
       "build/classes/java/test",
       "build/classes/kotlin/test"
     ]) {
-      if ((await stat3(join6(cwd, path), { throwIfNoEntry: false }))?.isDirectory()) paths.push(path);
+      try {
+        if ((await stat3(join6(cwd, path))).isDirectory()) paths.push(path);
+      } catch (error2) {
+        if (!record(error2) || error2.code !== "ENOENT") throw error2;
+      }
     }
     if (paths.length > 1) throw new Ambiguous();
     const jar = process.env.JUNIT_CONSOLE_JAR;
@@ -20554,15 +20611,15 @@ var junit = {
     ];
     if (paths[0].startsWith("build/"))
       classpath.push(join6(cwd, "build/resources/test"), join6(cwd, "build/resources/main"));
-    if (classpath.some((p) => p.includes(delimiter))) invalid();
+    if (classpath.some((p) => p.includes(delimiter2))) invalid();
     if (config.classpath) {
       const extra = (await readBounded(resolve5(cwd, config.classpath), 256 * 1024, [cwd])).trim();
-      if (!extra || /[\r\n\0]/.test(extra) || extra.split(delimiter).includes("")) invalid();
+      if (!extra || /[\r\n\0]/.test(extra) || extra.split(delimiter2).includes("")) invalid();
       classpath.push(extra);
     }
     const raw = await run2(
       "java",
-      ["-cp", classpath.join(delimiter), asset("SelectorInventory.java"), classes],
+      ["-cp", classpath.join(delimiter2), asset("SelectorInventory.java"), classes],
       cwd
     );
     const lines = raw.trimEnd().split(/\r?\n/);
@@ -20695,7 +20752,7 @@ async function adapterFor(config, cwd) {
 }
 
 // src/config.ts
-import { isAbsolute as isAbsolute3 } from "node:path";
+import { isAbsolute as isAbsolute4 } from "node:path";
 function requireInput(valid, message) {
   if (!valid) throw new ConfigurationError(message);
 }
@@ -20756,7 +20813,7 @@ function parseInputs(read) {
   );
   requireInput(backend?.validateModel(model) === true, `Invalid model for provider ${provider}`);
   requireInput(
-    !isAbsolute3(workingDirectory) && !workingDirectory.split(/[\\/]/).includes(".."),
+    !isAbsolute4(workingDirectory) && !workingDirectory.split(/[\\/]/).includes(".."),
     "working-directory must be relative and inside the workspace"
   );
   for (const ref of [base, head]) {
@@ -20783,11 +20840,11 @@ function parseInputs(read) {
     ".NET options require native dotnet discovery"
   );
   requireInput(
-    !classpath || ["auto", "junit"].includes(framework) && !file && !command && !assembly2 && platform2 === "auto" && !Object.values(xcode2).some(Boolean) && !isAbsolute3(classpath) && !classpath.split(/[\\/]/).includes(".."),
+    !classpath || ["auto", "junit"].includes(framework) && !file && !command && !assembly2 && platform2 === "auto" && !Object.values(xcode2).some(Boolean) && !isAbsolute4(classpath) && !classpath.split(/[\\/]/).includes(".."),
     "junit-classpath-file requires a relative path with native JUnit discovery"
   );
   requireInput(
-    !assembly2 || /\.dll$/i.test(assembly2) && !isAbsolute3(assembly2) && !assembly2.split(/[\\/]/).includes(".."),
+    !assembly2 || /\.dll$/i.test(assembly2) && !isAbsolute4(assembly2) && !assembly2.split(/[\\/]/).includes(".."),
     "dotnet-assembly must be a relative DLL path"
   );
   requireInput(
@@ -20834,7 +20891,9 @@ function parseInputs(read) {
 }
 
 // src/discovery.ts
-import { isAbsolute as isAbsolute4, resolve as resolve7 } from "node:path";
+import { isAbsolute as isAbsolute5, resolve as resolve7 } from "node:path";
+var IncompatibleEnvironment = class extends Unsupported {
+};
 function customShell(command, platform2 = process.platform) {
   if (platform2 === "win32")
     return [
@@ -20849,18 +20908,38 @@ function customShell(command, platform2 = process.platform) {
     ];
   return ["/bin/bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", command]];
 }
-async function inventory(config, root, temp, dir, execute) {
+async function inventory(config, root, temp, dir, execute, env = process.env) {
   const cwd = await workingDir(root, config.workingDirectory);
   if (config.file) {
     const path = resolve7(cwd, config.file);
-    if (!isAbsolute4(config.file) && !inside(root, path)) invalid();
+    if (!isAbsolute5(config.file) && !inside(root, path)) invalid();
     const tests = normalize(
-      await readBounded(path, maxInventory, isAbsolute4(config.file) ? [temp] : [root])
+      await readBounded(path, maxInventory, isAbsolute5(config.file) ? [temp] : [root])
     );
+    if (config.framework === "jest") {
+      const files = tests.filter(({ id }) => /\.[cm]?[jt]sx?$/i.test(id));
+      if (files.length) {
+        if (files.length !== tests.length) invalid();
+        const seen = /* @__PURE__ */ new Set();
+        for (const test of files) {
+          const absolute = resolve7(cwd, test.id);
+          const local = posixRelative(cwd, absolute);
+          const sourcePath = posixRelative(root, absolute);
+          if (!validPath(local) || !validPath(sourcePath) || seen.has(local) || test.sourcePath && test.sourcePath !== sourcePath)
+            invalid();
+          seen.add(local);
+          test.sourcePath = sourcePath;
+          if (test.name === test.id) test.name = sourcePath;
+        }
+        return { kind: "jest-files", tests };
+      }
+      if (tests.some(({ id }) => /[\\/]/.test(id))) invalid();
+    }
     const kind = config.framework === "auto" || config.framework === "custom" || config.framework === "dotnet" ? "custom" : config.framework;
     return { kind, tests };
   }
   if (config.command) {
+    if (incompatibleOptions("custom", env, config.extraEnv)) throw new IncompatibleEnvironment();
     const [shell, args] = customShell(config.command);
     return {
       kind: "custom",
@@ -20873,6 +20952,7 @@ async function inventory(config, root, temp, dir, execute) {
     };
   }
   const adapter = await adapterFor(config, cwd);
+  if (incompatibleOptions(adapter.id, env, config.extraEnv)) throw new IncompatibleEnvironment();
   const deadline = Date.now() + config.timeoutMs;
   const run2 = (program, args, path, limit) => {
     const left = deadline - Date.now();
@@ -20905,13 +20985,15 @@ function sha(value) {
   return value;
 }
 async function event(env) {
-  if (env.GITHUB_EVENT_NAME === "pull_request_target") throw new Untrusted();
-  if (env.GITHUB_EVENT_NAME !== "pull_request") return;
+  const name = env.GITHUB_EVENT_NAME;
+  if (!name && env.GITHUB_ACTIONS !== "true") return;
+  if (name && ["push", "workflow_dispatch", "schedule", "merge_group"].includes(name)) return;
+  if (name !== "pull_request") throw new Untrusted();
   const data = JSON.parse(await readFile(env.GITHUB_EVENT_PATH ?? "", "utf8"));
   const pr = data?.pull_request;
   const source2 = pr?.head?.repo;
   const target = pr?.base?.repo;
-  if (!source2 || !target || source2.fork !== false || !target.full_name || source2.full_name !== target.full_name || env.GITHUB_REPOSITORY && env.GITHUB_REPOSITORY !== target.full_name)
+  if (!source2 || !target || typeof target.full_name !== "string" || !target.full_name || source2.full_name !== target.full_name || source2.id !== void 0 && target.id !== void 0 && source2.id !== target.id || env.GITHUB_REPOSITORY && env.GITHUB_REPOSITORY !== target.full_name)
     throw new Untrusted();
   return { base: sha(pr.base.sha), head: sha(pr.head.sha), merge: env.GITHUB_SHA };
 }
@@ -20980,7 +21062,7 @@ function broad(path) {
     path
   ) || /(^|\/)(?:\.|__?(?:mocks|snapshots|fixtures)__?|node_modules|pods|vendor|build|dist|generated|coverage|scripts?|ci|fastlane|support|sharedtests?|test(?:helpers?|support|utils?|data|resources)|fixtures?|snapshots?|mocks?)(?:\/|$)/i.test(
     path
-  ) || /(?:^|\/)(?:build\.rs|settings\.gradle\.kts|.*\.csproj|assemblyinfo\.cs|.*\.d\.ts)$/i.test(
+  ) || /(?:^|\/)(?:build\.rs|settings\.gradle\.kts|.*\.csproj|assemblyinfo\.cs|.*\.d\.ts|(?:vitest\.workspace|jest\.preset|karma\.conf|gulpfile)(?:\.babel)?\.[cm]?[jt]s|noxfile\.py)$/i.test(
     path
   ) || /(?:^|\/)\./.test(path) || /(?:secret|credential|private[-_]?key|api[-_]?key|password|provision|entitlement|snapshot|fixture|generated|\.g\.|\.gen\.|\.pb\.|\.min\.|\.designer\.|\.config\.|buildsettings|base[-_]?test|test[-_]?(?:base|setup|helper|support|utils|environment)|global[-_]?(?:setup|teardown)|(?:setup|teardown)[-_]?tests)/i.test(
     path
@@ -20990,8 +21072,9 @@ function broad(path) {
 }
 function looksLikeTest(path) {
   return path.split("/").some((part) => {
-    const stem = part.split(".")[0] ?? "";
-    return /(?:^|[._-])(?:__)?(?:tests?|specs?|testcases?|e2e)(?:__)?(?:[._-]|$)/i.test(part) || /(?:Tests?|TestCases?|Specs?|E2E)$/.test(stem) || /^(?:Tests?|Spec|E2E)(?=[A-Z0-9])/.test(stem);
+    return /(?:^|[._-])(?:__)?(?:tests?|specs?|testcases?|e2e)(?:__)?(?:[._-]|$)/i.test(part) || part.split(".").some(
+      (stem) => /(?:Tests?|TestCases?|Specs?|E2E)$/.test(stem) || /^(?:Tests?|Spec|E2E)(?=[A-Z0-9])/.test(stem)
+    );
   });
 }
 function evidence(changed, tests, testPaths = []) {
@@ -21007,9 +21090,10 @@ function evidence(changed, tests, testPaths = []) {
   const mandatory = /* @__PURE__ */ new Set();
   const production = [];
   for (const { paths, status } of changed) {
-    if (paths.some((p) => testFile(p) || index.has(p))) {
+    if (paths.some((p) => index.has(p) && !testFile(p))) throw new UnsafeChange("mixed-source");
+    if (paths.some(testFile)) {
       const ids = index.get(paths.at(-1) ?? "");
-      if (status === "D" || !ids || status === "R" && !testFile(paths[0] ?? "") && !index.has(paths[0] ?? ""))
+      if (status === "D" || !ids || status === "R" && !testFile(paths[0] ?? ""))
         throw new UnsafeChange("unmapped-test");
       for (const id of ids) mandatory.add(id);
     } else production.push(...paths);
@@ -21021,14 +21105,14 @@ function evidence(changed, tests, testPaths = []) {
   return { mandatory, production };
 }
 function sensitive(text) {
-  return /-----BEGIN [\w ]*PRIVATE KEY|(?:password|passwd|secret|api[_-]?key|access[_-]?token|authorization|client[_-]?key)\s*['"]?\s*[:=]\s*['"]?\S|bearer\s+[a-z0-9._-]+|gh[pousr]_[\w]{15,}|github_pat_|AKIA[A-Z0-9]{16}|sk-[a-z0-9_-]{16,}/i.test(
+  return /-----BEGIN [\w ]*PRIVATE KEY|(?:password|passwd|secret|api[_-]?key|access[_-]?token|authorization|client[_-]?key)\s*['"]?\s*(?:=|:(?!:))\s*['"]?\S|bearer\s+[a-z0-9._-]+|gh[pousr]_[\w]{15,}|github_pat_|AKIA[A-Z0-9]{16}|sk-[a-z0-9_-]{16,}/i.test(
     text
   );
 }
 async function context(run2, root, rev, changed, production) {
   const paths = changed.flatMap((c) => c.paths);
   if (!production.length) return { paths, patch: "" };
-  const markers = "^[[:space:]]*(#\\[.*(test|bench)|mod tests[[:space:]]*\\{|@(Test|Suite|ParameterizedTest|RepeatedTest|Theory|RunWith|org[.]junit[.])|(async[[:space:]]+)?def test_|(describe|it|test)\\(|\\[(Fact|Test|Theory))|XCTestCase|@generated|auto-generated|Code generated .* DO NOT EDIT";
+  const markers = "^[[:space:]]*(#\\[.*(test|bench)|mod tests[[:space:]]*\\{|@(Test|Suite|ParameterizedTest|RepeatedTest|Theory|RunWith|org[.]junit[.])|(async[[:space:]]+)?def test_|(describe|it|test)\\(|\\[(Fact|Test|Theory))|^[[:space:]]*>>>[[:space:]]|import[.]meta[.]vitest|XCTestCase|@generated|auto-generated|Code generated .* DO NOT EDIT";
   const mixed = await run2(
     "git",
     [
@@ -21071,7 +21155,9 @@ async function context(run2, root, rev, changed, production) {
 
 // src/adapters/filters.ts
 function filterArgs(kind, ids, selectedFile) {
-  if (["e2e", "vitest"].includes(kind) && ids.some((id) => /^[-@]|[?*[\]{}!]/.test(id) || !/^([^:]+):[1-9]\d*$/.test(id)))
+  if (["e2e", "vitest"].includes(kind) && ids.some(
+    (id) => /^[-@]|[?*{}!]/.test(id) || kind === "e2e" && /[[\]]/.test(id) || !/^([^:]+):[1-9]\d*$/.test(id)
+  ))
     throw new Error("Unsafe location filter");
   if (["rust", "mtp", "pytest"].includes(kind) && ids.some((id) => /^[-@]/.test(id)))
     throw new Error("Unsafe runner ID");
@@ -21087,9 +21173,7 @@ function filterArgs(kind, ids, selectedFile) {
     case "vstest": {
       if (ids.some((id) => /[%"'\\]|^\s|\s$/.test(id)))
         throw new Error("Ambiguous VSTest identifier");
-      const expr = ids.map(
-        (id) => `FullyQualifiedName=${id.replace(/[()&|=!~]/g, "\\$&").replaceAll(",", "%2C")}`
-      ).join("|");
+      const expr = ids.map((id) => `FullyQualifiedName=${id.replace(/[()&|=!~]/g, "\\$&")}`).join("|");
       return [`--TestCaseFilter:${expr}`];
     }
     case "mtp":
@@ -21133,7 +21217,11 @@ async function mapSources(inv, changed, run2, root, scope, head, testPaths = [])
       if (parts.length === 2 && parts[0]) targetsWithTopLevelTests.add(parts[0]);
     }
   }
-  const pattern = "(partial[[:space:]]+)?(class|struct|extension|record|enum|protocol|interface)[[:space:]]+[a-zA-Z_][a-zA-Z0-9_]*";
+  const types = new Set(
+    paths.map((p) => basename(p, ext)).filter((name) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name))
+  );
+  if (!types.size) return;
+  const pattern = "(partial[[:space:]]+)?(class|struct|actor|extension|record|enum|protocol|interface)[[:space:]]+[a-zA-Z_][a-zA-Z0-9_]*";
   const markers = swift ? "XCTestCase|@Suite|@Test" : "[[]([a-zA-Z0-9_.]+[.])?(TestClass|TestMethod|Fact|Theory|Test|TestCase|TestFixture)";
   const output = await run2(
     "git",
@@ -21145,7 +21233,7 @@ async function mapSources(inv, changed, run2, root, scope, head, testPaths = [])
       "-o",
       "-E",
       "-e",
-      `${pattern}|${markers}`,
+      `${pattern}|${markers}|${[...types].join("|")}`,
       head,
       "--",
       scope
@@ -21161,6 +21249,10 @@ async function mapSources(inv, changed, run2, root, scope, head, testPaths = [])
     const [key, token] = line.split("\0");
     if (!key?.startsWith(`${head}:`) || !key.endsWith(ext) || !token) continue;
     const path = key.slice(head.length + 1);
+    if (types.has(token)) {
+      counts.set(token, (counts.get(token) ?? 0) + 1);
+      continue;
+    }
     const parts = token.split(/\s+/);
     const name = parts.at(-1);
     if (parts.length < 2 || !name) {
@@ -21194,12 +21286,31 @@ async function mapSources(inv, changed, run2, root, scope, head, testPaths = [])
 
 // src/policy.ts
 import { matchesGlob as matchesGlob3 } from "node:path/posix";
-function required(tests, changed, rules) {
+function matchAlways(tests, patterns) {
+  const known = new Set(tests.map((t) => t.id));
+  const ids = /* @__PURE__ */ new Set();
+  const unmatched = [];
+  for (const [index, pattern] of patterns.entries()) {
+    if (known.has(pattern)) {
+      ids.add(pattern);
+      continue;
+    }
+    let matched = false;
+    for (const id of known) {
+      if (!matchesGlob3(id, pattern)) continue;
+      ids.add(id);
+      matched = true;
+    }
+    if (!matched) unmatched.push(index + 1);
+  }
+  return { ids, unmatched };
+}
+function required(tests, changed, rules, always = matchAlways(tests, rules.always).ids) {
   const result = /* @__PURE__ */ new Map();
   for (const { id } of tests) {
     const reasons = [];
     if (changed.has(id)) reasons.push("changed-test");
-    if (rules.always.some((g) => matchesGlob3(id, g))) reasons.push("mandatory");
+    if (always.has(id)) reasons.push("mandatory");
     if (reasons.length) result.set(id, reasons);
   }
   return result;
@@ -21231,13 +21342,14 @@ function propose(tests, mandatory, scores, rules) {
 // src/action.ts
 var outcomes = {
   "force-full": "Full suite explicitly requested.",
-  "untrusted-pr": "Fork or untrusted PR context. Selection disabled.",
+  "untrusted-pr": "Cross-repository PR or unsupported event. Selection disabled.",
   "missing-key": "No scoring provider key supplied.",
   "git-unavailable": "Check the tested revision, event and fetch-depth: 0. Supply base outside PRs.",
   "empty-diff": "No changed paths.",
   "unsafe-change": "Broad, sensitive, oversized or unmapped change. Check test source mappings and path rules.",
   "ambiguous-framework": "Several runners or build products match. Choose framework, working-directory or dotnet-assembly.",
   "unsupported-framework": "No supported runner or compatible discovery interface found. Provide tests-file.",
+  "discovery-environment": "Runner options could change collection. Supply a complete tests-file from the same configuration.",
   "unsafe-filter": "Cannot represent this subset safely for the runner.",
   "ambiguous-xcode": "Specify one Xcode container, scheme and destination or provide tests-file.",
   "discovery-failed": "Check inventory format, path, discovery status and prebuilt test products.",
@@ -21283,7 +21395,7 @@ async function select(config, key, deps = { run, now: Date.now, env: process.env
     const changed = await changes(run2, root, rev, config.fullPaths);
     if (!changed.length) return finish("empty-diff");
     failure = "discovery-failed";
-    const inv = await inventory(config, root, temp, dir, run2);
+    const inv = await inventory(config, root, temp, dir, run2, env);
     const { tests, kind } = inv;
     data.runner = kind;
     data.total = tests.length;
@@ -21291,6 +21403,8 @@ async function select(config, key, deps = { run, now: Date.now, env: process.env
       (t) => t.name.includes(key) || t.id.includes(key) || sensitive(t.name) || sensitive(t.id)
     ))
       return finish("unsafe-change");
+    const always = matchAlways(tests, config.always);
+    data.unmatchedAlways = always.unmatched;
     if (config.min >= tests.length) return finish("minimum-covers-all");
     failure = "unsafe-change";
     if (!config.file && !config.command)
@@ -21304,7 +21418,7 @@ async function select(config, key, deps = { run, now: Date.now, env: process.env
         config.testPaths
       );
     const { mandatory, production } = evidence(changed, tests, config.testPaths);
-    const must = required(tests, mandatory, config);
+    const must = required(tests, mandatory, config, always.ids);
     if (must.size === tests.length) return finish("mandatory-all");
     const state = await context(run2, root, rev, changed, production);
     if (sensitive(JSON.stringify(state)) || state.patch.includes(key) || state.paths.some((path) => path.includes(key)))
@@ -21339,6 +21453,7 @@ async function select(config, key, deps = { run, now: Date.now, env: process.env
       return finish("unsafe-change");
     }
     if (error2 instanceof Ambiguous) return finish("ambiguous-framework");
+    if (error2 instanceof IncompatibleEnvironment) return finish("discovery-environment");
     if (error2 instanceof Unsupported) return finish("unsupported-framework");
     if (error2 instanceof AmbiguousXcode) return finish("ambiguous-xcode");
     if (error2 instanceof ScoringError) {
@@ -21380,6 +21495,7 @@ async function publish(config, dir, d) {
       framework: config.framework,
       runner: d.runner ?? null,
       detail: d.detail ?? null,
+      unmatchedAlways: d.unmatchedAlways ?? null,
       mode: config.mode,
       reason,
       runAll,
@@ -21407,6 +21523,11 @@ async function publish(config, dir, d) {
   const args = selected && d.args?.length ? await atomic(dir, "runner-args.json", `${JSON.stringify(d.args)}
 `) : "";
   const compact = selected ? JSON.stringify(selected) : "";
+  if (d.unmatchedAlways?.length) {
+    warning(
+      `No tests matched ${d.unmatchedAlways.length} always-include rule(s). Check the rule numbers in the private report.`
+    );
+  }
   if (!proposal && reason !== "force-full" || reason === "unsafe-filter")
     warning(`${reason} \u2014 ${outcomes[reason]}`);
   const summary2 = [

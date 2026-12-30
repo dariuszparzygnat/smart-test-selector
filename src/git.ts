@@ -24,8 +24,10 @@ function sha(value: unknown): string {
   return value;
 }
 export async function event(env: NodeJS.ProcessEnv): Promise<PullRequest | undefined> {
-  if (env.GITHUB_EVENT_NAME === "pull_request_target") throw new Untrusted();
-  if (env.GITHUB_EVENT_NAME !== "pull_request") return;
+  const name = env.GITHUB_EVENT_NAME;
+  if (!name && env.GITHUB_ACTIONS !== "true") return; // Local invocation with explicit base.
+  if (name && ["push", "workflow_dispatch", "schedule", "merge_group"].includes(name)) return;
+  if (name !== "pull_request") throw new Untrusted();
   const data = JSON.parse(await readFile(env.GITHUB_EVENT_PATH ?? "", "utf8"));
   const pr = data?.pull_request;
   const source = pr?.head?.repo;
@@ -33,9 +35,10 @@ export async function event(env: NodeJS.ProcessEnv): Promise<PullRequest | undef
   if (
     !source ||
     !target ||
-    source.fork !== false ||
+    typeof target.full_name !== "string" ||
     !target.full_name ||
     source.full_name !== target.full_name ||
+    (source.id !== undefined && target.id !== undefined && source.id !== target.id) ||
     (env.GITHUB_REPOSITORY && env.GITHUB_REPOSITORY !== target.full_name)
   )
     throw new Untrusted();
@@ -126,7 +129,7 @@ function broad(path: string) {
     /(^|\/)(?:\.|__?(?:mocks|snapshots|fixtures)__?|node_modules|pods|vendor|build|dist|generated|coverage|scripts?|ci|fastlane|support|sharedtests?|test(?:helpers?|support|utils?|data|resources)|fixtures?|snapshots?|mocks?)(?:\/|$)/i.test(
       path,
     ) ||
-    /(?:^|\/)(?:build\.rs|settings\.gradle\.kts|.*\.csproj|assemblyinfo\.cs|.*\.d\.ts)$/i.test(
+    /(?:^|\/)(?:build\.rs|settings\.gradle\.kts|.*\.csproj|assemblyinfo\.cs|.*\.d\.ts|(?:vitest\.workspace|jest\.preset|karma\.conf|gulpfile)(?:\.babel)?\.[cm]?[jt]s|noxfile\.py)$/i.test(
       path,
     ) ||
     /(?:^|\/)\./.test(path) ||
@@ -140,11 +143,15 @@ function broad(path: string) {
 }
 export function looksLikeTest(path: string) {
   return path.split("/").some((part) => {
-    const stem = part.split(".")[0] ?? "";
     return (
       /(?:^|[._-])(?:__)?(?:tests?|specs?|testcases?|e2e)(?:__)?(?:[._-]|$)/i.test(part) ||
-      /(?:Tests?|TestCases?|Specs?|E2E)$/.test(stem) ||
-      /^(?:Tests?|Spec|E2E)(?=[A-Z0-9])/.test(stem)
+      part
+        .split(".")
+        .some(
+          (stem) =>
+            /(?:Tests?|TestCases?|Specs?|E2E)$/.test(stem) ||
+            /^(?:Tests?|Spec|E2E)(?=[A-Z0-9])/.test(stem),
+        )
     );
   });
 }
@@ -163,13 +170,12 @@ export function evidence(changed: Change[], tests: TestCase[], testPaths: string
   const mandatory = new Set<string>();
   const production: string[] = [];
   for (const { paths, status } of changed) {
-    if (paths.some((p) => testFile(p) || index.has(p))) {
+    // A runner can collect doctests or inline tests from production files.
+    // A source mapping alone cannot justify withholding the production diff.
+    if (paths.some((p) => index.has(p) && !testFile(p))) throw new UnsafeChange("mixed-source");
+    if (paths.some(testFile)) {
       const ids = index.get(paths.at(-1) ?? "");
-      if (
-        status === "D" ||
-        !ids ||
-        (status === "R" && !testFile(paths[0] ?? "") && !index.has(paths[0] ?? ""))
-      )
+      if (status === "D" || !ids || (status === "R" && !testFile(paths[0] ?? "")))
         throw new UnsafeChange("unmapped-test");
       for (const id of ids) mandatory.add(id);
     } else production.push(...paths);
@@ -183,7 +189,7 @@ export function evidence(changed: Change[], tests: TestCase[], testPaths: string
 }
 
 export function sensitive(text: string) {
-  return /-----BEGIN [\w ]*PRIVATE KEY|(?:password|passwd|secret|api[_-]?key|access[_-]?token|authorization|client[_-]?key)\s*['"]?\s*[:=]\s*['"]?\S|bearer\s+[a-z0-9._-]+|gh[pousr]_[\w]{15,}|github_pat_|AKIA[A-Z0-9]{16}|sk-[a-z0-9_-]{16,}/i.test(
+  return /-----BEGIN [\w ]*PRIVATE KEY|(?:password|passwd|secret|api[_-]?key|access[_-]?token|authorization|client[_-]?key)\s*['"]?\s*(?:=|:(?!:))\s*['"]?\S|bearer\s+[a-z0-9._-]+|gh[pousr]_[\w]{15,}|github_pat_|AKIA[A-Z0-9]{16}|sk-[a-z0-9_-]{16,}/i.test(
     text,
   );
 }
@@ -200,7 +206,7 @@ export async function context(
   // Check for embedded tests and generated sources even when the changed
   // hunk only contains an assertion or a string literal.
   const markers =
-    "^[[:space:]]*(#\\[.*(test|bench)|mod tests[[:space:]]*\\{|@(Test|Suite|ParameterizedTest|RepeatedTest|Theory|RunWith|org[.]junit[.])|(async[[:space:]]+)?def test_|(describe|it|test)\\(|\\[(Fact|Test|Theory))|XCTestCase|@generated|auto-generated|Code generated .* DO NOT EDIT";
+    "^[[:space:]]*(#\\[.*(test|bench)|mod tests[[:space:]]*\\{|@(Test|Suite|ParameterizedTest|RepeatedTest|Theory|RunWith|org[.]junit[.])|(async[[:space:]]+)?def test_|(describe|it|test)\\(|\\[(Fact|Test|Theory))|^[[:space:]]*>>>[[:space:]]|import[.]meta[.]vitest|XCTestCase|@generated|auto-generated|Code generated .* DO NOT EDIT";
   const mixed = await run(
     "git",
     [

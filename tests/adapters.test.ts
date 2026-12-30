@@ -493,3 +493,84 @@ test("Jest accepts omitted wouldRun only for pending and todo assertions", async
   await assert.rejects(collect({ status: "passed", fullName: "unknown" }));
   await assert.rejects(collect({ status: "pending", wouldRun: true, fullName: "contradiction" }));
 });
+test("Jest file exports use exact paths and refuse mixed formats or outside files", async (t) => {
+  const { write, root, temp } = fixture(t);
+  const load = (ids: string[]) => {
+    write("ids.json", JSON.stringify(ids));
+    return inventory(
+      config({ framework: "jest", "tests-file": "ids.json" }),
+      root,
+      temp,
+      temp,
+      async () => assert.fail(),
+    );
+  };
+  write("tests/a.test.ts", "");
+  write("tests/b.test.cjs", "");
+  const ids = [join(root, "tests/a.test.ts"), "tests/b.test.cjs"];
+  const inv = await load(ids);
+  assert.equal(inv.kind, "jest-files");
+  assert.deepEqual(
+    inv.tests.map((test) => test.sourcePath),
+    ["tests/a.test.ts", "tests/b.test.cjs"],
+  );
+  assert.deepEqual(filterArgs(inv.kind, ids, ""), ["--runTestsByPath", ...ids]);
+  assert.equal((await load(["checkout adds", "checkout removes"])).kind, "jest");
+  await assert.rejects(load(["../other.test.js"]));
+  await assert.rejects(load([...ids, "checkout adds"]));
+});
+
+test("actor suites and inherited copies prevent incomplete class mappings", async (t) => {
+  const { root, write, commit } = fixture(t);
+  const path = "Tests/CartTests.swift",
+    cs = "Tests/BasketTests.cs";
+  write(
+    path,
+    "@Suite struct CartTests { @Test func opens() {} }\n@Suite actor Extra { @Test func other() {} }",
+  );
+  write(cs, "class BasketTests { [Fact] public void Opens() {} }");
+  write("Tests/Child.cs", "class OtherTests :\n  Probe.BasketTests {}");
+  const verify = async (file: string, kind: Inventory["kind"], ids: string[], head: string) => {
+    const inv = { kind, tests: normalize(JSON.stringify(ids)) };
+    const changed = [{ paths: [file], status: "M" }];
+    await mapSources(inv, changed, run, root, ".", head);
+    assert.throws(() => evidence(changed, inv.tests));
+  };
+  const head = commit();
+  await verify(path, "xcode", ["App/CartTests/opens()", "App/Extra/other()"], head);
+  await verify(cs, "vstest", ["Probe.BasketTests.Opens", "Probe.OtherTests.Opens"], head);
+  write(path, "class CartTests: XCTestCase { func testOpens() {} }");
+  write("Tests/Other.swift", "class DerivedTests: CartTests {}");
+  await verify(
+    path,
+    "xcode",
+    ["App/CartTests/testOpens()", "App/DerivedTests/testOpens()"],
+    commit(),
+  );
+});
+test("unsafe runner overrides force fallback before discovery", async (t) => {
+  const { root, temp } = fixture(t);
+  for (const [framework, key] of [
+    ["go", "GOFLAGS"],
+    ["rust", "RUSTFLAGS"],
+    ["pytest", "PYTEST_ADDOPTS"],
+    ["rust", "CARGO_ENCODED_RUSTFLAGS"],
+  ] as const) {
+    let calls = 0;
+    await assert.rejects(
+      inventory(
+        config({ framework }),
+        root,
+        temp,
+        temp,
+        async () => {
+          calls++;
+          return "";
+        },
+        { [key]: "flags" },
+      ),
+      Unsupported,
+    );
+    assert.equal(calls, 0);
+  }
+});

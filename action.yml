@@ -60,7 +60,7 @@ inputs:
     description: Minimum number of ranked tests
     default: '10'
   always-include:
-    description: One mandatory test ID glob per line
+    description: One mandatory exact test ID or glob per line
   test-paths:
     description: Extra repository path globs for test code, one per line
   force-full-paths:

@@ -1,12 +1,21 @@
 import { isAbsolute, resolve } from "node:path";
 import type { Config } from "./config.ts";
-import { type Run, inside, maxInventory, readBounded, workingDir } from "./runtime.ts";
+import {
+  type Run,
+  incompatibleOptions,
+  inside,
+  maxInventory,
+  readBounded,
+  workingDir,
+} from "./runtime.ts";
 import { adapterFor } from "./adapters/index.ts";
-import type { Inventory } from "./adapters/types.ts";
-import { invalid, normalize } from "./inventory.ts";
+import { type Inventory, posixRelative, Unsupported } from "./adapters/types.ts";
+import { invalid, normalize, validPath } from "./inventory.ts";
 
 export { normalize, type TestCase } from "./inventory.ts";
 export { AmbiguousXcode, xcodeArgs } from "./adapters/xcode.ts";
+
+export class IncompatibleEnvironment extends Unsupported {}
 
 export function customShell(command: string, platform = process.platform): [string, string[]] {
   if (platform === "win32")
@@ -31,6 +40,7 @@ export async function inventory(
   temp: string,
   dir: string,
   execute: Run,
+  env: NodeJS.ProcessEnv = process.env,
 ): Promise<Inventory> {
   const cwd = await workingDir(root, config.workingDirectory);
   if (config.file) {
@@ -39,6 +49,32 @@ export async function inventory(
     const tests = normalize(
       await readBounded(path, maxInventory, isAbsolute(config.file) ? [temp] : [root]),
     );
+    if (config.framework === "jest") {
+      // Jest --listTests exports paths, whereas --collectTests exports full
+      // names. Never feed filenames to --testNamePattern or mix the formats.
+      const files = tests.filter(({ id }) => /\.[cm]?[jt]sx?$/i.test(id));
+      if (files.length) {
+        if (files.length !== tests.length) invalid();
+        const seen = new Set<string>();
+        for (const test of files) {
+          const absolute = resolve(cwd, test.id);
+          const local = posixRelative(cwd, absolute);
+          const sourcePath = posixRelative(root, absolute);
+          if (
+            !validPath(local) ||
+            !validPath(sourcePath) ||
+            seen.has(local) ||
+            (test.sourcePath && test.sourcePath !== sourcePath)
+          )
+            invalid();
+          seen.add(local);
+          test.sourcePath = sourcePath;
+          if (test.name === test.id) test.name = sourcePath;
+        }
+        return { kind: "jest-files", tests };
+      }
+      if (tests.some(({ id }) => /[\\/]/.test(id))) invalid();
+    }
     // A file can contain arbitrary native IDs. Only apply a known filter when explicitly requested.
     const kind =
       config.framework === "auto" || config.framework === "custom" || config.framework === "dotnet"
@@ -47,6 +83,7 @@ export async function inventory(
     return { kind: kind as Inventory["kind"], tests };
   }
   if (config.command) {
+    if (incompatibleOptions("custom", env, config.extraEnv)) throw new IncompatibleEnvironment();
     const [shell, args] = customShell(config.command);
     return {
       kind: "custom",
@@ -59,6 +96,7 @@ export async function inventory(
     };
   }
   const adapter = await adapterFor(config, cwd);
+  if (incompatibleOptions(adapter.id, env, config.extraEnv)) throw new IncompatibleEnvironment();
   const deadline = Date.now() + config.timeoutMs;
   const run: Run = (program, args, path, limit) => {
     const left = deadline - Date.now();

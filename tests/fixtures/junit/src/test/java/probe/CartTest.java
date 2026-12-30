@@ -10,7 +10,9 @@ class CartTest {
     void addItem(int count) {}
 }
 
-class CartTestLater {
+class Support {}
+
+class CartTestLater extends Support {
     @Test
     void deferItem() {}
 }

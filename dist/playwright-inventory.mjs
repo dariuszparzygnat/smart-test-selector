@@ -17,7 +17,7 @@ export default class Inventory {
         if (posix(spec) !== file) throw new Error("Unaddressable Playwright test location");
         const parts = [...(project ? [`[${project}]`] : []), file, ...titles];
         if (
-          parts.some((part) => !part || /[›>\r\n]/.test(part) || part.trim() !== part) ||
+          parts.some((part) => !part || /[›\r\n]/.test(part) || part.trim() !== part) ||
           /[[\]]/.test(project) ||
           /^[#[]/.test(file)
         ) {
@@ -25,7 +25,7 @@ export default class Inventory {
         }
         return {
           id: parts.join(" › "),
-          sourcePath: posix(relative(process.cwd(), test.location.file)),
+          sourcePath: posix(relative(process.cwd(), join(config.rootDir, spec))),
         };
       });
   }

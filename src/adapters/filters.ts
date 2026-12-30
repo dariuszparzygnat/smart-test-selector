@@ -6,7 +6,12 @@ import type { FilterKind } from "./types.ts";
 export function filterArgs(kind: FilterKind, ids: string[], selectedFile: string): string[] {
   if (
     ["e2e", "vitest"].includes(kind) &&
-    ids.some((id) => /^[-@]|[?*[\]{}!]/.test(id) || !/^([^:]+):[1-9]\d*$/.test(id))
+    ids.some(
+      (id) =>
+        /^[-@]|[?*{}!]/.test(id) ||
+        (kind === "e2e" && /[[\]]/.test(id)) ||
+        !/^([^:]+):[1-9]\d*$/.test(id),
+    )
   )
     throw new Error("Unsafe location filter");
   if (["rust", "mtp", "pytest"].includes(kind) && ids.some((id) => /^[-@]/.test(id)))
@@ -25,9 +30,7 @@ export function filterArgs(kind: FilterKind, ids: string[], selectedFile: string
       if (ids.some((id) => /[%"'\\]|^\s|\s$/.test(id)))
         throw new Error("Ambiguous VSTest identifier");
       const expr = ids
-        .map(
-          (id) => `FullyQualifiedName=${id.replace(/[()&|=!~]/g, "\\$&").replaceAll(",", "%2C")}`,
-        )
+        .map((id) => `FullyQualifiedName=${id.replace(/[()&|=!~]/g, "\\$&")}`)
         .join("|");
       return [`--TestCaseFilter:${expr}`];
     }
