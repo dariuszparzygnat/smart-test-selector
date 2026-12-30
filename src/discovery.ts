@@ -10,6 +10,7 @@ import {
   workingDir,
 } from "./runtime.ts";
 import { adapterFor } from "./adapters/index.ts";
+import { compatibleGoToolchain } from "./adapters/go.ts";
 import { playwrightExport } from "./adapters/javascript.ts";
 import { checkPytestRoots } from "./adapters/pytest.ts";
 import { type Inventory, posixRelative, Unsupported } from "./adapters/types.ts";
@@ -136,6 +137,12 @@ export async function inventory(
       remaining -= Math.max(0, Date.now() - start);
     }
   };
+  if (
+    adapter.id === "go" &&
+    env.GOTOOLCHAIN !== "local" &&
+    !(await compatibleGoToolchain(run, cwd))
+  )
+    throw new IncompatibleEnvironment();
   return adapter.list({ config, cwd, dir, root, run });
 }
 export async function discover(...args: Parameters<typeof inventory>) {

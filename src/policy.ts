@@ -41,8 +41,8 @@ export function matchAlways(tests: TestCase[], patterns: string[], kind?: Filter
     }
     // Playwright's project is a separate field. Keep ** at the start
     // of a file pattern so it can match zero or more directories.
-    const prefix =
-      !kind || kind === "playwright" || kind === "custom" ? pattern.match(projectPrefix) : null;
+    const projects = !kind || kind === "playwright" || kind === "custom";
+    const prefix = projects ? pattern.match(projectPrefix) : null;
     const project = prefix?.[1] ? compileGlob(prefix[1].replaceAll("/", "\0")) : undefined;
     const rest = pattern.slice(prefix?.[0].length ?? 0);
     // A wildcard immediately followed by '(' starts an extglob in Node.
@@ -69,6 +69,8 @@ export function matchAlways(tests: TestCase[], patterns: string[], kind?: Filter
           const part = id.match(projectPrefix);
           if (!part?.[1] || !project(part[1].replaceAll("/", "\0"))) continue;
           value = id.slice(part[0].length);
+        } else if (projects && glob.startsWith("**/")) {
+          value = id.replace(projectPrefix, "");
         }
         if (!rawPattern(value) && !titlePattern(titleGlob(value, plainTitle))) continue;
         ids.add(id);

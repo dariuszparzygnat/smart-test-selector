@@ -93,6 +93,24 @@ function setup(t: TestContext, testPath = "Tests/SmokeTests.py") {
   }
   return { invoke, base, head, temp, root, inventory };
 }
+test("the bundled Xcode selector rejects a raw slash only when it would emit that filter", (t) => {
+  const { invoke, inventory } = setup(t);
+  const raw = "AppTests/Cart/`loads /items`()";
+  writeFileSync(
+    inventory,
+    JSON.stringify([A, B, { id: C, sourcePath: "Tests/SmokeTests.py" }, raw]),
+  );
+  const inputs = { ...optedIn, INPUT_MODE: "select", INPUT_FRAMEWORK: "xcode" };
+  const safe = invoke(inputs);
+  assert.equal(safe.get("reason"), "subset");
+  assert.deepEqual(
+    JSON.parse(read(safe.get("runner-args-file"))),
+    [A, B, C].map((id) => `-only-testing:${id}`),
+  );
+  const unsafe = invoke({ ...inputs, SCORES: JSON.stringify({ [raw]: 0.99, [A]: 0.9 }) });
+  assert.equal(unsafe.get("reason"), "unsafe-filter");
+  assert.equal(unsafe.get("run-all"), "true");
+});
 test("bundled shadow and select with the actual Xcode consumer step and an external stub", (t) => {
   const { invoke, base, head, temp, root } = setup(t);
   const bin = join(temp, "bin");

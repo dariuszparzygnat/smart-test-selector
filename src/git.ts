@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { pathRule } from "./globs.ts";
+import { pytestConfigs } from "./adapters/pytest.ts";
 import type { Config } from "./config.ts";
 import { type TestCase, validPath } from "./inventory.ts";
 import { type Run, nonPrEvents } from "./runtime.ts";
@@ -152,9 +153,16 @@ export async function unmatchedPaths(run: Run, root: string, changed: Change[], 
   const tests = missing(config.testPaths);
   const full = missing(config.fullPaths);
   if (!tests.length && !full.length) return;
-  const tracked = (
-    await run("git", ["ls-files", "--cached", "-z"], root, 8 * 1024 * 1024, 10_000)
-  ).split("\0");
+  let tracked: string[];
+  try {
+    tracked = (
+      await run("git", ["ls-files", "--cached", "-z"], root, 8 * 1024 * 1024, 10_000)
+    ).split("\0");
+  } catch {
+    // Listing the entire index is optional and can exceed the output cap.
+    // Enforcement uses the separately validated diff, never this listing.
+    return;
+  }
   tracked.pop();
   const unmatched = (rules: typeof tests) =>
     rules.filter(({ match }) => !tracked.some(match)).map(({ index }) => index);
@@ -357,14 +365,45 @@ async function checkTestReferences(run: Run, root: string, head: string, paths: 
   }
 }
 
+// Flat Xcode enumeration includes tests disabled by Swift Testing traits.
+// Check the whole checkout, including suites outside working-directory.
+export async function checkSwiftTraits(run: Run, root: string, head: string) {
+  const hits = await run(
+    "git",
+    [
+      "--no-literal-pathspecs",
+      "grep",
+      "--no-textconv",
+      "-a",
+      "-l",
+      "-z",
+      "-E",
+      "--all-match",
+      "-e",
+      "@(Testing[.])?(Test|Suite)([^[:alnum:]_]|$)|import[[:space:]]+Testing",
+      "-e",
+      "[.][[:space:]]*(disabled|enabled)([^[:alnum:]_]|$)",
+      head,
+      "--",
+      ":(icase)*.swift",
+    ],
+    root,
+    128 * 1024,
+    10_000,
+    { allowNoMatch: true },
+  );
+  if (hits) throw new UnsafeChange("conditional-tests");
+}
+
 // Match settings and module names in the same config, including multiline
 // lists. Never evaluate project config or read matching lines.
 async function checkSetupSources(run: Run, root: string, head: string, paths: string[]) {
-  for (const { extension, entry, setting, configs } of [
+  for (const { extension, entry, setting, configs, attachedOption } of [
     {
       extension: /\.[cm]?[jt]sx?$/i,
       entry: "index",
-      setting: "setupFiles(AfterEnv)?|globalSetup|globalTeardown",
+      setting:
+        "(^|[^[:alnum:]_-])(setupFiles(AfterEnv)?|globalSetup|globalTeardown|testEnvironment|environment|transform|resolver)([^[:alnum:]_-]|$)",
       configs: [
         "package.json",
         "*/package.json",
@@ -382,6 +421,13 @@ async function checkSetupSources(run: Run, root: string, head: string, paths: st
       setting: "pytest_plugins",
       configs: ["conftest.py", "*/conftest.py"],
     },
+    {
+      extension: /\.py$/i,
+      entry: "__init__",
+      setting: "(^|[^[:alnum:]_])-p",
+      attachedOption: "-p",
+      configs: pytestConfigs.flatMap((name) => [name, `*/${name}`]),
+    },
   ]) {
     const names = new Set<string>();
     for (const path of paths) {
@@ -395,6 +441,8 @@ async function checkSetupSources(run: Run, root: string, head: string, paths: st
     }
     if (!names.size) continue;
     const pattern = [...names].map((name) => name.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&")).join("|");
+    // pytest accepts both '-p plugin' and '-pplugin'.
+    const boundary = attachedOption ? `(^|[^[:alnum:]_]|${attachedOption})` : "(^|[^[:alnum:]_])";
     const setup = await run(
       "git",
       [
@@ -408,7 +456,7 @@ async function checkSetupSources(run: Run, root: string, head: string, paths: st
         "-e",
         setting,
         "-e",
-        `(^|[^[:alnum:]_])(${pattern})([^[:alnum:]_]|$)`,
+        `${boundary}(${pattern})([^[:alnum:]_]|$)`,
         head,
         "--",
         ...configs,

@@ -62,6 +62,11 @@ export function filterArgs(
       if (ids.some((id) => !javaName.test(id))) throw new Error("Unsafe JUnit class");
       return ids.map((id) => `--select-class=${id}`);
     case "xcode":
+      // Xcode treats slashes as hierarchy separators even inside a Swift
+      // raw identifier. It can accept the filter and run zero tests.
+      for (const id of ids)
+        for (const [name] of id.matchAll(/`[^`]*`/g))
+          if (name.includes("/")) throw new Error("Ambiguous Xcode identifier");
       return ids.map((id) => `-only-testing:${id}`);
     case "vstest": {
       // VSTest parses an expression, not a series of literal command arguments.

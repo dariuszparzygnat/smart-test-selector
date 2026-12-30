@@ -22832,7 +22832,7 @@ function providerFor(id) {
 }
 
 // src/adapters/index.ts
-import { readdir as readdir4 } from "node:fs/promises";
+import { readdir as readdir5 } from "node:fs/promises";
 import { join as join7 } from "node:path";
 
 // src/adapters/types.ts
@@ -23165,7 +23165,7 @@ var dotnet = {
 // src/adapters/pytest.ts
 import { existsSync as existsSync2 } from "node:fs";
 import { join as join4, resolve as resolve3 } from "node:path";
-var configs = [
+var pytestConfigs = [
   "pytest.toml",
   ".pytest.toml",
   "pytest.ini",
@@ -23185,7 +23185,7 @@ function checkPytestRoots(tests, cwd) {
       const directory = parts.join("/");
       if (visited.has(directory)) break;
       visited.add(directory);
-      if ([...configs, "setup.py"].some((name) => existsSync2(join4(cwd, directory, name))))
+      if ([...pytestConfigs, "setup.py"].some((name) => existsSync2(join4(cwd, directory, name))))
         invalid();
     }
   }
@@ -23205,7 +23205,8 @@ var pytest = {
     );
     if (!record(data) || !Array.isArray(data.tests)) invalid();
     const config2 = data.config;
-    if (config2 !== null && (typeof config2 !== "string" || !configs.includes(config2))) invalid();
+    if (config2 !== null && (typeof config2 !== "string" || !pytestConfigs.includes(config2)))
+      invalid();
     const rows = normalize(JSON.stringify(data.tests), false, "collection");
     if (!config2) checkPytestRoots(rows, cwd);
     if (!Array.isArray(data.skippedSources)) invalid();
@@ -23502,6 +23503,19 @@ var playwright = {
 
 // src/adapters/go.ts
 var goName = new RegExp("^(Test|Example|Fuzz)(?!\\p{Ll})[\\p{L}\\p{N}_]*$", "u");
+async function compatibleGoToolchain(run2, cwd) {
+  const env = JSON.parse(await run2("go", ["env", "-json", "GOVERSION", "GOWORK"], cwd));
+  if (!record(env) || typeof env.GOVERSION !== "string" || typeof env.GOWORK !== "string")
+    invalid();
+  const command = env.GOWORK && env.GOWORK !== "off" ? "work" : "mod";
+  const file = JSON.parse(await run2("go", [command, "edit", "-json"], cwd));
+  if (!record(file)) invalid();
+  const requested = file.Toolchain;
+  if (requested === void 0 || requested === "default" || requested === env.GOVERSION)
+    return true;
+  const release = /^go\d+\.\d+\.\d+$/;
+  return typeof requested === "string" && release.test(requested) && release.test(env.GOVERSION) && requested.localeCompare(env.GOVERSION, "en", { numeric: true }) < 0;
+}
 function listing(raw) {
   const pending = /* @__PURE__ */ new Set();
   const packages = /* @__PURE__ */ new Set();
@@ -23560,18 +23574,22 @@ var go = {
 };
 
 // src/adapters/junit.ts
-import { realpath as realpath3, stat as stat4 } from "node:fs/promises";
+import { readdir as readdir4, realpath as realpath3, stat as stat4 } from "node:fs/promises";
 import { delimiter as delimiter2, join as join6, resolve as resolve5 } from "node:path";
 var junit = {
   id: "junit",
   detect: ({ files }) => files.some((f2) => ["pom.xml", "build.gradle", "build.gradle.kts"].includes(f2)),
   async list({ config: config2, cwd, run: run2 }) {
     const paths = [];
-    for (const path of [
-      "target/test-classes",
-      "build/classes/java/test",
-      "build/classes/kotlin/test"
-    ]) {
+    const candidates = ["target/test-classes"];
+    try {
+      for (const entry of await readdir4(join6(cwd, "build/classes"), { withFileTypes: true }))
+        if (entry.isDirectory() || entry.isSymbolicLink())
+          candidates.push(`build/classes/${entry.name}/test`);
+    } catch (error2) {
+      if (!record(error2) || error2.code !== "ENOENT") throw error2;
+    }
+    for (const path of candidates) {
       try {
         if ((await stat4(join6(cwd, path))).isDirectory()) paths.push(path);
       } catch (error2) {
@@ -23704,7 +23722,7 @@ var rust = {
 var adapters = [xcode, dotnet, pytest, vitest, jest, playwright, e2e, rust, go, junit];
 var frameworks = ["auto", "custom", ...adapters.map((a2) => a2.id)];
 async function inspect(cwd) {
-  const files = await readdir4(cwd);
+  const files = await readdir5(cwd);
   const read = (name) => readBounded(join7(cwd, name), 512 * 1024, [cwd]);
   const packages = /* @__PURE__ */ new Set();
   if (files.includes("package.json")) {
@@ -23724,8 +23742,8 @@ async function inspect(cwd) {
   )) {
     if (/\bpytest\b/.test((await read(name)).replace(/#.*$/gm, ""))) python = true;
   }
-  if (!python && files.includes("tests") && (await readdir4(cwd, { withFileTypes: true })).some((f2) => f2.name === "tests" && f2.isDirectory())) {
-    python = (await readdir4(join7(cwd, "tests"))).some(
+  if (!python && files.includes("tests") && (await readdir5(cwd, { withFileTypes: true })).some((f2) => f2.name === "tests" && f2.isDirectory())) {
+    python = (await readdir5(join7(cwd, "tests"))).some(
       (f2) => /^(?:test_.*|.*_test|conftest)\.py$/.test(f2)
     );
   }
@@ -24003,6 +24021,8 @@ async function inventory(config2, root, temp, dir, execute, env = process.env) {
       remaining -= Math.max(0, Date.now() - start);
     }
   };
+  if (adapter.id === "go" && env.GOTOOLCHAIN !== "local" && !await compatibleGoToolchain(run2, cwd))
+    throw new IncompatibleEnvironment();
   return adapter.list({ config: config2, cwd, dir, root, run: run2 });
 }
 
@@ -31851,11 +31871,18 @@ function basicCredentials(text) {
 }
 function credentialAssignment(text) {
   const assignment = /['"]?\s*(?:\]\s*)?(?:(?:=|:(?!:|(?:[a-z_]\w*:){0,16}\)))\s*\S|[(,]\s*['"\x60][^'"\x60\r\n])/iy;
-  const keyword = /(?:password|passwd|passphrase|(?:^|[_-])(?:pass|pwd)|secret(?:[_-]?(?:access[_-]?)?key(?:[_-]?base)?)?|(?:api|account|client|private)[_-]?key|token|authorization)(?=[_-]|$)/i;
   for (const match of text.matchAll(/[a-z0-9_-]+/gi)) {
-    if (!keyword.test(match[0])) continue;
     assignment.lastIndex = match.index + match[0].length;
-    if (assignment.test(text)) return true;
+    if (!assignment.test(text)) continue;
+    if (credentialName(match[0])) return true;
+  }
+  return false;
+}
+function credentialName(name) {
+  const keyword = /password|passwd|passphrase|(?:^|[_-])(?:pass|pwd)|secret(?:[_-]?(?:access[_-]?)?key(?:[_-]?base)?)?|(?:api|access|account|client|private)[_-]?key|token|authorization/gi;
+  for (const match of name.matchAll(keyword)) {
+    const next = name[match.index + match[0].length];
+    if (!next || /[A-Z0-9_-]/.test(next)) return true;
   }
   return false;
 }
@@ -31989,7 +32016,12 @@ async function unmatchedPaths(run2, root, changed, config2) {
   const tests = missing(config2.testPaths);
   const full = missing(config2.fullPaths);
   if (!tests.length && !full.length) return;
-  const tracked = (await run2("git", ["ls-files", "--cached", "-z"], root, 8 * 1024 * 1024, 1e4)).split("\0");
+  let tracked;
+  try {
+    tracked = (await run2("git", ["ls-files", "--cached", "-z"], root, 8 * 1024 * 1024, 1e4)).split("\0");
+  } catch {
+    return;
+  }
   tracked.pop();
   const unmatched = (rules) => rules.filter(({ match }) => !tracked.some(match)).map(({ index }) => index);
   return { "test-paths": unmatched(tests), "force-full-paths": unmatched(full) };
@@ -32145,12 +32177,39 @@ async function checkTestReferences(run2, root, head, paths) {
       throw new UnsafeChange("shared-test-module");
   }
 }
+async function checkSwiftTraits(run2, root, head) {
+  const hits = await run2(
+    "git",
+    [
+      "--no-literal-pathspecs",
+      "grep",
+      "--no-textconv",
+      "-a",
+      "-l",
+      "-z",
+      "-E",
+      "--all-match",
+      "-e",
+      "@(Testing[.])?(Test|Suite)([^[:alnum:]_]|$)|import[[:space:]]+Testing",
+      "-e",
+      "[.][[:space:]]*(disabled|enabled)([^[:alnum:]_]|$)",
+      head,
+      "--",
+      ":(icase)*.swift"
+    ],
+    root,
+    128 * 1024,
+    1e4,
+    { allowNoMatch: true }
+  );
+  if (hits) throw new UnsafeChange("conditional-tests");
+}
 async function checkSetupSources(run2, root, head, paths) {
-  for (const { extension, entry, setting, configs: configs2 } of [
+  for (const { extension, entry, setting, configs, attachedOption } of [
     {
       extension: /\.[cm]?[jt]sx?$/i,
       entry: "index",
-      setting: "setupFiles(AfterEnv)?|globalSetup|globalTeardown",
+      setting: "(^|[^[:alnum:]_-])(setupFiles(AfterEnv)?|globalSetup|globalTeardown|testEnvironment|environment|transform|resolver)([^[:alnum:]_-]|$)",
       configs: [
         "package.json",
         "*/package.json",
@@ -32167,6 +32226,13 @@ async function checkSetupSources(run2, root, head, paths) {
       entry: "__init__",
       setting: "pytest_plugins",
       configs: ["conftest.py", "*/conftest.py"]
+    },
+    {
+      extension: /\.py$/i,
+      entry: "__init__",
+      setting: "(^|[^[:alnum:]_])-p",
+      attachedOption: "-p",
+      configs: pytestConfigs.flatMap((name) => [name, `*/${name}`])
     }
   ]) {
     const names = /* @__PURE__ */ new Set();
@@ -32181,6 +32247,7 @@ async function checkSetupSources(run2, root, head, paths) {
     }
     if (!names.size) continue;
     const pattern = [...names].map((name) => name.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&")).join("|");
+    const boundary = attachedOption ? `(^|[^[:alnum:]_]|${attachedOption})` : "(^|[^[:alnum:]_])";
     const setup = await run2(
       "git",
       [
@@ -32194,10 +32261,10 @@ async function checkSetupSources(run2, root, head, paths) {
         "-e",
         setting,
         "-e",
-        `(^|[^[:alnum:]_])(${pattern})([^[:alnum:]_]|$)`,
+        `${boundary}(${pattern})([^[:alnum:]_]|$)`,
         head,
         "--",
-        ...configs2
+        ...configs
       ],
       root,
       128 * 1024,
@@ -32299,6 +32366,9 @@ function filterArgs(kind, ids, selectedFile, vitestWholeFiles) {
       if (ids.some((id) => !javaName.test(id))) throw new Error("Unsafe JUnit class");
       return ids.map((id) => `--select-class=${id}`);
     case "xcode":
+      for (const id of ids)
+        for (const [name] of id.matchAll(/`[^`]*`/g))
+          if (name.includes("/")) throw new Error("Ambiguous Xcode identifier");
       return ids.map((id) => `-only-testing:${id}`);
     case "vstest": {
       if (ids.some((id) => /[%"'\\&|=!~\s]/.test(id)))
@@ -32354,7 +32424,8 @@ function matchAlways(tests, patterns, kind) {
       ids.add(pattern);
       continue;
     }
-    const prefix = !kind || kind === "playwright" || kind === "custom" ? pattern.match(projectPrefix) : null;
+    const projects = !kind || kind === "playwright" || kind === "custom";
+    const prefix = projects ? pattern.match(projectPrefix) : null;
     const project = prefix?.[1] ? glob(prefix[1].replaceAll("/", "\0")) : void 0;
     const rest = pattern.slice(prefix?.[0].length ?? 0);
     const glob2 = rest.replace(/\(([^()/]*:|)\)$/, "[(]$1[)]");
@@ -32371,6 +32442,8 @@ function matchAlways(tests, patterns, kind) {
           const part = id.match(projectPrefix);
           if (!part?.[1] || !project(part[1].replaceAll("/", "\0"))) continue;
           value = id.slice(part[0].length);
+        } else if (projects && glob2.startsWith("**/")) {
+          value = id.replace(projectPrefix, "");
         }
         if (!rawPattern(value) && !titlePattern(titleGlob(value, plainTitle))) continue;
         ids.add(id);
@@ -32523,6 +32596,7 @@ async function select(config2, key, deps = { run, now: Date.now, env: process.en
     const { mandatory, production } = evidence(changed, tests, config2.testPaths);
     const must = required(tests, mandatory, config2, always.ids);
     if (must.size === tests.length) return finish("mandatory-all");
+    if (kind === "xcode") await checkSwiftTraits(run2, root, rev.head);
     const state = await context(run2, root, rev, changed, production);
     await checkCheckout(run2, root, rev.head);
     if (state.patch.includes(key) || state.paths.some((path) => path.includes(key)) || await containsSecret([

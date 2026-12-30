@@ -32,12 +32,22 @@ function credentialAssignment(text: string) {
   // Swift selectors such as login(token:password:) have no argument values.
   const assignment =
     /['"]?\s*(?:\]\s*)?(?:(?:=|:(?!:|(?:[a-z_]\w*:){0,16}\)))\s*\S|[(,]\s*['"\x60][^'"\x60\r\n])/iy;
-  const keyword =
-    /(?:password|passwd|passphrase|(?:^|[_-])(?:pass|pwd)|secret(?:[_-]?(?:access[_-]?)?key(?:[_-]?base)?)?|(?:api|account|client|private)[_-]?key|token|authorization)(?=[_-]|$)/i;
   for (const match of text.matchAll(/[a-z0-9_-]+/gi)) {
-    if (!keyword.test(match[0])) continue;
     assignment.lastIndex = match.index + match[0].length;
-    if (assignment.test(text)) return true;
+    if (!assignment.test(text)) continue;
+    if (credentialName(match[0])) return true;
+  }
+  return false;
+}
+
+function credentialName(name: string) {
+  const keyword =
+    /password|passwd|passphrase|(?:^|[_-])(?:pass|pwd)|secret(?:[_-]?(?:access[_-]?)?key(?:[_-]?base)?)?|(?:api|access|account|client|private)[_-]?key|token|authorization/gi;
+  for (const match of name.matchAll(keyword)) {
+    // Only the keyword is case-insensitive. An uppercase suffix starts a
+    // new word in passwordProd, while passwordless is a different word.
+    const next = name[match.index + match[0].length];
+    if (!next || /[A-Z0-9_-]/.test(next)) return true;
   }
   return false;
 }

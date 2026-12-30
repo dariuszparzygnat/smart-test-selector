@@ -14,6 +14,7 @@ import {
   revisions,
   changes,
   checkCheckout,
+  checkSwiftTraits,
   unmatchedPaths,
   evidence,
   context,
@@ -166,6 +167,7 @@ export async function select(
     const { mandatory, production } = evidence(changed, tests, config.testPaths);
     const must = required(tests, mandatory, config, always.ids);
     if (must.size === tests.length) return finish("mandatory-all");
+    if (kind === "xcode") await checkSwiftTraits(run, root, rev.head);
     const state = await context(run, root, rev, changed, production);
     await checkCheckout(run, root, rev.head);
     if (

@@ -5,7 +5,7 @@ import { record } from "../runtime.ts";
 import { type Adapter, posixRelative } from "./types.ts";
 import { asset } from "../assets.ts";
 
-const configs = [
+export const pytestConfigs = [
   "pytest.toml",
   ".pytest.toml",
   "pytest.ini",
@@ -28,7 +28,7 @@ export function checkPytestRoots(tests: TestCase[], cwd: string) {
       const directory = parts.join("/");
       if (visited.has(directory)) break;
       visited.add(directory);
-      if ([...configs, "setup.py"].some((name) => existsSync(join(cwd, directory, name))))
+      if ([...pytestConfigs, "setup.py"].some((name) => existsSync(join(cwd, directory, name))))
         invalid();
     }
   }
@@ -49,7 +49,8 @@ export const pytest: Adapter = {
     );
     if (!record(data) || !Array.isArray(data.tests)) invalid();
     const config = data.config;
-    if (config !== null && (typeof config !== "string" || !configs.includes(config))) invalid();
+    if (config !== null && (typeof config !== "string" || !pytestConfigs.includes(config)))
+      invalid();
     const rows = normalize(JSON.stringify(data.tests), false, "collection");
     if (!config) checkPytestRoots(rows, cwd);
     if (!Array.isArray(data.skippedSources)) invalid();

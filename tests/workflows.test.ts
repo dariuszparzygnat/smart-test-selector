@@ -151,6 +151,7 @@ test("mandatory Playwright project and route rules survive a real filtered run",
   const baseline = "[mobile] › baseline.spec.js › baseline";
   for (const [pattern, mandatory] of [
     ["[web] › **", web],
+    ["**/baseline.spec.js › *", ["[web] › baseline.spec.js › baseline"]],
     ["[web] › app/[slug]/cart.spec.js › *", route],
   ] as const) {
     const { decision, dir } = await select(
@@ -175,6 +176,8 @@ test("mandatory Playwright project and route rules survive a real filtered run",
     );
     assert.equal(decision.reason, "subset");
     assert.deepEqual(new Set(decision.proposal?.ids), new Set([baseline, ...mandatory]));
+    if (pattern.startsWith("**/"))
+      assert.ok(decision.proposal?.reasons[baseline]?.includes("mandatory"));
     for (const id of mandatory) assert.deepEqual(decision.proposal?.reasons[id], ["mandatory"]);
     writeFileSync(join(dir, "selected.txt"), `${decision.proposal?.ids.join("\n")}\n`);
     const result = JSON.parse(invoke("--reporter=json", ...(decision.args ?? [])));

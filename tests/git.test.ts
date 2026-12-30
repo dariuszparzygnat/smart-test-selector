@@ -392,6 +392,9 @@ test("qualified test names are distinct from credential assignments", () => {
     "App/Key/test(password:token:)",
     "Basic Operations",
     "rejects bearer tokens",
+    "passwordless = true",
+    "tokenizer = build()",
+    "accessKeyboard = true",
   ])
     assert.equal(sensitive(id), false);
   for (const value of [
@@ -416,6 +419,12 @@ test("credential assignments and vendor tokens stop shadow and select before sco
   const { write, commit, env, temp } = fixture(t);
   const credentials = [
     'DB_PASSWORD_PROD = "fake_fixture"',
+    'passwordProd = "fixture"',
+    'apiKeyLive: "fixture"',
+    'password2 = "fixture"',
+    'accessKey = "fixture"',
+    'AWS_ACCESS_KEY_ID = "fixture"',
+    'setAccessKey2("fixture")',
     'let copy=DB_PASSWORD_PROD="fake_fixture"',
     "GITHUB_TOKEN_2: value",
     'config["API_KEY_US_EAST_1"] = "fixture"',
@@ -472,7 +481,14 @@ test("credential assignments and vendor tokens stop shadow and select before sco
     commit();
     for (const mode of ["shadow", "select"]) {
       const { decision } = await select(
-        config({ base, mode, "tests-file": file, "min-tests": "1" }),
+        config({
+          base,
+          mode,
+          "tests-file": file,
+          "min-tests": "1",
+          "share-code-paths": "src",
+          "allow-experimental": "true",
+        }),
         "synthetic-key",
         {
           env,
@@ -645,6 +661,57 @@ test("Git honors checkout CRLF settings without ignoring real edits or enabling 
   }
 });
 
+test("an oversized path warning scan leaves selection and path enforcement intact", async (t) => {
+  const { write, commit, env, temp } = fixture(t);
+  const file = join(temp, "ids.json");
+  writeFileSync(file, '["a","b"]');
+  write("src/cart.ts", "const total = 1;");
+  const base = commit();
+  write("src/cart.ts", "const total = 2;");
+  commit();
+  let scans = 0;
+  let calls = 0;
+  const decide = async (rules: Record<string, string>) =>
+    (
+      await select(
+        config({
+          base,
+          "tests-file": file,
+          "min-tests": "1",
+          mode: "select",
+          "share-code-paths": "src",
+          "allow-experimental": "true",
+          ...rules,
+        }),
+        "offline-key",
+        {
+          env,
+          now: Date.now,
+          run: async (cmd, args, ...rest) => {
+            if (cmd === "git" && args[0] === "ls-files") {
+              scans++;
+              throw new Error("Output limit exceeded");
+            }
+            return run(cmd, args, ...rest);
+          },
+          score: async () => {
+            calls++;
+            return new Map([
+              ["a", 1],
+              ["b", 0],
+            ]);
+          },
+        },
+      )
+    ).decision;
+  const result = await decide({ "force-full-paths": "infra/**", "test-paths": "spec/**" });
+  assert.equal(result.reason, "subset");
+  assert.equal(result.unmatchedPaths, undefined);
+  assert.equal(scans, 1);
+  assert.equal((await decide({ "force-full-paths": "src/**" })).detail, "force-full-path");
+  assert.equal((await decide({ "test-paths": "src/**\nspec/**" })).detail, "unmapped-test");
+  assert.equal(calls, 1);
+});
 test("configured JS setup and teardown entry points and pytest plugins protect shared sources", async (t) => {
   const { root, git, write, commit } = fixture(t);
   for (const [file, setting, path, reference] of [
@@ -652,16 +719,25 @@ test("configured JS setup and teardown entry points and pytest plugins protect s
     ["jest.config.js", "setupFilesAfterEnv", "src/prepare.ts", "./src/prepare.ts"],
     ["jest.config.js", "setupFiles", "src/setup/index.ts", "./src/setup"],
     ["jest.config.js", "globalSetup", "src/start.ts", "./src/start"],
+    ["jest.config.js", "testEnvironment", "src/browser.cjs", "<rootDir>/src/browser"],
+    ["jest.config.js", "transform", "src/convert.js", "./src/convert.js"],
+    ["jest.config.js", "resolver", "src/lookup/index.js", "./src/lookup"],
+    ["web/vitest.config.ts", "environment", "web/lib/sandbox.ts", "./lib/sandbox"],
     ["playwright.config.ts", "globalTeardown", "src/stop.ts", "./src/stop.ts"],
     ["web/playwright.config.js", "globalSetup", "web/lib/startup.js", "./lib/startup.js"],
     ["conftest.py", "pytest_plugins", "lib/common.py", "lib.common"],
     ["tests/conftest.py", "pytest_plugins", "lib/hooks/__init__.py", "lib.hooks"],
+    ["pytest.ini", "addopts", "tools/sorting.py", "-p tools.sorting"],
+    ["pkg/tox.ini", "addopts", "pkg/ordering.py", "-pordering"],
+    ["pkg/pyproject.toml", "addopts", "pkg/observe/__init__.py", '["-p", "observe"]'],
   ] as const) {
     write(
       file,
-      setting === "pytest_plugins"
-        ? `pytest_plugins = [\n    "${reference}",\n]\n`
-        : `export default { ${setting}: [\n  '${reference}',\n] };`,
+      setting === "addopts"
+        ? `[pytest]\naddopts = ${reference}\n`
+        : setting === "pytest_plugins"
+          ? `pytest_plugins = [\n    "${reference}",\n]\n`
+          : `export default { ${setting}: [\n  '${reference}',\n] };`,
     );
     write(path, "export const version = 1;");
     const base = commit();

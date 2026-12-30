@@ -83,6 +83,10 @@ test("Playwright project globs span zero or more directories without crossing pr
   const other = "[mobile] › nested/cart.spec.ts › opens";
   const items = normalize(JSON.stringify([...web, other, "w › cart.spec.ts › opens"]));
   for (const kind of ["playwright", "custom"] as const) {
+    assert.deepEqual(matchAlways(items, ["**/cart.spec.ts › *"], kind), {
+      ids: new Set([...web, other]),
+      unmatched: [],
+    });
     for (const pattern of ["[web] › **", "[web] › **/cart.spec.ts › *"]) {
       assert.deepEqual(matchAlways(items, [pattern], kind), { ids: new Set(web), unmatched: [] });
     }

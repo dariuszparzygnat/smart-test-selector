@@ -1,8 +1,30 @@
 import { field, invalid, normalize } from "../inventory.ts";
-import { record } from "../runtime.ts";
+import { record, type Run } from "../runtime.ts";
 import type { Adapter } from "./types.ts";
 
 export const goName = /^(Test|Example|Fuzz)(?!\p{Ll})[\p{L}\p{N}_]*$/u;
+
+// Discovery stays offline with GOTOOLCHAIN=local. Ask that same Go binary
+// to parse the active workspace (or module) without switching toolchains.
+export async function compatibleGoToolchain(run: Run, cwd: string) {
+  const env: unknown = JSON.parse(await run("go", ["env", "-json", "GOVERSION", "GOWORK"], cwd));
+  if (!record(env) || typeof env.GOVERSION !== "string" || typeof env.GOWORK !== "string")
+    invalid();
+  const command = env.GOWORK && env.GOWORK !== "off" ? "work" : "mod";
+  const file: unknown = JSON.parse(await run("go", [command, "edit", "-json"], cwd));
+  if (!record(file)) invalid();
+  const requested = file.Toolchain;
+  if (requested === undefined || requested === "default" || requested === env.GOVERSION)
+    return true;
+  // Go only switches to newer releases. Decline unfamiliar version formats.
+  const release = /^go\d+\.\d+\.\d+$/;
+  return (
+    typeof requested === "string" &&
+    release.test(requested) &&
+    release.test(env.GOVERSION) &&
+    requested.localeCompare(env.GOVERSION, "en", { numeric: true }) < 0
+  );
+}
 
 function listing(raw: string) {
   const pending = new Set<string>();

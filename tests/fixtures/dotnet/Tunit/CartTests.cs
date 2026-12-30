@@ -17,6 +17,7 @@ public class CartTests : BaseTests
 {
     [Test] public override void FromMethod() { throw new Exception(); }
     [Test, Skip("disabled")] public void Omitted() { throw new Exception(); }
+    [Test, Explicit] public void OnlyByRequest() { }
     [Test] public void Opens() { }
     [Test] public void Closes() { }
 }

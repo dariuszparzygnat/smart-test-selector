@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { writeFileSync } from "node:fs";
 import { adapterFor } from "../src/adapters/index.ts";
 import { checkVitestFiles, filterArgs } from "../src/adapters/filters.ts";
-import { goInventory } from "../src/adapters/go.ts";
+import { compatibleGoToolchain, goInventory } from "../src/adapters/go.ts";
 import { parseMtp } from "../src/adapters/dotnet.ts";
 import { Ambiguous, Unsupported, type Inventory } from "../src/adapters/types.ts";
 import { customShell, inventory, normalize } from "../src/discovery.ts";
@@ -536,6 +536,50 @@ test("configured test paths stay local and scoring only sees neutral metadata", 
   assert.equal(decision.reason, "subset");
   assert.deepEqual(decision.proposal?.ids, ["a", "c"]);
   assert.equal(calls, 1);
+});
+test("Xcode rejects slashes inside raw names without rejecting multiple quoted components", () => {
+  for (const id of [
+    "AppTests/Cart/`loads /items`()",
+    "AppTests/`loads /root`()",
+    "AppTests/`a/b`/check()",
+  ])
+    assert.throws(() => filterArgs("xcode", ["AppTests/Cart/open()", id], ""), /Ambiguous Xcode/);
+  const safe = "AppTests/`Cart tests`/`loads items`()";
+  assert.deepEqual(filterArgs("xcode", [safe], ""), [`-only-testing:${safe}`]);
+});
+test("Xcode refuses disabled or conditional traits in unchanged Swift test sources", async (t) => {
+  const { write, commit, env, temp } = fixture(t);
+  const file = join(temp, "flat.json");
+  const ids = ["ProbeTests/Guarded/gated()", "ProbeTests/Modern/answer()"];
+  writeFileSync(
+    file,
+    JSON.stringify({ values: [{ enabledTests: ids.map((identifier) => ({ identifier })) }] }),
+  );
+  write("Sources/View.swift", "let button = Button().disabled(true)");
+  for (const testSource of [
+    '@Test(.disabled("fixture")) func gated() {}',
+    "@Suite(\n  .disabled(if: true)\n) struct Guarded {}",
+    "@Testing.Test(.enabled(if: false)) func gated() {}",
+  ]) {
+    write("Tests/ProbeTests/Guarded.swift", testSource);
+    write("Sources/Cart.swift", "let total = 1");
+    const base = commit();
+    write("Sources/Cart.swift", "let total = 2");
+    commit();
+    const { decision } = await select(
+      config({ base, framework: "xcode", "tests-file": file, "min-tests": "1", mode: "select" }),
+      "offline-key",
+      {
+        env,
+        run,
+        now: Date.now,
+        score: async () => assert.fail("Conditional tests reached scoring"),
+      },
+    );
+    assert.equal(decision.reason, "unsafe-change");
+    assert.equal(decision.detail, "conditional-tests");
+    assert.equal(decision.args, undefined);
+  }
 });
 test("a top-level Swift test alongside a suite prevents partial mapping and scoring", async (t) => {
   const { write, commit, env } = fixture(t);
@@ -1087,6 +1131,36 @@ test("persistent Go settings and Cargo profile overrides block native and custom
       );
     }
   }
+});
+test("Go toolchain checks respect workspace precedence and compare releases numerically", async () => {
+  for (const [version, compatible] of [
+    [undefined, true],
+    ["default", true],
+    ["go1.25.10", true],
+    ["go1.25.9", true],
+    ["go1.25.11", false],
+    ["go1.26rc1", false],
+  ] as const) {
+    for (const workspace of ["", "/work/go.work"]) {
+      const result = await compatibleGoToolchain(async (cmd, args) => {
+        assert.equal(cmd, "go");
+        if (args[0] === "env") return JSON.stringify({ GOVERSION: "go1.25.10", GOWORK: workspace });
+        assert.deepEqual(args, [workspace ? "work" : "mod", "edit", "-json"]);
+        return JSON.stringify({ Toolchain: version });
+      }, "/work");
+      assert.equal(result, compatible, version);
+    }
+  }
+});
+test("multiple Gradle test outputs require a full run before invoking Java", async (t) => {
+  const { root, temp, write } = fixture(t);
+  write("build.gradle", "");
+  write("build/classes/java/test/cart/Test.class", "");
+  write("build/classes/groovy/test/cart/Other.class", "");
+  await assert.rejects(
+    inventory(config(), root, temp, temp, async () => assert.fail("partial scan")),
+    Ambiguous,
+  );
 });
 test("pytest file inventories preserve order and decline unverified nested configuration", async (t) => {
   const { root, temp, write, env } = fixture(t);

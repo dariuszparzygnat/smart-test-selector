@@ -7,6 +7,7 @@ import {
   mkdirSync,
   mkdtempSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
 } from "node:fs";
@@ -859,6 +860,19 @@ setup("${path}", async () => {
         const plugin = expectFull({ INPUT_BASE: pluginBase }, "unsafe-change");
         assert.equal(plugin.detail, "shared-test-source");
 
+        writeFileSync(join(cwd, "conftest.py"), "");
+        writeFileSync(join(cwd, "pytest.ini"), "[pytest]\naddopts = -p registration\n");
+        const optionsBase = commitFiles("conftest.py", "pytest.ini");
+        writeFileSync(
+          join(cwd, "registration.py"),
+          "def pytest_collection_modifyitems(items): pass\n",
+        );
+        commitFiles("registration.py");
+        assert.equal(
+          expectFull({ INPUT_BASE: optionsBase }, "unsafe-change").detail,
+          "shared-test-source",
+        );
+
         // With no root config to pin, pytest can pick a nested setup.py
         // as the root of a subset and lose the parent's conftest.py.
         rmSync(join(cwd, "pytest.ini"));
@@ -891,6 +905,21 @@ setup("${path}", async () => {
         exec("go", ["env", "-w", "GOFLAGS=-tags=integration"], { GOENV });
         expectFull({ GOENV }, "discovery-environment");
         expectFull({ GOEXPERIMENT: "none" }, "discovery-environment");
+        // The fixture harness pins local Go. Simulate a normal job with
+        // automatic switching, without fetching or executing another Go.
+        const mod = join(cwd, "go.mod");
+        const original = readFileSync(mod, "utf8");
+        writeFileSync(mod, `${original}\ntoolchain go1.99.0\n`);
+        const toolchainBase = commitFiles("go.mod");
+        writeFileSync(join(cwd, "Session.ts"), "const ttl=300\n");
+        commitFiles("Session.ts");
+        expectFull({ INPUT_BASE: toolchainBase, GOTOOLCHAIN: "" }, "discovery-environment");
+        assert.equal(invoke({ INPUT_BASE: toolchainBase, GOTOOLCHAIN: "local" }).reason, "subset");
+        writeFileSync(mod, original);
+        commitFiles("go.mod");
+        writeFileSync(join(cwd, "go.work"), "go 1.22\ntoolchain go1.99.0\nuse .\n");
+        expectFull({ GOTOOLCHAIN: "" }, "discovery-environment");
+        rmSync(join(cwd, "go.work"));
         mkdirSync(join(cwd, "early"));
         writeFileSync(
           join(cwd, "early/hidden_test.go"),
@@ -930,6 +959,19 @@ setup("${path}", async () => {
           "probe.CartTest",
           "probe.CartTestLater",
         ]);
+        if (runner === "gradle") {
+          for (const language of ["groovy", "scala"]) {
+            const second = `build/classes/${language}/test`;
+            exec("javac", ["-cp", jar, "-d", second, "src/test/java/probe/LegacyTest.java"]);
+            expectFull({}, "ambiguous-framework");
+            rmSync(join(cwd, second), { recursive: true });
+            renameSync(join(cwd, classes), join(cwd, second));
+            const single = invoke();
+            assert.equal(single.reason, "subset");
+            assert.deepEqual(json(single.report).scores, report.scores);
+            renameSync(join(cwd, second), join(cwd, classes));
+          }
+        }
         // Vintage uses different ignore semantics for JUnit 3 and JUnit 4.
         const compile = (...names: string[]) =>
           exec("javac", [
@@ -1045,6 +1087,19 @@ setup("${path}", async () => {
           report.proposedIds,
         );
         if (runner === "Tunit") {
+          const inventory = JSON.parse(
+            exec("dotnet", [dll, "--list-tests", "json", "--no-banner"]),
+          );
+          const manual = inventory.tests.find(
+            (test: { displayName: string }) => test.displayName === "OnlyByRequest",
+          );
+          assert.ok(manual?.uid);
+          assert.ok(!(manual.uid in report.scores));
+          // A UID filter would actively opt this harmless explicit test in.
+          assert.match(
+            exec("dotnet", [dll, "--no-banner", "--filter-uid", manual.uid]),
+            /succeeded:\s*1\b/,
+          );
           const all = exec("dotnet", [dll, "--no-banner", "--output", "Detailed"]);
           assert.match(all, /skipped:\s*3\b/);
           assert.match(all, /succeeded:\s*2\b/);
@@ -1130,6 +1185,32 @@ public class TimedCases {
             { INPUT_BASE: timedBase, "INPUT_ALWAYS-INCLUDE": "Probe.TimedCases.Expired" },
             "discovery-failed",
           );
+        }
+        if (runner === "Mstest") {
+          const cart = join(cwd, "CartTests.cs");
+          writeFileSync(
+            cart,
+            readFileSync(cart, "utf8") +
+              `
+public sealed class MaintenanceAttribute : ConditionBaseAttribute
+{
+    public MaintenanceAttribute() : base(ConditionMode.Include) { }
+    public override string IgnoreMessage => "closed";
+    public override bool ShouldRun => false;
+    public override string GroupName => "Maintenance";
+}
+[TestClass] public class ConditionalTests {
+    [TestMethod, Maintenance] public void OnlyDuringMaintenance() { throw new System.Exception(); }
+}
+`,
+          );
+          const conditionalBase = commitFiles("CartTests.cs");
+          writeFileSync(join(cwd, "Session.ts"), "const ttl=300\n");
+          commitFiles("Session.ts");
+          exec("dotnet", ["build", "--no-restore", "-v:q"]);
+          const full = exec("dotnet", ["vstest", dll, "--Logger:console;verbosity=detailed"]);
+          assert.match(full, /Skipped .*OnlyDuringMaintenance/);
+          expectFull({ INPUT_BASE: conditionalBase }, "discovery-failed");
         }
         if (runner === "Xunit") {
           assert.ok("Probe.CartTests.Opens" in report.scores);

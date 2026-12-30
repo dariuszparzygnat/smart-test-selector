@@ -1,4 +1,4 @@
-import { realpath, stat } from "node:fs/promises";
+import { readdir, realpath, stat } from "node:fs/promises";
 import { delimiter, join, resolve } from "node:path";
 import { asset } from "../assets.ts";
 import { invalid, normalize } from "../inventory.ts";
@@ -11,11 +11,17 @@ export const junit: Adapter = {
     files.some((f) => ["pom.xml", "build.gradle", "build.gradle.kts"].includes(f)),
   async list({ config, cwd, run }) {
     const paths: string[] = [];
-    for (const path of [
-      "target/test-classes",
-      "build/classes/java/test",
-      "build/classes/kotlin/test",
-    ]) {
+    // Gradle has a separate output directory per compiler. A scan of
+    // just the Java root would silently omit Groovy or Scala tests.
+    const candidates = ["target/test-classes"];
+    try {
+      for (const entry of await readdir(join(cwd, "build/classes"), { withFileTypes: true }))
+        if (entry.isDirectory() || entry.isSymbolicLink())
+          candidates.push(`build/classes/${entry.name}/test`);
+    } catch (error) {
+      if (!record(error) || error.code !== "ENOENT") throw error;
+    }
+    for (const path of candidates) {
       try {
         if ((await stat(join(cwd, path))).isDirectory()) paths.push(path);
       } catch (error) {

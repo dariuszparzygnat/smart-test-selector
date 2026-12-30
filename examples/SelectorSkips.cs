@@ -16,9 +16,13 @@ static class SelectorSkips
 
     static bool TUnitSkip(CustomAttributeData attribute)
     {
-        if (!IsA(attribute.AttributeType, "TUnit.Core.SkipAttribute")) return false;
-        // Derived attributes can implement ShouldSkip in user code.
-        if (attribute.AttributeType.FullName != "TUnit.Core.SkipAttribute" || attribute.NamedArguments.Count != 0)
+        // A UID filter would opt an explicit test into an otherwise normal run.
+        const string skip = "TUnit.Core.SkipAttribute";
+        const string manual = "TUnit.Core.ExplicitAttribute";
+        var type = attribute.AttributeType;
+        if (!IsA(type, skip) && !IsA(type, manual)) return false;
+        // Derived attributes and named options can make the condition dynamic.
+        if ((type.FullName != skip && type.FullName != manual) || attribute.NamedArguments.Count != 0)
             throw new InvalidDataException("Conditional TUnit skip");
         return true;
     }
@@ -49,6 +53,7 @@ static class SelectorSkips
                 IsA(type, "NUnit.Framework.ExplicitAttribute"))
                 return true;
             if (IsA(type, "NUnit.Framework.PlatformAttribute") || IsA(type, "NUnit.Framework.CultureAttribute") ||
+                IsA(type, "Microsoft.VisualStudio.TestTools.UnitTesting.ConditionBaseAttribute") ||
                 IsA(type, "Microsoft.VisualStudio.TestTools.UnitTesting.ConditionAttribute") ||
                 (name.StartsWith("Microsoft.VisualStudio.TestTools.UnitTesting.") && name.EndsWith("ConditionAttribute")))
                 throw new InvalidDataException("Conditional test");
