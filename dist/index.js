@@ -22438,7 +22438,17 @@ function childEnvironment(env, { profile, dir, extra = [], gitRoot, readGitEol }
     result.GIT_CONFIG_VALUE_0 = resolve(workspace).split(sep).join("/");
   }
   const paths = {
-    dotnet: ["DOTNET_ROOT", "DOTNET_CLI_HOME", "NUGET_PACKAGES", "TESTINGPLATFORM_PIPE_DIRECTORY"],
+    // NuGet locates machine-wide settings under Program Files on Windows.
+    // Preserve those paths without inheriting feeds or credentials.
+    dotnet: [
+      "DOTNET_ROOT",
+      "DOTNET_CLI_HOME",
+      "NUGET_PACKAGES",
+      "TESTINGPLATFORM_PIPE_DIRECTORY",
+      "ProgramFiles",
+      "ProgramFiles(x86)",
+      "ProgramData"
+    ],
     junit: ["JAVA_HOME", "JUNIT_CONSOLE_JAR"],
     go: ["GOROOT", "GOPATH", "GOCACHE", "GOMODCACHE", "SDKROOT"],
     rust: ["CARGO_HOME", "RUSTUP_HOME", "RUSTUP_TOOLCHAIN", "CARGO_TARGET_DIR", "SDKROOT"],

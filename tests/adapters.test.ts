@@ -80,17 +80,23 @@ test("custom shells and runner-specific variables are allowlisted", () => {
   const vars = {
     NUGET_PACKAGES: "nuget",
     DOTNET_ROOT: "dotnet",
+    ProgramFiles: "C:\\Program Files",
+    "ProgramFiles(x86)": "C:\\Program Files (x86)",
+    ProgramData: "C:\\ProgramData",
     VIRTUAL_ENV: "python",
     CARGO_HOME: "cargo",
     GITHUB_TOKEN: "private",
     "INPUT_API-KEY": "private",
     GITHUB_ENV: "private",
     NUGET_AUTH_TOKEN: "private",
+    NuGetPackageSourceCredentials_Example: "private",
     NODE_OPTIONS: "private",
   };
   for (const profile of ["dotnet", "rust", "pytest", "e2e", "custom", "xcode", "playwright"]) {
     const env = childEnvironment(vars, { profile });
     assert.ok(!JSON.stringify(env).includes("private"));
+    for (const key of ["ProgramFiles", "ProgramFiles(x86)", "ProgramData"] as const)
+      assert.equal(env[key], profile === "dotnet" || profile === "custom" ? vars[key] : undefined);
     if (profile === "dotnet") assert.equal(env.NUGET_PACKAGES, "nuget");
     if (profile === "e2e") assert.equal(env.E2E_TELEMETRY_DISABLED, "1");
     if (profile === "pytest") assert.equal(env.VIRTUAL_ENV, "python");
