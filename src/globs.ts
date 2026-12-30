@@ -17,12 +17,23 @@ function escapeRoutes(pattern: string) {
   return pattern.replace(/(^|[/\0])\[{1,2}(?:\.\.\.)?[\w-]+\]{1,2}(?=[/\0.]|$)/g, literal);
 }
 
+function anyOf(variants: Set<string>) {
+  const rules = [...variants].map(compile);
+  return (value: string) => rules.some((rule) => rule.match(value));
+}
+
 export function routeGlob(pattern: string) {
   const raw = pattern.replaceAll("\\", "\\\\");
   const routes = escapeRoutes(raw);
   if (routes === raw) return;
-  const rule = compile(routes);
-  return (value: string) => rule.match(value);
+  // Route precedence applies to the directory, not the interpretation
+  // of a tag. Preserve a literal [smoke] title even when another title
+  // matches the class, including when the file uses an extension class.
+  const variants = new Set([routes, literal(raw)]);
+  const separator = raw.search(/::| › /);
+  if (separator >= 0)
+    variants.add(escapeRoutes(raw.slice(0, separator)) + literal(raw.slice(separator)));
+  return anyOf(variants);
 }
 
 // Repository paths use "/" on all hosts. A backslash in a test ID (such
@@ -34,8 +45,7 @@ export function glob(pattern: string) {
     variants.add(literal(raw));
     variants.add(escapeRoutes(raw));
   }
-  const rules = [...variants].map(compile);
-  return (value: string) => rules.some((rule) => rule.match(value));
+  return anyOf(variants);
 }
 
 export function pathRule(pattern: string) {

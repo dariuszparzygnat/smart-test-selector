@@ -130,6 +130,28 @@ test("literal route segments in a title survive normalization and low scores", (
     }
   }
 });
+test("literal title tags remain mandatory alongside character-class matches on the same route", () => {
+  for (const prefix of ["", "[web] › "]) {
+    const route = `${prefix}app/[slug]/cart.spec.ts › `;
+    const tagged = `${route}pays [smoke]`;
+    const sibling = `${route}loads /api/home`;
+    const items = normalize(
+      JSON.stringify([tagged, sibling, `${prefix}app/s/cart.spec.ts › pays [smoke]`, "baseline"]),
+    );
+    const scores = new Map(items.map(({ id }) => [id, id === "baseline" ? 1 : 0]));
+    for (const kind of ["playwright", "custom"] as const) {
+      for (const ext of ["ts", "[jt]s"]) {
+        const always = [`${prefix}app/[slug]/cart.spec.${ext} › *[smoke]`];
+        const { ids, unmatched } = matchAlways(items, always, kind);
+        assert.deepEqual(unmatched, []);
+        const rules = { min: 1, threshold: 0.8, always };
+        const result = propose(items, required(items, new Set(), rules, ids), scores, rules);
+        assert.deepEqual(new Set(result?.ids), new Set(["baseline", tagged, sibling]));
+        assert.deepEqual(result?.reasons[tagged], ["mandatory"]);
+      }
+    }
+  }
+});
 test("selecting a mandatory serial step includes its prerequisite with the original ID", () => {
   const items = normalize(
     JSON.stringify([

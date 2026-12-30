@@ -25584,12 +25584,19 @@ var literal = (text) => text.replace(/[[\]]/g, "\\$&");
 function escapeRoutes(pattern) {
   return pattern.replace(/(^|[/\0])\[{1,2}(?:\.\.\.)?[\w-]+\]{1,2}(?=[/\0.]|$)/g, literal);
 }
+function anyOf(variants) {
+  const rules = [...variants].map(compile);
+  return (value) => rules.some((rule) => rule.match(value));
+}
 function routeGlob(pattern) {
   const raw = pattern.replaceAll("\\", "\\\\");
   const routes = escapeRoutes(raw);
   if (routes === raw) return;
-  const rule = compile(routes);
-  return (value) => rule.match(value);
+  const variants = /* @__PURE__ */ new Set([routes, literal(raw)]);
+  const separator = raw.search(/::| › /);
+  if (separator >= 0)
+    variants.add(escapeRoutes(raw.slice(0, separator)) + literal(raw.slice(separator)));
+  return anyOf(variants);
 }
 function glob(pattern) {
   const raw = pattern.replaceAll("\\", "\\\\");
@@ -25598,8 +25605,7 @@ function glob(pattern) {
     variants.add(literal(raw));
     variants.add(escapeRoutes(raw));
   }
-  const rules = [...variants].map(compile);
-  return (value) => rules.some((rule) => rule.match(value));
+  return anyOf(variants);
 }
 function pathRule(pattern) {
   const matches = glob(pattern);
