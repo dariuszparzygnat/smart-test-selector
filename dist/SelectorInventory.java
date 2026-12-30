@@ -4,7 +4,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Set;
 import java.util.TreeSet;
+import junit.framework.TestCase;
 import org.junit.Ignore;
+import org.junit.runner.RunWith;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.TestTemplate;
@@ -42,7 +44,12 @@ class SelectorInventory {
     // Discovery retains disabled nodes. Walk through nested suites so a
     // disabled parent also excludes its descendants, without running tests.
     private static boolean runnable(TestPlan plan, TestIdentifier node, boolean jupiter) {
-        var source = node.getSource().orElseThrow();
+        var source = node.getSource().orElse(null);
+        var children = plan.getChildren(node);
+        // Vintage's Parameterized runner groups methods by input. The group
+        // itself has no source, but its method children carry the annotations.
+        if (!jupiter && source == null && !node.isTest() && !children.isEmpty())
+            return children.stream().anyMatch(child -> runnable(plan, child, false));
         AnnotatedElement element;
         if (source instanceof ClassSource type) {
             element = type.getJavaClass();
@@ -51,11 +58,17 @@ class SelectorInventory {
         } else {
             throw new IllegalStateException("Unknown test source");
         }
-        if (jupiter ? AnnotationSupport.isAnnotated(element, Disabled.class)
-                    : element.isAnnotationPresent(Ignore.class)) return false;
+        if (jupiter) {
+            if (AnnotationSupport.isAnnotated(element, Disabled.class)) return false;
+        } else if (element.isAnnotationPresent(Ignore.class)) {
+            // The default JUnit 3 runner invokes test* methods regardless of
+            // JUnit 4 method annotations. Class-level @Ignore still applies.
+            if (!(source instanceof MethodSource method) ||
+                !TestCase.class.isAssignableFrom(method.getJavaClass()) ||
+                method.getJavaClass().isAnnotationPresent(RunWith.class)) return false;
+        }
         if (node.isTest()) return true;
 
-        var children = plan.getChildren(node);
         if (!children.isEmpty())
             return children.stream().anyMatch(child -> runnable(plan, child, jupiter));
         // Templates (including parameterized tests) and factories register

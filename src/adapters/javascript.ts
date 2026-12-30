@@ -106,7 +106,23 @@ export const vitest: Adapter = {
     );
     const rows: unknown = JSON.parse(await readBounded(path, maxInventory, [ctx.dir]));
     if (!Array.isArray(rows)) invalid();
-    return { kind: "vitest", tests: fromLines(ctx, rows, "vitest") };
+    const listVitestFiles = async (filters: string[]) => {
+      if (!/--(?:filesOnly|files-only)\b/.test(options)) invalid();
+      const output = join(ctx.dir, "vitest-files.json");
+      await ctx.run(
+        projectNode(),
+        [bin, "list", "--filesOnly", `--json=${output}`, ...filters],
+        ctx.cwd,
+      );
+      const files: unknown = JSON.parse(await readBounded(output, maxInventory, [ctx.dir]));
+      if (!Array.isArray(files)) invalid();
+      return files.map((row) => {
+        if (!record(row)) invalid();
+        noErrors(row);
+        return source(ctx, row.file).local;
+      });
+    };
+    return { kind: "vitest", tests: fromLines(ctx, rows, "vitest"), listVitestFiles };
   },
 };
 export const e2e: Adapter = {

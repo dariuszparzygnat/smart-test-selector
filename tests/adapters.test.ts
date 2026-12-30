@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { join } from "node:path";
 import { writeFileSync } from "node:fs";
 import { adapterFor } from "../src/adapters/index.ts";
-import { filterArgs } from "../src/adapters/filters.ts";
+import { checkVitestFiles, filterArgs } from "../src/adapters/filters.ts";
 import { goInventory } from "../src/adapters/go.ts";
 import { parseMtp } from "../src/adapters/dotnet.ts";
 import { Ambiguous, Unsupported, type Inventory } from "../src/adapters/types.ts";
@@ -780,29 +780,46 @@ test("a second declaration without a same-line name prevents partial mapping", a
     assert.throws(() => evidence(changed, inv.tests), /unmapped-test/);
   }
 });
-test("Vitest guards substring collisions in the checkout and under custom test directories", () => {
-  const args = (selected: string[], rest: string[]) =>
-    filterArgs(
-      "vitest",
-      selected,
-      "",
-      [...selected, ...rest].map((id) => ({ id })),
-    );
+test("Vitest guards substring collisions in the checkout and under custom test directories", async () => {
+  const check = (
+    selected: string[],
+    rest: string[],
+    listVitestFiles?: Inventory["listVitestFiles"],
+  ) =>
+    checkVitestFiles(selected, {
+      kind: "vitest",
+      tests: normalize(JSON.stringify([...selected, ...rest])),
+      listVitestFiles,
+    });
   for (const [file, collision] of [
     ["cart.test.ts:4", "legacy/cart.test.ts:2"],
     ["cart.test.ts:4", "MyCart.test.ts:1"],
     ["cart.test.ts:4", "cart.test.tsx:2"],
     ["packages/ui/cart.test.ts:4", "packages/ui/legacy/cart.test.ts:1"],
     ["ui/cart.test.ts:4", "ui/archive/CART.test.ts:1"],
+    ["pkg/cart.test.ts:4", "legacy/cart.test.ts:2"],
   ] as const) {
-    assert.throws(() => args([file], [collision]), /Ambiguous Vitest/);
-    assert.deepEqual(args([collision], [file]), [collision]);
+    await assert.rejects(check([file], [collision]), /Ambiguous Vitest/);
+    const nested = collision.slice(0, collision.indexOf(":"));
+    const actual = [file.slice(0, file.indexOf(":")), nested];
+    await assert.rejects(
+      check([file], [collision], async () => actual),
+      /Ambiguous Vitest/,
+    );
+    await check([collision], [file], async () => [nested]);
   }
-  assert.deepEqual(args(["cart.test.ts:4"], ["cart.test.ts:8", "product.test.ts:1"]), [
-    "cart.test.ts:4",
-  ]);
-  assert.deepEqual(args(["[slug]/cart.test.ts:4"], ["admin/cart.test.ts:1"]), [
-    "[slug]/cart.test.ts:4",
-  ]);
-  assert.throws(() => args(["cart.test.ts:4"], ["../other.test.ts:1"]));
+  await check(["cart.test.ts:4"], ["cart.test.ts:8", "product.test.ts:1"], async () =>
+    assert.fail("Unambiguous selectors do not need another CLI call"),
+  );
+  await check(["[slug]/cart.test.ts:4"], ["admin/cart.test.ts:1"], async (args) => {
+    assert.deepEqual(args, ["[slug]/cart.test.ts:4"]);
+    return ["[slug]/cart.test.ts"];
+  });
+  for (const mismatch of [[], ["wrong.test.ts"]]) {
+    await assert.rejects(
+      check(["pkg/cart.test.ts:4"], ["legacy/cart.test.ts:2"], async () => mismatch),
+      /Ambiguous Vitest/,
+    );
+  }
+  await assert.rejects(check(["cart.test.ts:4"], ["../other.test.ts:1"]));
 });

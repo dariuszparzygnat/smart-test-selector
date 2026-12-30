@@ -20557,7 +20557,23 @@ var vitest = {
     );
     const rows = JSON.parse(await readBounded(path, maxInventory, [ctx.dir]));
     if (!Array.isArray(rows)) invalid();
-    return { kind: "vitest", tests: fromLines(ctx, rows, "vitest") };
+    const listVitestFiles = async (filters) => {
+      if (!/--(?:filesOnly|files-only)\b/.test(options)) invalid();
+      const output = join5(ctx.dir, "vitest-files.json");
+      await ctx.run(
+        projectNode(),
+        [bin, "list", "--filesOnly", `--json=${output}`, ...filters],
+        ctx.cwd
+      );
+      const files = JSON.parse(await readBounded(output, maxInventory, [ctx.dir]));
+      if (!Array.isArray(files)) invalid();
+      return files.map((row) => {
+        if (!record(row)) invalid();
+        noErrors(row);
+        return source(ctx, row.file).local;
+      });
+    };
+    return { kind: "vitest", tests: fromLines(ctx, rows, "vitest"), listVitestFiles };
   }
 };
 var e2e = {
@@ -21364,7 +21380,7 @@ async function context(run2, root, rev, changed, production) {
 }
 
 // src/adapters/filters.ts
-function checkVitestFiles(ids, tests) {
+async function checkVitestFiles(ids, { tests, listVitestFiles }) {
   const file = (id) => {
     const path = /^([^:]+):[1-9]\d*$/.exec(id)?.[1];
     if (!path || !validPath(path)) throw new Error("Invalid Vitest location");
@@ -21376,23 +21392,17 @@ function checkVitestFiles(ids, tests) {
     const path = file(test.id);
     if (!selected.has(path)) others.add(path);
   }
-  const candidates = [...others].map((path) => path.toLocaleLowerCase());
-  const filenames = candidates.join("\n");
-  for (const path of selected) {
-    const filter = path.toLocaleLowerCase();
-    if (!filenames.includes(filter.slice(filter.lastIndexOf("/") + 1))) continue;
-    for (let start = 0; ; ) {
-      const prefix = filter.slice(0, start);
-      const relative3 = filter.slice(start);
-      if (candidates.some((other) => other.startsWith(prefix) && other.includes(relative3, start)))
-        throw new Error("Ambiguous Vitest filter");
-      const slash = filter.indexOf("/", start);
-      if (slash < 0) break;
-      start = slash + 1;
-    }
-  }
+  const filenames = [...others].join("\n").toLocaleLowerCase();
+  const collision = [...selected].some(
+    (path) => filenames.includes(path.slice(path.lastIndexOf("/") + 1).toLocaleLowerCase())
+  );
+  if (!collision) return;
+  if (!listVitestFiles) throw new Error("Ambiguous Vitest filter");
+  const matched = new Set(await listVitestFiles(ids));
+  if (matched.size !== selected.size || [...selected].some((path) => !matched.has(path)))
+    throw new Error("Ambiguous Vitest filter");
 }
-function filterArgs(kind, ids, selectedFile, tests) {
+function filterArgs(kind, ids, selectedFile) {
   if (["e2e", "vitest"].includes(kind) && ids.some(
     (id) => /^[-@]|[?*{}!]/.test(id) || kind === "e2e" && /[[\]]/.test(id) || !/^([^:]+):[1-9]\d*$/.test(id)
   ))
@@ -21421,9 +21431,6 @@ function filterArgs(kind, ids, selectedFile, tests) {
     case "playwright":
       return ["--test-list", selectedFile];
     case "vitest":
-      if (!tests?.length) throw new Error("Missing Vitest inventory");
-      checkVitestFiles(ids, tests);
-      return ids;
     case "e2e":
       return ids;
     case "jest-files":
@@ -21717,9 +21724,10 @@ async function select(config, key, deps = { run, now: Date.now, env: process.env
     data.scores = scores;
     if (proposal.ids.length === tests.length) return finish("all-selected");
     failure = "unsafe-filter";
-    const args = filterArgs(kind, proposal.ids, join8(dir, "selected.txt"), tests);
+    const args = filterArgs(kind, proposal.ids, join8(dir, "selected.txt"));
     if (args.some((arg) => /[\r\n\0]/.test(arg)) || Buffer.byteLength(JSON.stringify(args)) > (process.platform === "win32" ? 2e4 : 96e3))
       return finish("unsafe-filter");
+    if (kind === "vitest") await checkVitestFiles(args, inv);
     if (config.mode === "select") data.args = args;
     return finish(config.mode === "select" ? "subset" : "shadow");
   } catch (error2) {

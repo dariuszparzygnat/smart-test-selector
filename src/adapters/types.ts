@@ -18,7 +18,11 @@ export type FilterKind =
   | "vstest"
   | "mtp"
   | "custom";
-export type Inventory = { tests: TestCase[]; kind: FilterKind };
+export type Inventory = {
+  tests: TestCase[];
+  kind: FilterKind;
+  listVitestFiles?: (filters: string[]) => Promise<string[]>;
+};
 export interface Adapter {
   id: string;
   detect(markers: Markers): boolean;

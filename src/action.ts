@@ -21,7 +21,7 @@ import {
 import { providerFor } from "./providers/index.ts";
 import { ScoringError, type Metrics, type Scorer } from "./providers/types.ts";
 import { Ambiguous, Unsupported, type FilterKind } from "./adapters/types.ts";
-import { filterArgs } from "./adapters/filters.ts";
+import { checkVitestFiles, filterArgs } from "./adapters/filters.ts";
 import { mapSources } from "./mapping.ts";
 import { matchAlways, propose, required, type Proposal } from "./policy.ts";
 import { inside, run, type Run } from "./runtime.ts";
@@ -164,12 +164,13 @@ export async function select(
     data.scores = scores;
     if (proposal.ids.length === tests.length) return finish("all-selected");
     failure = "unsafe-filter";
-    const args = filterArgs(kind, proposal.ids, join(dir, "selected.txt"), tests);
+    const args = filterArgs(kind, proposal.ids, join(dir, "selected.txt"));
     if (
       args.some((arg) => /[\r\n\0]/.test(arg)) ||
       Buffer.byteLength(JSON.stringify(args)) > (process.platform === "win32" ? 20000 : 96000)
     )
       return finish("unsafe-filter");
+    if (kind === "vitest") await checkVitestFiles(args, inv);
     if (config.mode === "select") data.args = args;
     return finish(config.mode === "select" ? "subset" : "shadow");
   } catch (error) {

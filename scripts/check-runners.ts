@@ -248,6 +248,20 @@ for (const [group, runner, title] of selected) {
         });
         assert.deepEqual(json(scoped.report).proposedIds, ["pkg/cart.test.js:3"]);
         assert.equal(scoped.reason, "unsafe-filter", JSON.stringify(json(scoped.report)));
+        // A sibling included from outside test.dir also matches the short filter.
+        rmSync(join(cwd, "pkg/legacy"), { recursive: true, force: true });
+        writeFileSync(
+          join(cwd, "vitest.config.mjs"),
+          'export default { test: { dir: "./pkg", include: ["**/*.test.js", "../legacy/**/*.test.js"] } };',
+        );
+        const sibling = invoke({
+          SCORES: JSON.stringify({ "pkg/cart.test.js › checkout > cart.1": 0.9 }),
+        });
+        assert.equal(json(sibling.report).total, 4);
+        assert.deepEqual(json(sibling.report).proposedIds, ["pkg/cart.test.js:3"]);
+        assert.equal(sibling.reason, "unsafe-filter", JSON.stringify(json(sibling.report)));
+        assert.equal(sibling["run-all"], "true");
+        assert.equal(sibling["runner-args-file"], "");
         rmSync(join(cwd, "vitest.config.mjs"));
         rmSync(join(cwd, "pkg"), { recursive: true, force: true });
         rmSync(join(cwd, "legacy"), { recursive: true, force: true });
@@ -461,6 +475,47 @@ for (const [group, runner, title] of selected) {
           "probe.CartTest",
           "probe.CartTestLater",
         ]);
+        // Vintage uses different ignore semantics for JUnit 3 and JUnit 4.
+        const compile = (...names: string[]) =>
+          exec("javac", [
+            "-cp",
+            jar,
+            "-d",
+            classes,
+            ...names.map((name) => "src/test/java/probe/" + name + ".java"),
+          ]);
+        compile("LegacyTest");
+        const mandatory = { "INPUT_ALWAYS-INCLUDE": "probe.LegacyTest" };
+        const legacy = invoke(mandatory);
+        assert.equal(legacy.reason, "subset");
+        assert.deepEqual(json(legacy.report).proposedIds.sort(), [
+          "probe.CartTest",
+          "probe.LegacyTest",
+        ]);
+        // JUnit 4 parameter groups have no source. Only their methods indicate skips.
+        compile("VintageTest", "IgnoredParametersTest");
+        const vintage = invoke({
+          ...mandatory,
+          SCORES: JSON.stringify({ "probe.VintageTest": 0.9 }),
+        });
+        assert.equal(vintage.reason, "subset", JSON.stringify(json(vintage.report)));
+        assert.equal(json(vintage.report).total, 4);
+        assert.deepEqual(json(vintage.report).proposedIds.sort(), [
+          "probe.LegacyTest",
+          "probe.VintageTest",
+        ]);
+        const executed = exec("java", [
+          "-jar",
+          jar,
+          "execute",
+          "--disable-ansi-colors",
+          "--class-path",
+          classes,
+          ...json(vintage["runner-args-file"]),
+        ]);
+        assert.match(executed, /testOld/);
+        assert.match(executed, /4 tests successful/);
+        assert.match(executed, /3 tests skipped/);
         // Overriding DisabledCondition may make the excluded tests runnable.
         const properties = join(cwd, classes, "junit-platform.properties");
         writeFileSync(
@@ -477,7 +532,7 @@ for (const [group, runner, title] of selected) {
         assert.equal(json(missing.report).scoring.requests, 0);
         // No statically enabled tests can satisfy the selection floor.
         rmSync(join(cwd, classes), { recursive: true, force: true });
-        exec("javac", ["-cp", jar, "-d", classes, "src/test/java/probe/DisabledOnlyTest.java"]);
+        compile("DisabledOnlyTest", "IgnoredParametersTest");
         expectFull({}, "discovery-failed");
         break;
       }
