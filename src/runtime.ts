@@ -1,8 +1,8 @@
 import { spawn } from "node:child_process";
 import { constants } from "node:fs";
 import { open, realpath, stat } from "node:fs/promises";
-import { isAbsolute, relative, resolve, sep } from "node:path";
-import { ConfigurationError } from "./config.ts";
+import { isAbsolute, relative, resolve, sep, join } from "node:path";
+import { ConfigurationError } from "./errors.ts";
 
 export const maxInventory = 8 * 1024 * 1024;
 export const decode = (data: Uint8Array) => new TextDecoder("utf-8", { fatal: true }).decode(data);
@@ -49,30 +49,91 @@ export type Run = (
   cwd: string,
   limit?: number,
   timeout?: number,
+  options?: ChildOptions,
 ) => Promise<string>;
 
-export function childEnvironment(env: NodeJS.ProcessEnv) {
+export const extraVariables = [
+  "CI",
+  "TZ",
+  "NODE_ENV",
+  "DOTNET_ENVIRONMENT",
+  "ASPNETCORE_ENVIRONMENT",
+  "RUST_BACKTRACE",
+  "PYTHONPATH",
+  "GOWORK",
+];
+type ChildOptions = { extra?: string[]; allowNoMatch?: boolean; profile?: string; dir?: string };
+export function childEnvironment(
+  env: NodeJS.ProcessEnv,
+  { profile, dir, extra = [] }: ChildOptions = {},
+) {
   const result: NodeJS.ProcessEnv = {
     LANG: "en_US.UTF-8",
     GIT_CONFIG_NOSYSTEM: "1",
-    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_CONFIG_GLOBAL: process.platform === "win32" ? "NUL" : "/dev/null",
     GIT_TERMINAL_PROMPT: "0",
     GIT_NO_LAZY_FETCH: "1",
     GIT_NO_REPLACE_OBJECTS: "1",
     GIT_LITERAL_PATHSPECS: "1",
   };
-  for (const key of ["PATH", "HOME", "TMPDIR", "DEVELOPER_DIR", "SDKROOT"])
+  const paths: Record<string, string[]> = {
+    dotnet: ["DOTNET_ROOT", "DOTNET_CLI_HOME", "NUGET_PACKAGES", "TESTINGPLATFORM_PIPE_DIRECTORY"],
+    junit: ["JAVA_HOME", "JUNIT_CONSOLE_JAR"],
+    go: ["GOROOT", "GOPATH", "GOCACHE", "GOMODCACHE", "SDKROOT"],
+    rust: ["CARGO_HOME", "RUSTUP_HOME", "RUSTUP_TOOLCHAIN", "CARGO_TARGET_DIR", "SDKROOT"],
+    pytest: ["VIRTUAL_ENV", "PYTHONHOME"],
+    xcode: ["DEVELOPER_DIR", "SDKROOT"],
+  };
+  const names = profile === "custom" ? Object.values(paths).flat() : (paths[profile ?? ""] ?? []);
+  for (const key of [
+    "PATH",
+    "HOME",
+    "TMPDIR",
+    "TEMP",
+    "TMP",
+    "SystemRoot",
+    "USERPROFILE",
+    "LOCALAPPDATA",
+    "APPDATA",
+    "PATHEXT",
+    "COMSPEC",
+    ...names,
+    ...extra.filter((key) => extraVariables.includes(key)),
+  ])
     if (env[key]) result[key] = env[key];
+  if (profile === "go")
+    Object.assign(result, { GOPROXY: "off", GOTOOLCHAIN: "local", GOENV: "off" });
+  if (profile === "dotnet")
+    Object.assign(result, {
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1",
+      DOTNET_NOLOGO: "1",
+      DOTNET_CLI_UI_LANGUAGE: "en-US",
+    });
+  if (profile === "e2e")
+    Object.assign(result, {
+      E2E_TELEMETRY_DISABLED: "1",
+      E2E_UPDATE_CHECK_DISABLED: "1",
+      DO_NOT_TRACK: "1",
+    });
+  if (profile === "playwright" && dir) result.RUNNER_TEMP = dir;
+  if (profile === "pytest") result.PYTHONUTF8 = "1";
   return result;
 }
 
 // Never forward child output to the Actions workflow command parser.
-export const run: Run = (program, args, cwd, limit = maxInventory, timeout = 60_000) =>
+export const run: Run = (
+  program,
+  args,
+  cwd,
+  limit = maxInventory,
+  timeout = 60_000,
+  options = {},
+) =>
   new Promise((accept, reject) => {
     const grouped = process.platform !== "win32";
     const child = spawn(program, args, {
       cwd,
-      env: childEnvironment(process.env),
+      env: childEnvironment(process.env, options),
       stdio: ["ignore", "pipe", "pipe"],
       detached: grouped,
     });
@@ -86,7 +147,14 @@ export const run: Run = (program, args, cwd, limit = maxInventory, timeout = 60_
       if (child.pid) {
         try {
           if (grouped) process.kill(-child.pid, "SIGKILL");
-          else child.kill("SIGKILL");
+          else {
+            const killer = spawn(
+              join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"),
+              ["/pid", String(child.pid), "/T", "/F"],
+              { stdio: "ignore", env: childEnvironment(process.env) },
+            );
+            killer.on("error", () => child.kill("SIGKILL"));
+          }
         } catch {
           /* already stopped */
         }
@@ -110,7 +178,7 @@ export const run: Run = (program, args, cwd, limit = maxInventory, timeout = 60_
     child.on("close", (code) => {
       clearTimeout(timer);
       if (stopped) return;
-      if (code !== 0) {
+      if (code !== 0 && !(options.allowNoMatch && code === 1 && !diagnostics && !bytes)) {
         reject(new Error("Command failed"));
         return;
       }

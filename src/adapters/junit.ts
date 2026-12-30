@@ -1,0 +1,55 @@
+import { realpath, stat } from "node:fs/promises";
+import { delimiter, join, resolve } from "node:path";
+import { asset } from "../assets.ts";
+import { invalid, normalize } from "../inventory.ts";
+import { inside, readBounded } from "../runtime.ts";
+import { type Adapter, Ambiguous, Unsupported } from "./types.ts";
+
+export const junit: Adapter = {
+  id: "junit",
+  detect: ({ files }) =>
+    files.some((f) => ["pom.xml", "build.gradle", "build.gradle.kts"].includes(f)),
+  async list({ config, cwd, run }) {
+    const paths: string[] = [];
+    for (const path of [
+      "target/test-classes",
+      "build/classes/java/test",
+      "build/classes/kotlin/test",
+    ]) {
+      if ((await stat(join(cwd, path), { throwIfNoEntry: false }))?.isDirectory()) paths.push(path);
+    }
+    if (paths.length > 1) throw new Ambiguous();
+    const jar = process.env.JUNIT_CONSOLE_JAR;
+    if (!paths[0] || !jar) throw new Unsupported();
+    const classes = await realpath(join(cwd, paths[0]));
+    if (!inside(cwd, classes)) invalid();
+    const classpath = [
+      await realpath(jar),
+      classes,
+      join(cwd, paths[0].replace(/test-classes$/, "classes").replace(/\/test$/, "/main")),
+    ];
+    if (paths[0].startsWith("build/"))
+      classpath.push(join(cwd, "build/resources/test"), join(cwd, "build/resources/main"));
+    if (classpath.some((p) => p.includes(delimiter))) invalid();
+    if (config.classpath) {
+      const extra = (await readBounded(resolve(cwd, config.classpath), 256 * 1024, [cwd])).trim();
+      if (!extra || /[\r\n\0]/.test(extra) || extra.split(delimiter).includes("")) invalid();
+      classpath.push(extra);
+    }
+    const raw = await run(
+      "java",
+      ["-cp", classpath.join(delimiter), asset("SelectorInventory.java"), classes],
+      cwd,
+    );
+    const lines = raw.trimEnd().split(/\r?\n/);
+    const count = lines.pop();
+    if (count !== `count:${lines.length}`) invalid();
+    const names = lines.map((line) => {
+      if (!line.startsWith("class:")) invalid();
+      return line.slice(6);
+    });
+    if (names.some((n) => !javaName.test(n))) invalid();
+    return { kind: "junit", tests: normalize(JSON.stringify(names)) };
+  },
+};
+export const javaName = /^[\p{L}_$][\p{L}\p{N}_$]*(?:\.[\p{L}_$][\p{L}\p{N}_$]*)*$/u;

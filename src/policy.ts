@@ -1,6 +1,6 @@
 import { matchesGlob } from "node:path/posix";
 import type { Config } from "./config.ts";
-import type { TestCase } from "./discovery.ts";
+import type { TestCase } from "./inventory.ts";
 
 export type Rules = Pick<Config, "min" | "threshold" | "always">;
 export type Proposal = { ids: string[]; reasons: Record<string, string[]> };

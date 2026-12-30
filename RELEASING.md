@@ -5,7 +5,7 @@ Only the repository owner decides whether to distribute privately, tag or publis
 ## Verify the candidate
 
 - [ ] Review the license, third-party notices, dependency changes and package version. Confirm no secrets, real inventories or consumer files are tracked.
-- [ ] On Node 24, run `npm ci --ignore-scripts`, `npm run build`, `npm run verify`, the pytest adapter test, actionlint and the [native check](CONTRIBUTING.md). Include `action.yml`, `package-lock.json` and the regenerated `dist/` in the reviewed commit.
+- [ ] On Node 24, run `npm ci --ignore-scripts`, `npm run build`, `npm run verify`, the pytest adapter test, actionlint and the [runner, native Mac and iOS checks](CONTRIBUTING.md). Include `action.yml`, `package-lock.json` and the regenerated `dist/` in the reviewed commit.
 - [ ] Confirm hosted CI including `uses: ./` without credentials, inspect a full fallback and exercise an approved synthetic Jev request in a private pilot. Verify model ID, request limits, billing visibility, data handling and retry behavior before real workloads.
 - [ ] With the target Xcode version and simulator, validate enumeration and actual runner results for all test technologies in use. Check ID grouping, mandatory cases and a full fallback. Audit shadow proposals before enabling selection.
 

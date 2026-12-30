@@ -23,19 +23,42 @@ test("action contract matches the runtime defaults and consumer workflows", () =
   );
   keys.add("api-key");
   assert.deepEqual(keys, new Set(Object.keys(action.inputs)));
-  for (const name of ["xcode", "pytest", "playwright"]) {
+  for (const name of [
+    "xcode",
+    "pytest",
+    "playwright",
+    "javascript",
+    "go",
+    "rust",
+    "dotnet",
+    "junit",
+  ]) {
     const doc = yaml(`examples/${name}.yml`);
     assert.equal(doc.on, "pull_request");
     assert.deepEqual(doc.permissions, { contents: "read" });
     const steps = doc.jobs.tests.steps;
     assert.equal(steps[0].with["fetch-depth"], 0);
-    const selection = steps.at(-2);
+    const selection = steps.find((s: { id: string }) => s.id === "selector");
     assert.equal(selection.id, "selector");
     assert.equal(selection.with.mode, "shadow");
     for (const input in selection.with) assert.ok(keys.has(input));
-    parseInputs((key) => selection.with[key] ?? "");
-    assert.match(steps.at(-1).run, /RUN_ALL/);
-    for (const step of steps) if (step.run) execFileSync("/bin/bash", ["-n", "-c", step.run]);
+    for (const framework of doc.jobs.tests.strategy?.matrix?.framework ?? [undefined]) {
+      parseInputs((key) =>
+        key === "framework" && framework
+          ? framework
+          : key === "dotnet-runner"
+            ? (doc.jobs.tests.env?.PLATFORM ?? "")
+            : key === "dotnet-assembly"
+              ? (doc.jobs.tests.env?.DLL ?? "")
+              : (selection.with[key] ?? ""),
+      );
+    }
+    const execute = steps[steps.indexOf(selection) + 1];
+    assert.match(execute.run, /RUN_ALL/);
+    if (["javascript", "go", "rust", "dotnet", "junit"].includes(name))
+      assert.match(execute.env.ARGS_FILE, /runner-args-file/);
+    for (const step of steps)
+      if (step.run && name !== "dotnet") execFileSync("/bin/bash", ["-n", "-c", step.run]);
   }
 });
 

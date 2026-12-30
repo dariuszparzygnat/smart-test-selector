@@ -1,14 +1,21 @@
 import { readFile } from "node:fs/promises";
 import { matchesGlob } from "node:path/posix";
 import type { Config } from "./config.ts";
-import { type TestCase, validPath } from "./discovery.ts";
+import { type TestCase, validPath } from "./inventory.ts";
 import type { Run } from "./runtime.ts";
 
 export type Revisions = { base: string; head: string };
 export type PullRequest = Revisions & { merge?: string };
 export type Change = { paths: string[]; status: string };
-export type State = { changed_paths: string[]; patch: string };
-export class UnsafeChange extends Error {}
+import type { ChangeContext } from "./providers/types.ts";
+import { resolve as resolvePath } from "node:path";
+export class UnsafeChange extends Error {
+  readonly code: string;
+  constructor(code = "unsupported-change") {
+    super(code);
+    this.code = code;
+  }
+}
 export class Untrusted extends Error {}
 
 function sha(value: unknown): string {
@@ -43,7 +50,7 @@ export async function revisions(
   pr?: PullRequest,
 ): Promise<Revisions> {
   const git = async (...args: string[]) => (await run("git", args, root, 8192, 10_000)).trimEnd();
-  if ((await git("rev-parse", "--show-toplevel")) !== root)
+  if (resolvePath(await git("rev-parse", "--show-toplevel")) !== root)
     throw new Error("Expected workspace root");
   const resolve = async (ref: string) =>
     sha(await git("rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`));
@@ -101,8 +108,9 @@ export async function changes(
     i += paths.length;
     if (paths.length !== (status === "R" ? 2 : 1)) throw new UnsafeChange();
     for (const path of paths) {
-      if (!validPath(path) || broad(path) || globs.some((g) => matchesGlob(path, g)))
-        throw new UnsafeChange();
+      if (!validPath(path)) throw new UnsafeChange("unsafe-path");
+      if (globs.some((g) => matchesGlob(path, g))) throw new UnsafeChange("force-full-path");
+      if (broad(path)) throw new UnsafeChange("protected-path");
     }
     result.push({ paths, status });
   }
@@ -112,28 +120,38 @@ export async function changes(
 // Unknown extensions and infrastructure changes are deliberately ineligible.
 function broad(path: string) {
   return (
-    !/\.(?:swift|m|mm|h|c|cc|cpp|hpp|py|js|jsx|ts|tsx|java|kt|kts|cs|go|rb|php|scala|dart|rs)$/i.test(
+    !/\.(?:swift|m|mm|h|c|cc|cpp|hpp|py|[cm]?js|jsx|[cm]?ts|tsx|css|scss|vue|svelte|razor|java|kt|kts|cs|go|rb|php|scala|dart|rs)$/i.test(
       path,
     ) ||
     /(^|\/)(?:\.|__?(?:mocks|snapshots|fixtures)__?|node_modules|pods|vendor|build|dist|generated|coverage|scripts?|ci|fastlane|support|sharedtests?|test(?:helpers?|support|utils?|data|resources)|fixtures?|snapshots?|mocks?)(?:\/|$)/i.test(
+      path,
+    ) ||
+    /(?:^|\/)(?:build\.rs|settings\.gradle\.kts|.*\.csproj|assemblyinfo\.cs|.*\.d\.ts)$/i.test(
       path,
     ) ||
     /(?:^|\/)\./.test(path) ||
     /(?:secret|credential|private[-_]?key|api[-_]?key|password|provision|entitlement|snapshot|fixture|generated|\.g\.|\.gen\.|\.pb\.|\.min\.|\.designer\.|\.config\.|buildsettings|base[-_]?test|test[-_]?(?:base|setup|helper|support|utils|environment)|global[-_]?(?:setup|teardown)|(?:setup|teardown)[-_]?tests)/i.test(
       path,
     ) ||
-    /(^|\/)(?:package(?:@[^/]*)?|conftest|setup|teardown|bootstrap|settings|build|manifest|config|gradlew|dependencies|.*\.gradle|.*lock|.*\.setup|.*\.teardown)\./i.test(
+    /(^|\/)(?:package(?:@[^/]*)?|conftest|setup|teardown|bootstrap|gradlew|dependencies|.*\.gradle|.*\.lock|globalusings|.*\.setup|.*\.teardown)\./i.test(
       path,
     )
   );
 }
-function looksLikeTest(path: string) {
-  return /(^|\/)(?:__(?:tests|specs)__|[^/]*(?:tests?|testcases?|specs?|e2e)|(?:tests?|spec|e2e)[^/]*)(?:\/|\.|$)/i.test(
-    path,
-  );
+export function looksLikeTest(path: string) {
+  return path.split("/").some((part) => {
+    const stem = part.split(".")[0] ?? "";
+    return (
+      /(?:^|[._-])(?:__)?(?:tests?|specs?|testcases?|e2e)(?:__)?(?:[._-]|$)/i.test(part) ||
+      /(?:Tests?|TestCases?|Specs?|E2E)$/.test(stem) ||
+      /^(?:Tests?|Spec|E2E)(?=[A-Z0-9])/.test(stem)
+    );
+  });
 }
 
-export function evidence(changed: Change[], tests: TestCase[]) {
+export function evidence(changed: Change[], tests: TestCase[], testPaths: string[] = []) {
+  const testFile = (p: string) =>
+    looksLikeTest(p) || testPaths.some((glob) => matchesGlob(p, glob));
   const index = new Map<string, string[]>();
   for (const t of tests) {
     if (t.sourcePath) {
@@ -145,14 +163,14 @@ export function evidence(changed: Change[], tests: TestCase[]) {
   const mandatory = new Set<string>();
   const production: string[] = [];
   for (const { paths, status } of changed) {
-    if (paths.some((p) => looksLikeTest(p) || index.has(p))) {
+    if (paths.some((p) => testFile(p) || index.has(p))) {
       const ids = index.get(paths.at(-1) ?? "");
       if (
         status === "D" ||
         !ids ||
-        (status === "R" && !looksLikeTest(paths[0] ?? "") && !index.has(paths[0] ?? ""))
+        (status === "R" && !testFile(paths[0] ?? "") && !index.has(paths[0] ?? ""))
       )
-        throw new UnsafeChange();
+        throw new UnsafeChange("unmapped-test");
       for (const id of ids) mandatory.add(id);
     } else production.push(...paths);
   }
@@ -176,9 +194,35 @@ export async function context(
   rev: Revisions,
   changed: Change[],
   production: string[],
-): Promise<State> {
-  const changed_paths = changed.flatMap((c) => c.paths);
-  if (!production.length) return { changed_paths, patch: "" };
+): Promise<ChangeContext> {
+  const paths = changed.flatMap((c) => c.paths);
+  if (!production.length) return { paths, patch: "" };
+  // Check for embedded tests and generated sources even when the changed
+  // hunk only contains an assertion or a string literal.
+  const markers =
+    "^[[:space:]]*(#\\[.*(test|bench)|mod tests[[:space:]]*\\{|@(Test|Suite|ParameterizedTest|RepeatedTest|Theory|RunWith|org[.]junit[.])|(async[[:space:]]+)?def test_|(describe|it|test)\\(|\\[(Fact|Test|Theory))|XCTestCase|@generated|auto-generated|Code generated .* DO NOT EDIT";
+  const mixed = await run(
+    "git",
+    [
+      "grep",
+      "--no-textconv",
+      "-l",
+      "-z",
+      "-I",
+      "-E",
+      "-e",
+      markers,
+      rev.base,
+      rev.head,
+      "--",
+      ...production,
+    ],
+    root,
+    128 * 1024,
+    10_000,
+    { allowNoMatch: true },
+  );
+  if (mixed) throw new UnsafeChange("mixed-source");
   const args = [
     ...diff,
     "--unified=0",
@@ -197,6 +241,6 @@ export async function context(
     ) ||
     sensitive(patch)
   )
-    throw new UnsafeChange();
-  return { changed_paths, patch };
+    throw new UnsafeChange("unsafe-patch");
+  return { paths, patch };
 }

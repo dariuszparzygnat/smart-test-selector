@@ -1,0 +1,55 @@
+name: JavaScript tests
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    # Keep only installed runners in this matrix.
+    strategy:
+      fail-fast: false
+      matrix:
+        framework: [vitest, jest, e2e, playwright]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - id: build
+        shell: bash
+        env:
+          FRAMEWORK: ${{ matrix.framework }}
+        run: |
+          npm ci
+          if [[ "$FRAMEWORK" == playwright ]]; then npx --no-install playwright install --with-deps; fi
+      - id: selector
+        uses: OWNER/smart-test-selector@REVIEWED_COMMIT_SHA
+        with:
+          api-key: ${{ secrets.JEV_API_KEY }}
+          mode: shadow
+          discovery-timeout: '180'
+          framework: ${{ matrix.framework }}
+      - name: Run tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          RUN_ALL: ${{ steps.selector.outputs.run-all }}
+          RUNNER: ${{ steps.selector.outputs.runner }}
+          ARGS_FILE: ${{ steps.selector.outputs.runner-args-file }}
+          FRAMEWORK: ${{ matrix.framework }}
+        shell: bash
+        run: |
+          filters=()
+          if [[ "$RUN_ALL" == false && ($RUNNER == "$FRAMEWORK" || ($FRAMEWORK == jest && $RUNNER == jest-files)) && -s "$ARGS_FILE" ]] &&
+             jq -e 'type == "array" and length > 0 and all(.[]; type == "string" and length > 0 and (test("[\\r\\n\\x00]") | not))' "$ARGS_FILE" >/dev/null; then
+            mapfile -t filters < <(jq -r '.[]' "$ARGS_FILE")
+          fi
+          case "$FRAMEWORK" in
+            jest) ./node_modules/.bin/jest "${filters[@]}" ;;
+            vitest) ./node_modules/.bin/vitest run "${filters[@]}" ;;
+            e2e) ./node_modules/.bin/e2e run "${filters[@]}" ;;
+            playwright) ./node_modules/.bin/playwright test "${filters[@]}" ;;
+            *) exit 1 ;;
+          esac

@@ -16,7 +16,9 @@
     "build": "node scripts/build.mjs",
     "check:dist": "node scripts/build.mjs --check",
     "verify": "npm run format:check && npm run lint && npm run typecheck && npm run check:dist && npm test",
-    "test:native": "node scripts/check-native.ts"
+    "test:native": "node scripts/check-native.ts",
+    "test:runners": "node scripts/check-runners.ts",
+    "test:ios": "node scripts/check-ios.ts"
   },
   "dependencies": {
     "@actions/core": "3.0.1"

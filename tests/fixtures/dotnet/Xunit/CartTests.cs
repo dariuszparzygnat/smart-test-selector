@@ -1,0 +1,8 @@
+using Xunit;
+namespace Probe;
+public class CartTests
+{
+    [Fact] public void Opens() { }
+    [Fact] public void Closes() { }
+    [Theory, InlineData(1), InlineData(2)] public void Quantity(int amount) { if (amount < 1) throw new System.Exception(); }
+}

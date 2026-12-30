@@ -5,9 +5,12 @@ branding:
   color: blue
 inputs:
   api-key:
-    description: TypeSafe API secret. An empty value requests all tests.
+    description: Scoring provider API secret. An empty value requests all tests.
+  provider:
+    description: Scoring provider ID (jev)
+    default: jev
   framework:
-    description: auto, xcode or custom
+    description: auto, xcode, dotnet, pytest, vitest, jest, playwright, e2e, rust, go, junit or custom
     default: auto
   working-directory:
     description: Discovery directory relative to GITHUB_WORKSPACE
@@ -15,7 +18,19 @@ inputs:
   tests-file:
     description: UTF-8 test inventory relative to the discovery directory or under RUNNER_TEMP
   list-command:
-    description: Trusted Bash command or script for listing tests only
+    description: Trusted Bash or Windows PowerShell Core discovery script
+  discovery-timeout:
+    description: Maximum discovery duration in whole seconds (1 to 600)
+    default: '60'
+  discovery-env:
+    description: Optional newline-separated names from the documented allowlist of non-secret discovery settings
+  dotnet-assembly:
+    description: Relative path to one prebuilt test DLL under the working directory
+  dotnet-runner:
+    description: auto, vstest or mtp
+    default: auto
+  junit-classpath-file:
+    description: Optional module-relative file containing the test runtime dependency classpath
   scheme:
     description: Built Xcode scheme
   destination:
@@ -37,8 +52,7 @@ inputs:
     description: shadow for preview or select for a usable subset
     default: shadow
   model:
-    description: Exact compatible Jev model ID
-    default: jev-1.16.0
+    description: Exact model ID, defaults to the provider pin
   threshold:
     description: Inclusive relevance threshold
     default: '0.40'
@@ -47,6 +61,8 @@ inputs:
     default: '10'
   always-include:
     description: One mandatory test ID glob per line
+  test-paths:
+    description: Extra repository path globs for test code, one per line
   force-full-paths:
     description: One additional repository path glob per line requiring all tests
   base:
@@ -57,6 +73,10 @@ inputs:
     description: Request all tests without discovery or scoring
     default: 'false'
 outputs:
+  runner:
+    description: Discovered runner or inventory format, empty before discovery
+  runner-args-file:
+    description: Private JSON array of filter arguments for a native subset or empty
   run-all:
     description: 'true unless there is an effective subset in select mode'
   selected-tests-file:

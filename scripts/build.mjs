@@ -14,6 +14,8 @@ const result = await build({
   },
 });
 const assets = new Map([["index.js", result.outputFiles[0].contents]]);
+for (const name of ["list_pytest.py", "playwright-inventory.mjs", "SelectorInventory.java"])
+  assets.set(name, await readFile(`examples/${name}`));
 const names = new Set(
   Object.keys(result.metafile.inputs)
     .map((path) => path.match(/^node_modules\/((?:@[^/]+\/)?[^/]+)/)?.[1])

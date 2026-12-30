@@ -1,0 +1,47 @@
+name: JUnit tests
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - id: build
+        shell: bash
+        run: |
+          jar="$RUNNER_TEMP/junit.jar"
+          curl -fsSL https://repo.maven.apache.org/maven2/org/junit/platform/junit-platform-console-standalone/1.12.2/junit-platform-console-standalone-1.12.2.jar -o "$jar"
+          echo "329bd10288875a74d04c9ca6b7c9889c265ddf87b21a9ea42a7f7392f391472a  $jar" | sha256sum -c -
+          echo "JUNIT_CONSOLE_JAR=$jar" >> "$GITHUB_ENV"
+          mvn -B test-compile dependency:build-classpath -Dmdep.outputFile=target/dependencies.txt
+      - id: selector
+        uses: OWNER/smart-test-selector@REVIEWED_COMMIT_SHA
+        with:
+          api-key: ${{ secrets.JEV_API_KEY }}
+          mode: shadow
+          discovery-timeout: '180'
+          junit-classpath-file: target/dependencies.txt
+      - name: Run tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          RUN_ALL: ${{ steps.selector.outputs.run-all }}
+          RUNNER: ${{ steps.selector.outputs.runner }}
+          ARGS_FILE: ${{ steps.selector.outputs.runner-args-file }}
+        shell: bash
+        run: |
+          filters=()
+          if [[ "$RUN_ALL" == false && $RUNNER == junit && -s "$ARGS_FILE" ]] &&
+             jq -e 'type == "array" and length > 0 and all(.[]; type == "string" and length > 0 and (test("[\\r\\n\\x00]") | not))' "$ARGS_FILE" >/dev/null; then
+            mapfile -t filters < <(jq -r '.[]' "$ARGS_FILE")
+          fi
+          if (( ${#filters[@]} == 0 )); then filters=(--scan-class-path=target/test-classes); fi
+          cp="target/test-classes:target/classes:$(cat target/dependencies.txt)"
+          java -jar "$JUNIT_CONSOLE_JAR" execute --class-path "$cp" --include-classname='.*' --fail-if-no-tests "${filters[@]}"

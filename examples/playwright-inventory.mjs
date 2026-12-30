@@ -14,7 +14,10 @@ export default class Inventory {
       ) {
         throw new Error("Ambiguous --test-list component");
       }
-      return { id: parts.join(" › "), sourcePath: relative(process.cwd(), test.location.file) };
+      return {
+        id: parts.join(" › "),
+        sourcePath: relative(process.cwd(), test.location.file).replaceAll("\\", "/"),
+      };
     });
   }
   onEnd(result) {

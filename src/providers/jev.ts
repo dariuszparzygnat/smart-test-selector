@@ -1,7 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import type { TestCase } from "./discovery.ts";
-import type { State } from "./git.ts";
-import { record, decode } from "./runtime.ts";
+import { ScoringError, type Metrics, type ScoreInput, type ScoringProvider } from "./types.ts";
+import { record, decode } from "../runtime.ts";
 
 const endpoint = "https://api.typesafe.ai/v1/systemone";
 const question =
@@ -16,21 +15,21 @@ export const runtime = {
   random: Math.random,
 };
 export type Runtime = typeof runtime;
-export type Metrics = {
-  requests: number;
-  elapsedMs: number;
-  inputTokens?: number;
-  outputTokens?: number;
+const limits = {
+  requests: 80,
+  concurrency: 2,
+  timeoutMs: 45_000,
+  batchBytes: 56_000,
+  candidateBytes: 28_000,
 };
-export type ScoreInput = {
-  key: string;
-  model: string;
-  state: State;
-  tests: TestCase[];
-  metrics: Metrics;
+export const jev: ScoringProvider = {
+  limits,
+  id: "jev",
+  defaultModel: "jev-1.16.0",
+  validateModel: (model) => /^jev-[\w.-]{1,80}$/.test(model),
+  score,
 };
-export type Scorer = (input: ScoreInput) => Promise<Map<string, number>>;
-export class ContextLimit extends Error {}
+const toState = ({ change }: ScoreInput) => ({ changed_paths: change.paths, patch: change.patch });
 type Entry = {
   qid: string;
   id: string;
@@ -38,7 +37,9 @@ type Entry = {
 };
 
 // Use serialized UTF-8 bytes as a conservative token estimate with spare capacity.
-function batches({ model, state, tests }: ScoreInput) {
+function batches(input: ScoreInput) {
+  const { model, tests } = input;
+  const state = toState(input);
   const fixed = Buffer.byteLength(JSON.stringify({ model, state, questions: {} }));
   const groups: Entry[][] = [];
   let current: Entry[] = [];
@@ -47,8 +48,8 @@ function batches({ model, state, tests }: ScoreInput) {
     const qid = `q${String(index + 1).padStart(4, "0")}`;
     const value = { type: "noul" as const, instructions: { question, test_name: test.name } };
     const cost = Buffer.byteLength(JSON.stringify({ [qid]: value }));
-    if (fixed + cost > 28_000) throw new ContextLimit();
-    if (size + cost > 56_000) {
+    if (fixed + cost > limits.candidateBytes) throw new ScoringError("context");
+    if (size + cost > limits.batchBytes) {
       groups.push(current);
       current = [];
       size = fixed;
@@ -57,7 +58,7 @@ function batches({ model, state, tests }: ScoreInput) {
     size += cost;
   }
   if (current.length) groups.push(current);
-  if (groups.length > 80) throw new ContextLimit();
+  if (groups.length > limits.requests) throw new ScoringError("context");
   return groups;
 }
 
@@ -72,7 +73,7 @@ async function body(response: Response) {
     size += value.byteLength;
     if (size > 256 * 1024) {
       await reader.cancel();
-      throw new Error("Response too large");
+      throw new ScoringError("invalid-response");
     }
     chunks.push(value);
   }
@@ -92,7 +93,7 @@ function validate(
     !record(data.answers) ||
     Object.keys(data.answers).length !== group.length
   )
-    throw new Error("Unexpected response");
+    throw new ScoringError("invalid-response");
   for (const { qid, id } of group) {
     const answer = data.answers[qid];
     if (
@@ -103,7 +104,7 @@ function validate(
       answer.noul < 0 ||
       answer.noul > 1
     )
-      throw new Error("Invalid score");
+      throw new ScoringError("invalid-response");
     scores.set(id, answer.noul);
   }
   if (record(data.usage)) {
@@ -123,9 +124,11 @@ function retryDelay(value: string | null, attempt: number, clock: Runtime) {
 }
 
 export async function score(input: ScoreInput, clock: Runtime = runtime) {
-  const { key, model, state, metrics } = input;
+  const { key, model, metrics } = input;
+  const state = toState(input);
   const start = clock.now();
-  const remaining = () => 45_000 - (clock.now() - start);
+  const remaining = () => limits.timeoutMs - (clock.now() - start);
+  let stopped = false;
   const scores = new Map<string, number>();
   async function request(group: Entry[], depth: number): Promise<void> {
     const payload = JSON.stringify({
@@ -133,12 +136,15 @@ export async function score(input: ScoreInput, clock: Runtime = runtime) {
       state,
       questions: Object.fromEntries(group.map((e) => [e.qid, e.value])),
     });
-    if (payload.includes(key)) throw new Error("Unsafe payload");
+    if (payload.includes(key)) throw new ScoringError("rejected");
     for (let attempt = 0; attempt < 3; attempt++) {
+      if (stopped) return;
       const timeLeft = remaining();
-      if (timeLeft <= 0 || metrics.requests >= 80) throw new Error("Budget exhausted");
+      if (timeLeft <= 0 || metrics.requests >= limits.requests) throw new ScoringError("transient");
       metrics.requests++;
-      const signal = AbortSignal.timeout(Math.min(timeLeft, 10_000));
+      input.signal?.throwIfAborted();
+      const timer = AbortSignal.timeout(Math.min(timeLeft, 10_000));
+      const signal = input.signal ? AbortSignal.any([timer, input.signal]) : timer;
       let response: Response | undefined;
       let text = "";
       try {
@@ -151,31 +157,57 @@ export async function score(input: ScoreInput, clock: Runtime = runtime) {
         });
         text = await body(response);
       } catch (error) {
+        input.signal?.throwIfAborted();
         if (response && !signal.aborted) throw error;
         response = undefined;
       }
-      if (remaining() <= 0) throw new Error("Deadline exceeded");
-      if (response?.status === 200)
-        return validate(JSON.parse(text), model, group, scores, metrics);
+      if (remaining() <= 0) throw new ScoringError("transient");
+      if (response?.status === 200) {
+        let data: unknown;
+        try {
+          data = JSON.parse(text);
+        } catch {
+          throw new ScoringError("invalid-response");
+        }
+        return validate(data, model, group, scores, metrics);
+      }
       if (
         response?.status === 413 ||
         (response?.status === 400 && text.includes("max_tokens_exceeded"))
       ) {
-        if (depth >= 4 || group.length < 2) throw new ContextLimit();
+        if (depth >= 4 || group.length < 2) throw new ScoringError("context");
         const middle = Math.floor(group.length / 2);
         await request(group.slice(0, middle), depth + 1);
         await request(group.slice(middle), depth + 1);
         return;
       }
       if (response && ![408, 429, 500, 502, 503, 504, 529].includes(response.status))
-        throw new Error("Request rejected");
+        throw new ScoringError(
+          [401, 403].includes(response.status) ? "authentication" : "rejected",
+        );
       const ms = retryDelay(response?.headers.get("retry-after") ?? null, attempt, clock);
-      if (attempt === 2 || ms >= remaining()) throw new Error("Retry budget exhausted");
+      if (attempt === 2 || ms >= remaining()) throw new ScoringError("transient");
       await clock.wait(ms);
     }
   }
   try {
-    for (const group of batches(input)) await request(group, 0);
+    const queue = batches(input);
+    // Complete at most two batches at once. Stop scheduling on the first failure
+    // and drain in-flight work before publishing final metrics.
+    const worker = async () => {
+      while (!stopped) {
+        const group = queue.shift();
+        if (!group) return;
+        try {
+          await request(group, 0);
+        } catch (error) {
+          stopped = true;
+          throw error;
+        }
+      }
+    };
+    const results = await Promise.allSettled(Array.from({ length: limits.concurrency }, worker));
+    for (const result of results) if (result.status === "rejected") throw result.reason;
     return scores;
   } finally {
     metrics.elapsedMs = clock.now() - start;

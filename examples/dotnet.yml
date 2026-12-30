@@ -1,0 +1,53 @@
+name: .NET tests
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: windows-latest
+    # Set these to match your prebuilt project and runner.
+    env:
+      PLATFORM: vstest
+      DLL: bin/Release/net8.0/Example.Tests.dll
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '8.0.x'
+      - id: build
+        run: dotnet build -c Release
+      - id: selector
+        uses: OWNER/smart-test-selector@REVIEWED_COMMIT_SHA
+        with:
+          api-key: ${{ secrets.JEV_API_KEY }}
+          mode: shadow
+          discovery-timeout: '180'
+          dotnet-assembly: ${{ env.DLL }}
+          dotnet-runner: ${{ env.PLATFORM }}
+      - name: Run tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          RUN_ALL: ${{ steps.selector.outputs.run-all }}
+          RUNNER: ${{ steps.selector.outputs.runner }}
+          ARGS_FILE: ${{ steps.selector.outputs.runner-args-file }}
+        shell: pwsh
+        run: |
+          $filters = @()
+          if ($env:RUN_ALL -eq 'false' -and $env:RUNNER -eq $env:PLATFORM -and $env:ARGS_FILE) {
+            try {
+              $data = Get-Content -Raw -LiteralPath $env:ARGS_FILE -ErrorAction Stop | ConvertFrom-Json -NoEnumerate -ErrorAction Stop
+              if ($data -is [array] -and $data.Count -gt 0 -and
+                  !($data | Where-Object { $_ -isnot [string] -or $_ -match '[\r\n\x00]' })) {
+                $filters = $data
+              }
+            } catch { Write-Warning 'Filter unavailable. Running all tests.' }
+          }
+          switch ($env:PLATFORM) {
+            'vstest' { dotnet vstest $env:DLL @filters }
+            'mtp' { dotnet $env:DLL @filters }
+            default { throw 'Set PLATFORM to vstest or mtp' }
+          }
+          exit $LASTEXITCODE

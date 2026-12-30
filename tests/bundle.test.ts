@@ -80,6 +80,7 @@ function setup(t: TestContext) {
     if (!fail) assert.deepEqual(Object.keys(values).sort(), Object.keys(manifest.outputs).sort());
     const get = (name: string) => values[name] ?? "";
     if (!fail && get("run-all") === "true") {
+      assert.equal(get("runner-args-file"), "");
       assert.equal(get("selected-tests-file"), "");
       assert.equal(get("selected-tests"), "");
       assert.equal(get("reduction-percentage"), "0");
@@ -120,6 +121,8 @@ test("bundled shadow and select with the actual Xcode consumer step and an exter
     assert.equal(get("selected-count"), mode === "shadow" ? "4" : "3");
     assert.equal(get("run-all"), String(mode === "shadow"));
     assert.equal(get("reduction-percentage"), mode === "shadow" ? "0" : "25");
+    assert.equal(report.provider, "jev");
+    assert.equal(report.runner, "custom");
     assert.equal(report.version, 1);
     assert.deepEqual(report.revisions, { base, head });
     assert.deepEqual(report.proposedIds, [A, B, C]);
@@ -238,4 +241,18 @@ test("audit distinguishes a missed PR from missed failures and rejects the wrong
   assert.equal(audit([A, D]).missedFailingPR, false);
   assert.throws(() => audit([D], "wrong"));
   assert.throws(() => audit(["not in inventory"]));
+});
+test("the bundle emits native argument data only for a safe effective subset", (t) => {
+  const { invoke } = setup(t);
+  const inputs = { INPUT_FRAMEWORK: "xcode", INPUT_MODE: "select" };
+  const { get, report } = invoke(inputs);
+  assert.equal(report.runner, "xcode");
+  assert.deepEqual(
+    JSON.parse(read(get("runner-args-file"))),
+    [A, B, C].map((id) => `-only-testing:${id}`),
+  );
+  assert.equal(invoke({ ...inputs, INPUT_MODE: "shadow" }).get("runner-args-file"), "");
+  const unsafe = invoke({ ...inputs, INPUT_FRAMEWORK: "vitest" });
+  assert.equal(unsafe.get("reason"), "unsafe-filter");
+  assert.equal(unsafe.get("runner-args-file"), "");
 });

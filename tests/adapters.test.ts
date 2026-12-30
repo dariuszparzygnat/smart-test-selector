@@ -1,0 +1,385 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { join } from "node:path";
+import { writeFileSync } from "node:fs";
+import { adapterFor } from "../src/adapters/index.ts";
+import { filterArgs } from "../src/adapters/filters.ts";
+import { goInventory } from "../src/adapters/go.ts";
+import { parseMtp } from "../src/adapters/dotnet.ts";
+import { Ambiguous, Unsupported, type Inventory } from "../src/adapters/types.ts";
+import { customShell, inventory, normalize } from "../src/discovery.ts";
+import { changes, evidence, looksLikeTest } from "../src/git.ts";
+import { mapSources } from "../src/mapping.ts";
+import { run, childEnvironment } from "../src/runtime.ts";
+import { select } from "../src/action.ts";
+import { providerFor } from "../src/providers/index.ts";
+import { config, fixture } from "./helpers.ts";
+
+test("provider-specific defaults, bounded timeout, strict adapter options", () => {
+  assert.equal(config().provider, "jev");
+  assert.equal(providerFor("jev")?.defaultModel, config().model);
+  assert.equal(config({ "discovery-timeout": "150" }).timeoutMs, 150000);
+  for (const values of [
+    { provider: "other" },
+    { model: "arbitrary" },
+    { "discovery-timeout": "0" },
+    { "discovery-timeout": "30s" },
+    { "discovery-timeout": "601" },
+    { framework: "rust", scheme: "Test" },
+    { framework: "jest", "list-command": "bad" },
+    { "dotnet-assembly": "../Test.dll" },
+    { "dotnet-runner": "legacy" },
+    { framework: "pytest", "dotnet-assembly": "Test.dll" },
+  ])
+    assert.throws(() => config(values));
+});
+
+test("detection is scoped, metadata-only and fails closed on mixed workspaces", async (t) => {
+  const { write, root, temp } = fixture(t);
+  for (const [name, file] of Object.entries({
+    go: "go.mod",
+    junit: "pom.xml",
+    dotnet: "Probe.Tests.csproj",
+    rust: "Cargo.toml",
+    xcode: "Probe.xcodeproj/file",
+    pytest: "pytest.ini",
+    e2e: "e2e.config.ts",
+    vitest: "vitest.config.mjs",
+    playwright: "playwright.config.js",
+    jest: "jest.config.cjs",
+  })) {
+    write(`${name}/${file}`, "");
+    assert.equal((await adapterFor(config(), join(root, name))).id, name);
+  }
+  await assert.rejects(adapterFor(config(), root), Unsupported);
+  write("package.json", JSON.stringify({ devDependencies: { jest: "*", vitest: "*" } }));
+  await assert.rejects(
+    inventory(config(), root, temp, temp, async () => assert.fail()),
+    Ambiguous,
+  );
+  assert.equal((await adapterFor(config({ framework: "jest" }), root)).id, "jest");
+  write("ids.json", '["a","b"]');
+  const file = await inventory(config({ "tests-file": "ids.json" }), root, temp, temp, async () =>
+    assert.fail(),
+  );
+  assert.equal(file.kind, "custom");
+  const command = await inventory(
+    config({ "list-command": "trusted", "discovery-timeout": "7" }),
+    root,
+    temp,
+    temp,
+    async (_cmd, _args, _cwd, _limit, timeout) => {
+      assert.equal(timeout, 7000);
+      return '["a"]';
+    },
+  );
+  assert.equal(command.kind, "custom");
+});
+
+test("custom shells and runner-specific variables are allowlisted", () => {
+  const vars = {
+    NUGET_PACKAGES: "nuget",
+    DOTNET_ROOT: "dotnet",
+    VIRTUAL_ENV: "python",
+    CARGO_HOME: "cargo",
+    GITHUB_TOKEN: "private",
+    "INPUT_API-KEY": "private",
+    GITHUB_ENV: "private",
+    NUGET_AUTH_TOKEN: "private",
+    NODE_OPTIONS: "private",
+  };
+  for (const profile of ["dotnet", "rust", "pytest", "e2e", "custom", "xcode", "playwright"]) {
+    const env = childEnvironment(vars, { profile });
+    assert.ok(!JSON.stringify(env).includes("private"));
+    if (profile === "dotnet") assert.equal(env.NUGET_PACKAGES, "nuget");
+    if (profile === "e2e") assert.equal(env.E2E_TELEMETRY_DISABLED, "1");
+    if (profile === "pytest") assert.equal(env.VIRTUAL_ENV, "python");
+    if (profile === "rust") assert.equal(env.CARGO_HOME, "cargo");
+  }
+  assert.equal(customShell("test", "win32")[0], "pwsh");
+  assert.ok(customShell("test", "win32")[1].includes("-NonInteractive"));
+  assert.equal(customShell("test", "linux")[0], "/bin/bash");
+});
+
+test("fix filename false positives without exposing tests or generated code", async () => {
+  for (const basename of [
+    "Latest.swift",
+    "Contest.swift",
+    "Manifest.swift",
+    "SpecialOffer.swift",
+    "Specification.swift",
+    "Clock.swift",
+    "Block.swift",
+    "Lock.swift",
+    "Settings.swift",
+    "Settings.razor",
+    "Style.css",
+  ]) {
+    const path = `src/${basename}`;
+    const changed = await changes(
+      async () => `:100644 100644 a b M\0${path}\0`,
+      ".",
+      { base: "a", head: "b" },
+      [],
+    );
+    assert.deepEqual(evidence(changed, []).production, [path]);
+  }
+  for (const path of [
+    "SessionTests.swift",
+    "Tests/Unit.swift",
+    "Shop.Tests/Unit.cs",
+    "CartTestCase.cs",
+    "test_links.py",
+    "src/a.test.tsx",
+    "src/cart.e2e.ts",
+    "src/cart.spec.mts",
+    "src/__tests__/name.js",
+    "foo_test.rs",
+    "TestCache.java",
+  ])
+    assert.ok(looksLikeTest(path), path);
+});
+
+test("unique declarations map changed XCTest, Swift Testing and VSTest groups, duplicates and partial classes fall back", async (t) => {
+  const { root, write, commit } = fixture(t);
+  const swift = "ios/Tests/CartTests.swift",
+    modern = "ios/Tests/ModernTests.swift",
+    cs = "dotnet/CartTests.cs";
+  write(swift, "final class CartTests: XCTestCase {}");
+  write(modern, "@Suite struct ModernTests {}");
+  write(cs, "namespace Probe; public class CartTests { [Fact] public void Opens() {} }");
+  const head = commit();
+  const x: Inventory = {
+    kind: "xcode",
+    tests: normalize(
+      '["AppTests/CartTests/opens()","AppTests/CartTests/closes()","AppTests/ModernTests/example()"]',
+    ),
+  };
+  const d: Inventory = {
+    kind: "vstest",
+    tests: normalize('["Probe.CartTests.Opens","Probe.CartTests.Closes"]'),
+  };
+  const touched = (...paths: string[]) => paths.map((p) => ({ status: "M", paths: [p] }));
+  await mapSources(x, touched(swift, modern), run, root, "ios", head);
+  await mapSources(d, touched(cs), run, root, "dotnet", head);
+  assert.equal(evidence(touched(swift), x.tests).mandatory.size, 2);
+  assert.equal(evidence(touched(modern), x.tests).mandatory.size, 1);
+  assert.equal(evidence(touched(cs), d.tests).mandatory.size, 2);
+  write("ios/Tests/Other.swift", "extension CartTests {}");
+  write(cs, "public partial class CartTests { [Fact] public void Opens() {} }");
+  const next = commit();
+  for (const inv of [x, d]) {
+    const path = inv === x ? swift : cs;
+    for (const test of inv.tests) delete test.sourcePath;
+    await mapSources(inv, touched(path), run, root, ".", next);
+    assert.throws(() => evidence(touched(path), inv.tests));
+  }
+});
+test("Rust custom harness rejected before compiling or launching it", async (t) => {
+  const { root, temp, write } = fixture(t);
+  write("Cargo.toml", "[[test]]\nharness = false");
+  let calls = 0;
+  await assert.rejects(
+    inventory(config(), root, temp, temp, async (command, args) => {
+      calls++;
+      assert.equal(command, "cargo");
+      assert.equal(args[0], "metadata");
+      return JSON.stringify({ packages: [{ manifest_path: join(root, "Cargo.toml") }] });
+    }),
+    Unsupported,
+  );
+  assert.equal(calls, 1);
+});
+test("embedded Rust tests are withheld even when the changed hunk has no test marker", async (t) => {
+  const { write, commit, env, temp } = fixture(t);
+  write("src/lib.rs", "#[cfg(test)]\nmod tests {\n// before\n}");
+  const base = commit();
+  write("src/lib.rs", "#[cfg(test)]\nmod tests {\n// PRIVATE_BODY\n}");
+  commit();
+  const file = join(temp, "test-names");
+  writeFileSync(file, '["a","b"]');
+  let sent = false;
+  const { decision } = await select(
+    config({ base, "min-tests": "1", "tests-file": file }),
+    "synthetic-key",
+    {
+      env,
+      run,
+      now: Date.now,
+      score: async () => {
+        sent = true;
+        return new Map();
+      },
+    },
+  );
+  assert.equal(sent, false);
+  assert.equal(decision.detail, "mixed-source");
+});
+test("native filters encode literals and reject unsafe selectors", () => {
+  const regex = filterArgs("jest", ["a.* ([?])", "b|c"], "")[0]?.split("=")[1];
+  assert.ok(regex);
+  const pattern = new RegExp(regex);
+  assert.ok(pattern.test("a.* ([?])") && pattern.test("b|c"));
+  assert.ok(!pattern.test("b") && !pattern.test("aZZ"));
+  assert.deepEqual(filterArgs("vstest", ["N.A.Case(1)", "N.A.Next"], ""), [
+    "--TestCaseFilter:FullyQualifiedName=N.A.Case\\(1\\)|FullyQualifiedName=N.A.Next",
+  ]);
+  assert.throws(() => filterArgs("vstest", ['N.A.Test("a")'], ""));
+  assert.throws(() => filterArgs("e2e", ["--changed-since"], ""));
+  assert.throws(() => filterArgs("rust", ["--ignored"], ""));
+  assert.deepEqual(filterArgs("rust", ["a", "b"], ""), ["--", "--exact", "a", "b"]);
+  assert.deepEqual(filterArgs("mtp", ["a", "b"], ""), ["--filter-uid", "a", "b"]);
+  assert.deepEqual(filterArgs("playwright", ["a"], "/tmp/a b"), ["--test-list", "/tmp/a b"]);
+});
+test("Microsoft.Testing.Platform rejects unsupported schemas and ambiguous UIDs", () => {
+  for (const tests of [
+    [{}],
+    [{ uid: "--help", displayName: "one" }],
+    [
+      { uid: "a", displayName: "first" },
+      { uid: "a", displayName: "second" },
+    ],
+  ]) {
+    assert.throws(() => parseMtp(JSON.stringify({ schemaVersion: 1, tests }), "."));
+  }
+  assert.throws(() => parseMtp('{"schemaVersion":2,"tests":[]}', "."));
+});
+test("discovery settings cannot forward arbitrary environment names", () => {
+  assert.throws(() => config({ "discovery-env": "CI\nGITHUB_TOKEN" }));
+  assert.throws(() => config({ "discovery-env": "INPUT_API-KEY" }));
+  const extra = config({ "discovery-env": "CI\nTZ" }).extraEnv;
+  const env = childEnvironment(
+    { CI: "true", TZ: "UTC", GITHUB_TOKEN: "private", NODE_ENV: "test" },
+    { profile: "jest", extra },
+  );
+  assert.equal(env.CI, "true");
+  assert.equal(env.TZ, "UTC");
+  assert.equal(env.NODE_ENV, undefined);
+  assert.equal(env.GITHUB_TOKEN, undefined);
+});
+test("Go groups names across packages and rejects partial listing or runner output", () => {
+  const listing = (pkg: string) =>
+    ["start", "output", "pass"]
+      .map((Action) =>
+        JSON.stringify({
+          Package: pkg,
+          Action,
+          Output: Action === "output" ? "TestAdd\n" : undefined,
+        }),
+      )
+      .join("\n");
+  const output = `${listing("b")}\n${listing("a")}`;
+  assert.equal(goInventory(output)[0]?.name, "a, b › TestAdd");
+  assert.throws(() => goInventory(output.slice(0, output.lastIndexOf("\n"))));
+  assert.throws(() => goInventory(output.replace("TestAdd", "RUN TestAdd")));
+  assert.throws(() => filterArgs("go", ["TestAdd|.*"], ""));
+  assert.throws(() => filterArgs("junit", ["--scan-classpath"], ""));
+  assert.deepEqual(filterArgs("go", ["TestABC", "TestA"], ""), ["-run", "^(TestABC|TestA)$"]);
+});
+test("older Jest discovers files without ever trying a test execution command", async (t) => {
+  const { root, write, temp } = fixture(t);
+  write("package.json", '{"jest":{}}');
+  write("node_modules/jest/package.json", '{"name":"jest"}');
+  const commands: string[][] = [];
+  const inv = await inventory(config(), root, temp, temp, async (_node, args) => {
+    commands.push(args.slice(1));
+    return args.includes("--help")
+      ? "--listTests --runTestsByPath"
+      : JSON.stringify([join(root, "a b.test.js")]);
+  });
+  assert.equal(inv.kind, "jest-files");
+  assert.deepEqual(commands, [
+    ["--help"],
+    ["--listTests", "--json", "--runInBand", "--watch=false"],
+  ]);
+  assert.deepEqual(
+    filterArgs(
+      inv.kind,
+      inv.tests.map((t) => t.id),
+      "",
+    ),
+    ["--runTestsByPath", "a b.test.js"],
+  );
+  await assert.rejects(
+    inventory(config(), root, temp, temp, async (_node, args) => {
+      assert.deepEqual(args.slice(1), ["--help"]);
+      return "unknown CLI";
+    }),
+    Unsupported,
+  );
+});
+test("e2e rejects missing locations, outside files and ambiguous dispositions", async (t) => {
+  const { root, write, temp } = fixture(t);
+  write("package.json", '{"devDependencies":{"e2e":"*"}}');
+  write("node_modules/e2e/package.json", '{"name":"e2e","main":"index.js"}');
+  write("node_modules/e2e/index.js", "");
+  const row = {
+    file: "tests/a.ts",
+    source: { file: "tests/a.ts", line: 4 },
+    titlePath: ["checkout"],
+    target: "mobile",
+    disposition: "run",
+  };
+  const listed = (entries: unknown[]) =>
+    inventory(config(), root, temp, temp, async (_node, args) => {
+      assert.deepEqual(args.slice(1), ["list", "--reporter", "json"]);
+      return JSON.stringify({ pairs: entries });
+    });
+  const inv = await listed([row, { ...row, target: "desktop" }]);
+  assert.equal(inv.tests.length, 1);
+  assert.equal(inv.tests[0]?.id, "tests/a.ts:4");
+  for (const bad of [
+    { source: null },
+    { file: "../outside.ts" },
+    { disposition: "unknown" },
+    { filter: "changed" },
+  ]) {
+    await assert.rejects(listed([row, { ...row, ...bad }]));
+  }
+});
+test("configured test paths stay local and scoring only sees neutral metadata", async (t) => {
+  const { write, commit, temp, env } = fixture(t);
+  write("src/Session.swift", "let ttl=0\n");
+  const base = commit();
+  write("src/Session.swift", "let ttl=1\n");
+  write("probes/Cart.swift", "PRIVATE_BODY");
+  commit();
+  const file = join(temp, "inventory.json");
+  const options = {
+    base,
+    "min-tests": "1",
+    "test-paths": "probes/**",
+    "tests-file": file,
+    mode: "select",
+  };
+  writeFileSync(file, '["a","b","c"]');
+  let calls = 0;
+  const exercise = () =>
+    select(config(options), "offline-key", {
+      run,
+      env,
+      now: Date.now,
+      score: async ({ change, tests }) => {
+        calls++;
+        assert.deepEqual(Object.keys(change).sort(), ["patch", "paths"]);
+        assert.ok(change.patch.includes("ttl=1"));
+        assert.ok(!change.patch.includes("PRIVATE_BODY"));
+        assert.deepEqual(
+          tests.map((t) => Object.keys(t).sort()),
+          tests.map(() => ["id", "name"]),
+        );
+        return new Map([
+          ["a", 0.9],
+          ["b", 0.1],
+          ["c", 0.1],
+        ]);
+      },
+    });
+  assert.equal((await exercise()).decision.detail, "unmapped-test");
+  assert.equal(calls, 0);
+  writeFileSync(file, '["a","b",{"id":"c","sourcePath":"probes/Cart.swift"}]');
+  const { decision } = await exercise();
+  assert.equal(decision.reason, "subset");
+  assert.deepEqual(decision.proposal?.ids, ["a", "c"]);
+  assert.equal(calls, 1);
+});

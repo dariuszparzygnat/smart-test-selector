@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { score, ContextLimit, type Runtime, type ScoreInput } from "../src/jev.ts";
+import { score, type Runtime } from "../src/providers/jev.ts";
+import { ScoringError, type ScoreInput } from "../src/providers/types.ts";
 
 function input(count = 1): ScoreInput {
   return {
     model: "jev-1.16.0",
     key: "offline-credential",
     metrics: { requests: 0, elapsedMs: 0 },
-    state: { changed_paths: ["Sources/Session.swift"], patch: "-let ttl = 3600\n+let ttl = 1800" },
+    change: { paths: ["Sources/Session.swift"], patch: "-let ttl = 3600\n+let ttl = 1800" },
     tests: Array.from({ length: count }, (_, i) => ({
       id: `opaque-${i}`,
       name: `Session/refresh${i}`,
@@ -51,7 +52,10 @@ test("every opaque ID in bounded batches, shared state and exact HTTPS contract"
       assert.ok(Buffer.byteLength(text) < 56_000);
       assert.doesNotMatch(text, /offline-credential|opaque-|Private.swift/);
       const parsed = JSON.parse(text);
-      assert.deepEqual(parsed.state, data.state);
+      assert.deepEqual(parsed.state, {
+        changed_paths: data.change.paths,
+        patch: data.change.patch,
+      });
       for (const id of Object.keys(parsed.questions)) {
         assert.match(id, /^q\d{4}$/);
         assert.equal(parsed.questions[id].type, "noul");
@@ -78,15 +82,15 @@ test("provider context overflow bisects without dropping candidates and stops at
   assert.equal((await score(data, clock)).size, 4);
   assert.equal(data.metrics.requests, 7);
   const huge = input();
-  huge.state.patch = "💡".repeat(7000);
-  await assert.rejects(score(huge, clock), ContextLimit);
+  huge.change.patch = "💡".repeat(7000);
+  await assert.rejects(score(huge, clock), ScoringError);
   assert.equal(huge.metrics.requests, 0);
   await assert.rejects(
     score(
       input(),
       fake(async () => new Response("", { status: 413 })),
     ),
-    ContextLimit,
+    ScoringError,
   );
 });
 test("reject mismatched model, type, question set and invalid or missing scores", async () => {
@@ -167,4 +171,33 @@ test("no retries on invalid credentials or redirects, deadline and retry exhaust
     return success(init);
   });
   await assert.rejects(score(input(), clock));
+});
+test("batch workers respect the concurrency bound and discard all partial scores on failure", async () => {
+  let peak = 0,
+    active = 0;
+  const data = input(1200);
+  const scores = await score(
+    data,
+    fake(async (_url, init) => {
+      peak = Math.max(peak, ++active);
+      await new Promise((resolve) => setImmediate(resolve));
+      active--;
+      return success(init);
+    }),
+  );
+  assert.equal(peak, 2);
+  assert.equal(scores.size, 1200);
+  const broken = input(1200);
+  await assert.rejects(
+    score(
+      broken,
+      fake(async (_url, init) => {
+        if (broken.metrics.requests === 1) return new Response("", { status: 401 });
+        await new Promise((resolve) => setImmediate(resolve));
+        return success(init);
+      }),
+    ),
+    (e: unknown) => e instanceof ScoringError && e.kind === "authentication",
+  );
+  assert.equal(broken.metrics.requests, 2);
 });

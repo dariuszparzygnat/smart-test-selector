@@ -1,7 +1,7 @@
 import { mkdtemp, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { ConfigurationError, type Config } from "./config.ts";
-import { AmbiguousXcode, discover } from "./discovery.ts";
+import { AmbiguousXcode, inventory } from "./discovery.ts";
 import {
   Untrusted,
   UnsafeChange,
@@ -13,19 +13,28 @@ import {
   sensitive,
   type Revisions,
 } from "./git.ts";
-import { ContextLimit, type Metrics, type Scorer, score } from "./jev.ts";
+import { providerFor } from "./providers/index.ts";
+import { ScoringError, type Metrics, type Scorer } from "./providers/types.ts";
+import { Ambiguous, Unsupported, type FilterKind } from "./adapters/types.ts";
+import { filterArgs } from "./adapters/filters.ts";
+import { mapSources } from "./mapping.ts";
 import { propose, required, type Proposal } from "./policy.ts";
 import { inside, run, type Run } from "./runtime.ts";
 
 export const outcomes = {
   "force-full": "Full suite explicitly requested.",
   "untrusted-pr": "Fork or untrusted PR context. Selection disabled.",
-  "missing-key": "No TypeSafe API key supplied.",
+  "missing-key": "No scoring provider key supplied.",
   "git-unavailable":
     "Check the tested revision, event and fetch-depth: 0. Supply base outside PRs.",
   "empty-diff": "No changed paths.",
   "unsafe-change":
     "Broad, sensitive, oversized or unmapped change. Check test source mappings and path rules.",
+  "ambiguous-framework":
+    "Several runners or build products match. Choose framework, working-directory or dotnet-assembly.",
+  "unsupported-framework":
+    "No supported runner or compatible discovery interface found. Provide tests-file.",
+  "unsafe-filter": "Cannot represent this subset safely for the runner.",
   "ambiguous-xcode": "Specify one Xcode container, scheme and destination or provide tests-file.",
   "discovery-failed": "Check inventory format, path, discovery status and prebuilt test products.",
   "minimum-covers-all": "The minimum covers the inventory.",
@@ -41,18 +50,21 @@ export type Reason = keyof typeof outcomes;
 export type Decision = {
   reason: Reason;
   total?: number;
+  runner?: FilterKind;
+  args?: string[];
+  detail?: string;
   proposal?: Proposal;
   scores?: Map<string, number>;
   revisions?: Revisions;
   metrics: Metrics;
   elapsedMs: number;
 };
-type Dependencies = { run: Run; score: Scorer; now: () => number; env: NodeJS.ProcessEnv };
+type Dependencies = { run: Run; score?: Scorer; now: () => number; env: NodeJS.ProcessEnv };
 
 export async function select(
   config: Config,
   key: string,
-  deps: Dependencies = { run, score, now: Date.now, env: process.env },
+  deps: Dependencies = { run, now: Date.now, env: process.env },
 ) {
   const { env, now, run } = deps;
   const start = now();
@@ -77,6 +89,8 @@ export async function select(
   let failure: Reason = "git-unavailable";
   try {
     const pr = await event(env);
+    if (config.extraEnv.some((name) => env[name]?.includes(key)))
+      throw new ConfigurationError("Do not put the API key in discovery variables");
     if (config.command.includes(key))
       throw new ConfigurationError("Do not put the API key in list-command");
     const rev = await revisions(run, root, config, pr);
@@ -84,7 +98,9 @@ export async function select(
     const changed = await changes(run, root, rev, config.fullPaths);
     if (!changed.length) return finish("empty-diff");
     failure = "discovery-failed";
-    const tests = await discover(config, root, temp, dir, run);
+    const inv = await inventory(config, root, temp, dir, run);
+    const { tests, kind } = inv;
+    data.runner = kind;
     data.total = tests.length;
     if (
       tests.some(
@@ -94,22 +110,35 @@ export async function select(
       return finish("unsafe-change");
     if (config.min >= tests.length) return finish("minimum-covers-all");
     failure = "unsafe-change";
-    const { mandatory, production } = evidence(changed, tests);
+    if (!config.file && !config.command)
+      await mapSources(
+        inv,
+        changed,
+        run,
+        root,
+        config.workingDirectory,
+        rev.head,
+        config.testPaths,
+      );
+    const { mandatory, production } = evidence(changed, tests, config.testPaths);
     const must = required(tests, mandatory, config);
     if (must.size === tests.length) return finish("mandatory-all");
     const state = await context(run, root, rev, changed, production);
     if (
       sensitive(JSON.stringify(state)) ||
       state.patch.includes(key) ||
-      state.changed_paths.some((path) => path.includes(key))
+      state.paths.some((path) => path.includes(key))
     )
       return finish("unsafe-change");
     failure = "api-error";
-    const scores = await deps.score({
+    const backend = providerFor(config.provider);
+    if (!backend) throw new ConfigurationError("Unknown provider");
+    const scores = await (deps.score ?? backend.score)({
+      signal: AbortSignal.timeout(backend.limits.timeoutMs),
       key,
       model: config.model,
-      state,
-      tests,
+      change: state,
+      tests: tests.map(({ id, name }) => ({ id, name })),
       metrics: data.metrics,
     });
     const proposal = propose(tests, must, scores, config);
@@ -117,13 +146,29 @@ export async function select(
     data.proposal = proposal;
     data.scores = scores;
     if (proposal.ids.length === tests.length) return finish("all-selected");
+    failure = "unsafe-filter";
+    const args = filterArgs(kind, proposal.ids, join(dir, "selected.txt"));
+    if (
+      args.some((arg) => /[\r\n\0]/.test(arg)) ||
+      Buffer.byteLength(JSON.stringify(args)) > (process.platform === "win32" ? 20000 : 96000)
+    )
+      return finish("unsafe-filter");
+    if (config.mode === "select") data.args = args;
     return finish(config.mode === "select" ? "subset" : "shadow");
   } catch (error) {
     if (error instanceof ConfigurationError) throw error;
     if (error instanceof Untrusted) return finish("untrusted-pr");
-    if (error instanceof UnsafeChange) return finish("unsafe-change");
+    if (error instanceof UnsafeChange) {
+      data.detail = error.code;
+      return finish("unsafe-change");
+    }
+    if (error instanceof Ambiguous) return finish("ambiguous-framework");
+    if (error instanceof Unsupported) return finish("unsupported-framework");
     if (error instanceof AmbiguousXcode) return finish("ambiguous-xcode");
-    if (error instanceof ContextLimit) return finish("context-limit");
+    if (error instanceof ScoringError) {
+      data.detail = error.kind;
+      return finish(error.kind === "context" ? "context-limit" : "api-error");
+    }
     return finish(failure);
   }
 }

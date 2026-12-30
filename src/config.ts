@@ -1,6 +1,10 @@
+import { extraVariables } from "./runtime.ts";
+import { providerFor } from "./providers/index.ts";
+import { frameworks } from "./adapters/index.ts";
 import { isAbsolute } from "node:path";
 
-export class ConfigurationError extends Error {}
+import { ConfigurationError } from "./errors.ts";
+export { ConfigurationError };
 
 function requireInput(valid: boolean, message: string): asserts valid {
   if (!valid) throw new ConfigurationError(message);
@@ -18,7 +22,27 @@ export function parseInputs(read: (key: string) => string) {
   const force = input("force-full", "false");
   const threshold = input("threshold", "0.40");
   const min = input("min-tests", "10");
-  const model = input("model", "jev-1.16.0");
+  const provider = input("provider", "jev");
+  const backend = providerFor(provider);
+  requireInput(Boolean(backend), "Unknown provider. Use jev");
+  const model = input("model", backend?.defaultModel);
+  const timeout = input("discovery-timeout", "60");
+  const extraEnv = patterns("discovery-env");
+  requireInput(
+    extraEnv.every((name) => extraVariables.includes(name)),
+    `discovery-env supports only ${extraVariables.join(", ")}`,
+  );
+  const classpath = input("junit-classpath-file");
+  const assembly = input("dotnet-assembly");
+  const platform = input("dotnet-runner", "auto");
+  requireInput(
+    ["auto", "mtp", "vstest"].includes(platform),
+    "dotnet-runner must be auto, mtp or vstest",
+  );
+  requireInput(
+    /^[1-9]\d*$/.test(timeout) && Number(timeout) <= 600,
+    "discovery-timeout must be 1 to 600 seconds",
+  );
   const workingDirectory = input("working-directory", ".");
   const file = input("tests-file");
   const command = input("list-command");
@@ -33,10 +57,7 @@ export function parseInputs(read: (key: string) => string) {
     derived: input("derived-data-path"),
     run: input("xctestrun"),
   };
-  requireInput(
-    ["auto", "xcode", "custom"].includes(framework),
-    "framework must be auto, xcode or custom",
-  );
+  requireInput(frameworks.includes(framework), `framework must be one of ${frameworks.join(", ")}`);
   requireInput(input("analysis", "names") === "names", "analysis must be names");
   requireInput(["select", "shadow"].includes(mode), "mode must be shadow or select");
   requireInput(["false", "true"].includes(force), "force-full must be true or false");
@@ -48,7 +69,7 @@ export function parseInputs(read: (key: string) => string) {
     /^[1-9]\d*$/.test(min) && Number.isSafeInteger(Number(min)),
     "min-tests must be a positive integer",
   );
-  requireInput(/^jev-[\w.-]{1,80}$/.test(model), "model must be an exact Jev model ID");
+  requireInput(backend?.validateModel(model) === true, `Invalid model for provider ${provider}`);
   requireInput(
     !isAbsolute(workingDirectory) && !workingDirectory.split(/[\\/]/).includes(".."),
     "working-directory must be relative and inside the workspace",
@@ -64,7 +85,41 @@ export function parseInputs(read: (key: string) => string) {
     framework !== "custom" || Boolean(file || command),
     "custom requires tests-file or list-command",
   );
-  requireInput(!(framework === "xcode" && command), "Use custom or auto for list-command");
+  requireInput(
+    !command || ["auto", "custom"].includes(framework),
+    "Use custom or auto for list-command",
+  );
+  requireInput(
+    !Object.values(xcode).some(Boolean) || ["auto", "xcode"].includes(framework),
+    "Xcode options require auto or xcode",
+  );
+  requireInput(
+    !(assembly || platform !== "auto") ||
+      (["auto", "dotnet"].includes(framework) &&
+        !file &&
+        !command &&
+        !Object.values(xcode).some(Boolean)),
+    ".NET options require native dotnet discovery",
+  );
+  requireInput(
+    !classpath ||
+      (["auto", "junit"].includes(framework) &&
+        !file &&
+        !command &&
+        !assembly &&
+        platform === "auto" &&
+        !Object.values(xcode).some(Boolean) &&
+        !isAbsolute(classpath) &&
+        !classpath.split(/[\\/]/).includes("..")),
+    "junit-classpath-file requires a relative path with native JUnit discovery",
+  );
+  requireInput(
+    !assembly ||
+      (/\.dll$/i.test(assembly) &&
+        !isAbsolute(assembly) &&
+        !assembly.split(/[\\/]/).includes("..")),
+    "dotnet-assembly must be a relative DLL path",
+  );
   requireInput(
     !((file || command) && Object.values(xcode).some(Boolean)),
     "Omit native Xcode options with tests-file or list-command",
@@ -87,7 +142,14 @@ export function parseInputs(read: (key: string) => string) {
       "Use single-line Xcode values without leading - or @",
     );
   return {
+    extraEnv,
+    testPaths: patterns("test-paths"),
     framework,
+    provider,
+    timeoutMs: Number(timeout) * 1000,
+    assembly,
+    platform,
+    classpath,
     mode,
     force: force === "true",
     threshold: Number(threshold),

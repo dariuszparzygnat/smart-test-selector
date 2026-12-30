@@ -31,6 +31,10 @@ export async function publish(config: Config, dir: string, d: Decision) {
     "report.json",
     `${JSON.stringify({
       version: 1,
+      provider: config.provider,
+      framework: config.framework,
+      runner: d.runner ?? null,
+      detail: d.detail ?? null,
       mode: config.mode,
       reason,
       runAll,
@@ -41,7 +45,7 @@ export async function publish(config: Config, dir: string, d: Decision) {
       proposedReductionPercentage: proposedPct ?? null,
       proposedIds: proposal?.ids ?? null,
       reasons: proposal?.reasons ?? {},
-      fallback: proposal ? null : reason,
+      fallback: proposal && reason !== "unsafe-filter" ? null : reason,
       scores: d.scores ? Object.fromEntries(d.scores) : undefined,
       elapsedMs,
       revisions: d.revisions ?? null,
@@ -53,11 +57,16 @@ export async function publish(config: Config, dir: string, d: Decision) {
     })}\n`,
   );
   const path = selected ? await atomic(dir, "selected.txt", `${selected.join("\n")}\n`) : "";
+  const args =
+    selected && d.args?.length
+      ? await atomic(dir, "runner-args.json", `${JSON.stringify(d.args)}\n`)
+      : "";
   const compact = selected ? JSON.stringify(selected) : "";
-  if (!proposal && reason !== "force-full") core.warning(`${reason} — ${outcomes[reason]}`);
+  if ((!proposal && reason !== "force-full") || reason === "unsafe-filter")
+    core.warning(`${reason} — ${outcomes[reason]}`);
   const summary = [
-    "### Smart Test Selector",
-    `**${reason}** — ${outcomes[reason]}`,
+    `### Smart Test Selector · ${config.provider} · ${d.runner ?? config.framework}`,
+    `**${reason}** — ${outcomes[reason]} ${d.detail ?? ""}`,
     "Inventory | Proposed | Effective | Selection time",
     "--- | --- | --- | ---",
     [
@@ -71,6 +80,8 @@ export async function publish(config: Config, dir: string, d: Decision) {
     .addRaw(`${summary.slice(0, 2).join("\n\n")}\n\n${summary.slice(2).join("\n")}\n`)
     .write();
   const outputs = {
+    runner: d.runner,
+    "runner-args-file": args,
     "total-count": total,
     "selected-count": effective,
     "reduction-percentage": pct,

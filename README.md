@@ -1,16 +1,16 @@
 # Smart Test Selector
 
-Add one GitHub Action before your test step. It reads a local Git change and an inventory of runnable test names, asks Jev for relevance scores, then proposes a set of tests. Your existing runner handles execution, reporting, parallelism, retries and pass/fail decisions.
+Add one GitHub Action before your test step. It reads a local Git change and an inventory of runnable test names, asks a scoring provider for relevance scores, then proposes a set of tests. Your existing runner handles execution, reporting, parallelism, retries and pass/fail decisions.
 
 **Start in `shadow`.** The Action calculates a proposal and your workflow runs every test. Switch to `select` after evaluating missed failures. Only a validated, nonempty proper subset produces `run-all=false`. Treat every other value, including a missing output, as a request for the original unfiltered suite.
 
-**Privacy** · With a key, both modes can send changed repository paths, production patch text and test names to TypeSafe. Check your organization's policy and the [security guide](SECURITY.md) before enabling this. Names alone cannot establish coverage.
+**Privacy** · With a key, both modes can send changed repository paths, production patch text and test names to the selected provider (currently Jev at TypeSafe). Check your organization's policy and the [security guide](SECURITY.md) before enabling this. Names alone cannot establish coverage.
 
 ## Quick start
 
 Use a trusted `pull_request` workflow with `contents: read`, `actions/checkout` with `fetch-depth: 0` and `persist-credentials: false`. Set a `JEV_API_KEY` Actions secret. Replace `OWNER` and `REVIEWED_COMMIT_SHA` with an accessible repository and a reviewed full commit SHA. These are placeholders for a future release. The bundled Node 24 Action needs no install in a consumer job.
 
-For an existing Playwright job that has already exported a fresh, runner-compatible inventory, insert the selection step and pass the result to your separate test step.
+For a Playwright job that already installs its dependencies and browsers, add the following steps. Omit `framework` for automatic detection in a single-framework directory.
 
 ```yaml
 - name: Select tests
@@ -18,7 +18,7 @@ For an existing Playwright job that has already exported a fresh, runner-compati
   uses: OWNER/smart-test-selector@REVIEWED_COMMIT_SHA
   with:
     api-key: ${{ secrets.JEV_API_KEY }}
-    tests-file: ${{ runner.temp }}/playwright-tests.json
+    framework: playwright
     mode: shadow
 
 - name: Run existing tests
@@ -43,7 +43,7 @@ Here `setup` is the dependency installation step. The [complete Playwright workf
 | [pytest](examples/pytest.yml) | Copy [list_pytest.py](examples/list_pytest.py) to `ci/` and use your test requirements file including pytest. |
 | [Playwright, file only](examples/playwright.yml) | Copy [playwright-inventory.mjs](examples/playwright-inventory.mjs) to `ci/`. Use a locked version with `--test-list` support. |
 
-All three examples keep tests in their own step. Change only `mode: shadow` to `mode: select` to enable filtering. Pin the other Actions in production too. For a private Action, grant the consumer repository access as described in [release and adoption](RELEASING.md).
+The [automatic discovery table](#automatic-discovery) covers every built-in adapter. All examples keep tests in their own step. Change only `mode: shadow` to `mode: select` to enable filtering. Pin the other Actions in production too. For a private Action, grant the consumer repository access as described in [release and adoption](RELEASING.md).
 
 ## Inputs
 
@@ -51,11 +51,17 @@ Inputs are strings. Quote numbers and booleans. Empty optional values use the de
 
 | Input | Default | Meaning |
 | --- | --- | --- |
-| `api-key` | Empty | TypeSafe bearer key from a secret. Missing key requests all tests without discovery. |
-| `framework` | `auto` | `auto` prefers an inventory or command, then Xcode. `custom` requires a file or command. `xcode` accepts a file or native discovery. |
+| `api-key` | Empty | Provider credential from a secret. Missing key requests all tests without discovery. |
+| `provider` | `jev` | Registered scoring provider. Jev is the only backend in v1. |
+| `framework` | `auto` | `auto`, `xcode`, `dotnet`, `pytest`, `vitest`, `jest`, `playwright`, `e2e`, `rust`, `go`, `junit` or `custom`. Custom requires a file or command. |
 | `working-directory` | `.` | Directory within `GITHUB_WORKSPACE` for discovery. The Git diff remains repository-wide. |
 | `tests-file` | Empty | UTF-8 inventory relative to the working directory within the checkout, or absolute under `RUNNER_TEMP`. No discovery command runs. |
-| `list-command` | Empty | Trusted Bash discovery script, single line, or multiline command. Exclusive with `tests-file`. |
+| `list-command` | Empty | Trusted Bash or Windows PowerShell Core script. Exclusive with `tests-file`. |
+| `discovery-timeout` | `60` | Shared command budget in whole seconds from 1 to 600. |
+| `discovery-env` | Empty | One additional approved environment variable name per line. See [security](SECURITY.md). |
+| `dotnet-assembly` | Auto | Single prebuilt test DLL relative to the working directory. |
+| `dotnet-runner` | `auto` | `auto`, `vstest` or `mtp`. |
+| `junit-classpath-file` | Empty | Module-relative file containing the JVM test dependency classpath. |
 | `scheme` | Auto | Built Xcode scheme. |
 | `destination` | Auto when unambiguous | Exact Xcode destination used at build and execution. Required with explicit `xctestrun`. |
 | `workspace` | Auto | Xcode workspace path. Exclusive with `project`. |
@@ -65,18 +71,44 @@ Inputs are strings. Quote numbers and booleans. Empty optional values use the de
 | `xctestrun` | Empty | Prebuilt `.xctestrun` path. Only `destination` may accompany it among Xcode settings. |
 | `analysis` | `names` | The sole supported analysis. |
 | `mode` | `shadow` | `shadow` previews. `select` exposes a validated subset when available. |
-| `model` | `jev-1.16.0` | Exact compatible Jev ID. An alias resolving to a different ID fails validation. |
+| `model` | Provider default | Jev pins `jev-1.16.0`. Use an exact compatible ID. An alias resolving to a different ID fails validation. |
 | `threshold` | `0.40` | Inclusive cutoff. Use decimal notation from `0` to `1` with a leading digit. |
 | `min-tests` | `10` | Positive integer floor, capped at the inventory size. |
 | `always-include` | Empty | Newline-separated case-sensitive globs against original IDs. |
+| `test-paths` | Empty | Additional repository-relative test globs. Withhold hunks and require mappings. |
 | `force-full-paths` | Empty | Additional newline-separated globs against repository-relative paths, including both names on renames. |
 | `base` | PR event | Optional exact base commit ID or simple Git ref. Required outside PRs for scoring. |
 | `head` | Tested checkout | Optional exact commit ID or simple ref. Must resolve to checked-out HEAD. |
-| `force-full` | `false` | `true` bypasses Git analysis, discovery and Jev. Use on scheduled and release runs. |
+| `force-full` | `false` | `true` bypasses Git analysis, discovery and scoring. Use on scheduled and release runs. |
 
-Supply either native Xcode options or a file/command. Globs use Node's POSIX `matchesGlob` semantics. Use `*` within a component, `**` across directories and forward slashes. Review the matching IDs in the report. An unmatched rule adds nothing. For an iOS extension, use `ShareExtension/**` and `**/AppGroup*.swift` as separate full-run rules, and `AppUITests/ShareExtensionTests/**` in `always-include`.
+Use native settings with built-in discovery only. Globs use Node's POSIX `matchesGlob` semantics. Use `*` within a component, `**` across directories and forward slashes. Review the matching IDs in the report. An unmatched rule adds nothing. For an iOS extension, use `ShareExtension/**` and `**/AppGroup*.swift` as separate full-run rules, and `AppUITests/ShareExtensionTests/**` in `always-include`.
 
 ## Inventory and discovery
+
+### Automatic discovery
+
+Leave `framework` at `auto` to inspect metadata in `working-directory`. A file or command takes precedence. Xcode, .NET or JUnit settings explicitly select that adapter. With no such hint, exactly one framework must match. In a monorepo, select one directory per job or specify the framework. The selector never installs a missing runner. Build or install dependencies in a trusted step first. Discovery can load project code, even when a command only lists tests.
+
+| Framework | Detection and prerequisites | Smallest selectable unit and execution contract |
+| --- | --- | --- |
+| [Xcode](examples/xcode.yml) | `.xcworkspace`, `.xcodeproj`, `Package.swift` or `.xctestrun`, matching prebuilt products | Enabled XCTest, XCUITest or Swift Testing identifier. Append `-only-testing:` arguments to `test-without-building`. |
+| [.NET](examples/dotnet.yml) | One `.csproj` with one prebuilt configuration and target framework, or `dotnet-assembly`. Keep adjacent `.deps.json`. | [VSTest](https://github.com/microsoft/vstest/blob/main/src/vstest.console/Processors/ListFullyQualifiedTestsArgumentProcessor.cs) groups by fully qualified name for `dotnet vstest DLL`. [MTP](https://learn.microsoft.com/en-us/dotnet/core/testing/microsoft-testing-platform-cli-options#discover-tests-as-json) 2.3+ uses JSON discovery and UID filters for `dotnet DLL`. |
+| pytest | pytest configuration, declared dependency, `conftest.py` or conventional test filenames at root or directly under `tests/`. Uses local `.venv` or Python on PATH. | Each collected node ID including parameter IDs. Append arguments to `python -m pytest` from the same pytest root. |
+| [Vitest](https://vitest.dev/guide/cli) | Local Vitest with `list --json` and source locations | `vitest run` with file and line groups. Parameters at one location run together. |
+| [Jest](https://jestjs.io/docs/cli#--collecttests) | Local Jest with `--collectTests` or `--listTests` | `jest` with an anchored, escaped name pattern for unique full names. Older compatible runners select whole files with `--runTestsByPath`. |
+| [Playwright](https://playwright.dev/docs/test-cli#test-list) | Local `@playwright/test` with `--test-list` | `playwright test` with a literal project, file and title list. |
+| [e2e-inc/e2e](https://github.com/e2e-inc/e2e) | Local `e2e` package with [JSON list output](https://e2e.com/docs/reference/cli#e2e-list) | `e2e run` with file and line groups. All runnable targets at the same line stay together. Avoid additional change filters. |
+| [Rust](examples/rust.yml) | `Cargo.toml`, lockfile, fetched dependencies and ordinary [libtest](https://doc.rust-lang.org/rustc/tests/index.html) harnesses | [Cargo](https://doc.rust-lang.org/cargo/commands/cargo-test.html) prepares binaries with `--no-run`, then lists names. Append `-- --exact` and names to `cargo test --locked --offline --tests`. Keep doctests separate. Duplicate names across binaries and custom harness declarations request all tests. |
+| [Go](examples/go.yml) | `go.mod` and a prepared module cache. [Listing](https://pkg.go.dev/cmd/go) uses `go test -json -list` with downloads disabled. | `go test` with anchored `-run` before `./...`. Subtests and identical top-level names across packages run together. Benchmarks are outside the ordinary test run. |
+| [JUnit](examples/junit.yml) | `pom.xml`, `build.gradle` or `build.gradle.kts`. JDK 17+, `JUNIT_CONSOLE_JAR` pointing to the standalone [JUnit Platform Console](https://docs.junit.org/5.12.2/user-guide/) and one compiled test root. | Each top-level class includes nested, parameterized and dynamic tests. Supply the class selectors **in place of** the full classpath scan. |
+
+JavaScript detection uses local package declarations or runner config filenames. Use the [JavaScript matrix](examples/javascript.yml) for installed runners only. Avoid additional grep, shard or target filters unless the inventory and execution use the same scope. Native listing uses the bundled helpers in `dist/`. The file-based [Playwright](examples/playwright.yml) and custom [pytest](examples/pytest.yml) examples show how to supply your own inventory.
+
+For .NET, automatic runner detection prefers VSTest when the test host is present. For a dual-mode assembly explicitly specify the same runner used by your workflow. The VSTest filter syntax here targets `dotnet vstest`. Test variants with the same fully qualified name run together. MTP uses its own unique IDs. For native Swift and C# discovery without source metadata, a changed test file is mapped only when its filename matches one unique declared class or struct with test evidence and a single owner. Partial types, extensions or ambiguous mappings request all tests.
+
+For JUnit, compile first using your project build. Supported output roots are `target/test-classes`, `build/classes/java/test` and `build/classes/kotlin/test`. The adapter adds matching main classes and Gradle resources. Export dependency paths as a single OS-delimited classpath line when needed. Use the same classpath for discovery and execution. This targets the Platform Console with its standard class selectors. If your suite relies on Surefire or Gradle-specific filters, multiple test roots or custom engines, provide a verified inventory and matching runner step.
+
+### File inventory
 
 Supply the complete set of independently runnable IDs for **this exact revision, build and test configuration**. A stale or silently incomplete inventory can omit relevant tests. The Action cannot infer missing IDs. Rebuild the inventory when anything affecting discovery changes.
 
@@ -100,11 +132,11 @@ With no explicit container, discovery looks in the working directory for one wor
 
 The [Mac workflow](examples/xcode.yml) passes one `-only-testing:` argument per line using a Bash array. It discards the entire filter if the count differs or estimated argument bytes exceed 96,000. With an existing inventory, replace the native discovery inputs with `tests-file: ci/test-ids.json`. Keep the build, scoring rules and separate execution step unchanged. An exported [flat enumeration](tests/fixtures/flat.json) is also a valid file. It carries no test-source mappings.
 
-Validate filters on your toolchain. On the local Xcode 27 macOS fixture, filtered enumeration omitted a Swift Testing group even though actual filtered execution ran both cases. The native verification script checks execution independently. The fixture covers XCTest and Swift Testing. iOS UI targets, custom plans and simulator versions require their own validation.
+Validate filters on your toolchain. On the local Xcode 27 macOS fixture, filtered enumeration omitted a Swift Testing group even though actual filtered execution ran both cases. The native verification script checks execution independently. The iPhone simulator fixture separately selects XCUITest and Swift Testing while excluding XCTest. Validate each custom plan and simulator configuration before enabling selection.
 
 ### Custom discovery
 
-These are interchangeable `with` blocks for the selector in the [pytest workflow](examples/pytest.yml). Keep the key and mode alongside them. Commands run in noninteractive `/bin/bash --noprofile --norc -eo pipefail` on Linux or macOS. Emit only the inventory to stdout. Route diagnostics to stderr and exit nonzero on any incomplete collection.
+These are interchangeable `with` blocks for the selector in the [pytest workflow](examples/pytest.yml). Keep the key and mode alongside them. Commands run in noninteractive `/bin/bash --noprofile --norc -eo pipefail` on Linux or macOS, or `pwsh -NoProfile -NonInteractive` on Windows. Emit only the inventory to stdout. Route diagnostics to stderr and exit nonzero on any incomplete collection.
 
 ```yaml
 with:
@@ -137,7 +169,7 @@ The Playwright reporter emits project, file, suite and title using the [native t
 2. Git lists statuses and paths before reading any hunks. The selector considers additions, modifications, deletions and both sides of renames across the entire repository. It requests all tests on missing history, uncertain identity, an empty change, path rules, nonregular files or unsupported changes. No branch name or previous-commit assumption is built in.
 3. Only recognized source extensions qualify for a zero-context patch. Unknown files including Markdown, manifests, locks, project files, workflows, test plans, entitlements, shared setup, fixtures, snapshots, generated paths, binaries, suspected secrets and excessive changes trigger full runs. See the [exact rules](src/git.ts). Extend them with `force-full-paths` for repository conventions. Path and content heuristics cannot find every sensitive or mixed-source file.
 4. Recognized changed tests are mandatory through exact source mappings. Mapped test hunks are withheld. Unmapped test changes or deleted test files request all tests. A names-only inventory cannot prove a test is new. No history or test bodies are used for scoring.
-5. The Action skips Jev when the floor or mandatory set already covers the suite. Otherwise every unique test gets one independent [Noul question](https://docs.typesafe.ai/primitives/noul) against the same change state. Opaque keys link responses back to runner IDs locally. Any wrong model, missing or extra answer, wrong answer type or invalid score discards the whole result.
+5. The Action skips scoring when the floor or mandatory set already covers the suite. With Jev, every unique test gets one independent [Noul question](https://docs.typesafe.ai/primitives/noul) against the same change state. Opaque keys link responses back to runner IDs locally. Any wrong model, missing or extra answer, wrong answer type or invalid score discards the whole result.
 6. Rank by descending relevance and break ties by ascending exact UTF-16 code units, independent of locale. Take the union of mandatory IDs, scores at or above the threshold and the top `min-tests`. The floor is never a cap. An all-zero signal, invalid subset or full proposal leaves the run unfiltered.
 
 For example, with scores A 0.91, B 0.57, C 0.08 and D 0.02, a 0.60 threshold and floor of two choose A and B. Making C mandatory adds C. If B and D both clear 0.60 the proposal covers the suite and no filter is published. Relevance measures the model's judgment of possible impact. It cannot predict an observed failure rate or guarantee coverage.
@@ -148,6 +180,8 @@ Read values via `steps.selector.outputs`. Pass paths through `env` and read them
 
 | Output | Contract |
 | --- | --- |
+| `runner` | Resolved adapter or filter type, including `vstest`, `mtp` or `jest-files`. Empty before discovery. |
+| `runner-args-file` | Private JSON array of literal filter arguments for a native subset. Otherwise empty. |
 | `run-all` | String `true` unless `select` produced a validated proper subset. |
 | `selected-tests-file` | Absolute path to exact effective IDs, one per line, only for `false`. Otherwise empty. |
 | `selected-tests` | Compact JSON array when the effective subset fits 16,384 UTF-8 bytes. Otherwise empty. Never truncated. |
@@ -159,16 +193,19 @@ Read values via `steps.selector.outputs`. Pass paths through `env` and read them
 | `reason` | Stable outcome code, including `shadow`, `subset` or a full-run reason. |
 | `report` | Absolute path to private version 1 JSON in the same job. |
 
-The file is authoritative. The summary shows proposed and effective counts and reduction, status and elapsed time. The report adds `runAll`, `proposedIds`, per-ID `reasons` (`mandatory`, `changed-test`, `above-threshold`, `top-k`), `fallback`, optional `scores`, resolved `revisions`, model, thresholds, request counts, timing and available token totals. A fallback without a proposal has `proposedIds: null`. Use the report for audits only. IDs may be confidential. Files are written atomically with mode 0600 in a new 0700 directory under `RUNNER_TEMP` outside the checkout. Cross-job use requires explicit, access-controlled artifact transfer. The Action uploads nothing automatically.
+Use the filter file only when `run-all` is exactly `false` and `runner` matches the intended command. Read the JSON as an argument array. It contains no executable. If the file is absent, invalid or incompatible, run the full suite. Custom inventories use `selected-tests-file` for their own runner. With `tests-file`, native filters require an explicit matching framework. File-based .NET IDs remain custom because their filter format is ambiguous.
+
+The ID file is authoritative. The summary shows proposed and effective counts and reduction, status and elapsed time. The report adds `provider`, requested `framework`, resolved `runner`, fallback `detail`, `runAll`, `proposedIds`, per-ID `reasons` (`mandatory`, `changed-test`, `above-threshold`, `top-k`), `fallback`, optional `scores`, resolved `revisions`, model, thresholds, request counts, timing and available token totals. A fallback without a proposal has `proposedIds: null`. Use the report for audits only. IDs may be confidential. Files are written atomically with mode 0600 in a new 0700 directory under `RUNNER_TEMP` outside the checkout. Cross-job use requires explicit, access-controlled artifact transfer. The Action uploads nothing automatically.
 
 ## Limits and troubleshooting
 
 | Resource | Bound |
 | --- | --- |
 | Inventory | 8 MiB, 50,000 rows before deduplication, 4,096 UTF-8 bytes per field. |
-| Discovery | 60 seconds per process, up to three Xcode calls. 8 MiB each for stdout and stderr. |
+| Discovery | 60 seconds shared across commands by default. 8 MiB each for stdout and stderr. |
+| Filter arguments | 96,000 serialized bytes, 20,000 on Windows. Oversized selections request all tests. |
 | Git | 10 seconds per call, 128 KiB status data, 150 changes, 24,000 patch bytes. |
-| Jev | One request at a time, 10 seconds per attempt, three attempts per batch, 80 total requests and 45 seconds total scoring. Responses capped at 256 KiB. |
+| Jev | Up to two concurrent requests, 10 seconds per attempt, three attempts per batch, 80 total requests and 45 seconds total scoring. Responses capped at 256 KiB. |
 | Context | Estimate one token per serialized byte. Budget 56,000 bytes per request and 28,000 for state plus one question, below the [64k and 32k standard limits](https://docs.typesafe.ai/models#context-length). Split overflowing batches up to four levels. |
 
 Transient errors including 429 and 529 use exponential backoff with jitter and honor `Retry-After` within the deadline. Auth errors and redirects stop selection. No candidate or patch is truncated to fit. See the [System One contract](https://docs.typesafe.ai/api/system-one) and [error reference](https://docs.typesafe.ai/api/errors).
@@ -178,6 +215,8 @@ Transient errors including 429 and 529 use exponential backoff with jitter and h
 | `missing-key`, `untrusted-pr`, `force-full` | Secret availability, fork identity or explicit bypass. Keep fork jobs unprivileged. |
 | `git-unavailable`, `empty-diff` | Full checkout, PR payload, matching commits and history. Supply `base` for a replay. |
 | `unsafe-change` | Check changed paths, file types, size and test mappings locally. |
+| `ambiguous-framework`, `unsupported-framework` | Choose a single project, framework and compatible runner version or supply an inventory. |
+| `unsafe-filter` | Check ID syntax, runner compatibility and argument size. |
 | `ambiguous-xcode`, `discovery-failed` | Give exact settings, verify matching products, regenerate a clean complete inventory and check command exit status locally. |
 | `minimum-covers-all`, `mandatory-all`, `all-selected` | Inspect the floor and rules. A full proposal can be correct. |
 | `context-limit`, `api-error`, `no-signal` | Review request budgets, credentials, model ID, quota and service health. Keep the full run. |

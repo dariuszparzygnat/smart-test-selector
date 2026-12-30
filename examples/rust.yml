@@ -1,0 +1,37 @@
+name: Rust tests
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: build
+        run: cargo fetch --locked
+      - id: selector
+        uses: OWNER/smart-test-selector@REVIEWED_COMMIT_SHA
+        with:
+          api-key: ${{ secrets.JEV_API_KEY }}
+          mode: shadow
+          discovery-timeout: '180'
+      - name: Run tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          RUN_ALL: ${{ steps.selector.outputs.run-all }}
+          RUNNER: ${{ steps.selector.outputs.runner }}
+          ARGS_FILE: ${{ steps.selector.outputs.runner-args-file }}
+        shell: bash
+        run: |
+          filters=()
+          if [[ "$RUN_ALL" == false && $RUNNER == rust && -s "$ARGS_FILE" ]] &&
+             jq -e 'type == "array" and length > 0 and all(.[]; type == "string" and length > 0 and (test("[\\r\\n\\x00]") | not))' "$ARGS_FILE" >/dev/null; then
+            mapfile -t filters < <(jq -r '.[]' "$ARGS_FILE")
+          fi
+          cargo test --locked --offline --tests "${filters[@]}"
+      # Keep doctests independent of unit and integration test selection.
+      - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: cargo test --locked --offline --doc

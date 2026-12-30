@@ -1,0 +1,35 @@
+name: SelectorProbe
+options:
+  bundleIdPrefix: org.example.selector
+  deploymentTarget:
+    iOS: "17.0"
+settings:
+  GENERATE_INFOPLIST_FILE: YES
+  SWIFT_VERSION: "5.0"
+targets:
+  Probe:
+    type: application
+    platform: iOS
+    sources: [App]
+    settings:
+      INFOPLIST_KEY_UILaunchScreen_Generation: YES
+      INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+  ProbeTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Unit]
+    dependencies:
+      - target: Probe
+  ProbeUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UI]
+    dependencies:
+      - target: Probe
+schemes:
+  Probe:
+    build:
+      targets:
+        Probe: all
+    test:
+      targets: [ProbeTests, ProbeUITests]

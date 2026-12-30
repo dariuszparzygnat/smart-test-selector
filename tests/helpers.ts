@@ -15,6 +15,7 @@ export function fixture(t: TestContext) {
   mkdirSync(root);
   const env = {
     PATH: process.env.PATH,
+    TMPDIR: temp,
     GIT_CONFIG_NOSYSTEM: "1",
     GIT_CONFIG_GLOBAL: "/dev/null",
     GITHUB_WORKSPACE: root,

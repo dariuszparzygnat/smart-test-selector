@@ -6,3 +6,9 @@ __pycache__/
 .build/
 .swiftpm/
 *.xcresult/
+tests/fixtures/dotnet/**/bin/
+tests/fixtures/dotnet/**/obj/
+tests/fixtures/dotnet/**/TestResults/
+tests/fixtures/rust/target/
+.vitest/
+tests/runners/e2e/.e2e/

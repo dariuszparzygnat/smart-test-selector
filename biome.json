@@ -3,6 +3,10 @@
     "includes": [
       "src/**",
       "tests/**/*.ts",
+      "tests/runners/*/*.js",
+      "tests/runners/*/*.cjs",
+      "tests/runners/package.json",
+      "tests/runners/*/package.json",
       "tests/fixtures/*.mjs",
       "scripts/**",
       "*.json",

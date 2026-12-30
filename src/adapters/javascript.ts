@@ -1,0 +1,176 @@
+import { createRequire } from "node:module";
+import { dirname, join, resolve } from "node:path";
+import { asset } from "../assets.ts";
+import { field, invalid, normalize, noErrors, validPath } from "../inventory.ts";
+import { readBounded, maxInventory, record } from "../runtime.ts";
+import { type Adapter, type Context, type Markers, posixRelative, Unsupported } from "./types.ts";
+
+function detect(name: string) {
+  return ({ files, packages }: Markers) =>
+    packages.has(name === "playwright" ? "@playwright/test" : name) ||
+    files.some((f) => f.startsWith(`${name}.config.`));
+}
+// Resolve the locally installed CLI without npx, shell wrappers or network installation.
+function cli(cwd: string, pkg: string, entry: string) {
+  const local = createRequire(join(cwd, "package.json"));
+  if (pkg === "e2e") return join(dirname(local.resolve("e2e")), "cli/bin.js");
+  return join(dirname(local.resolve(`${pkg}/package.json`)), entry);
+}
+function source(ctx: Context, file: unknown) {
+  const absolute = resolve(ctx.cwd, field(file));
+  const path = posixRelative(ctx.root, absolute);
+  const local = posixRelative(ctx.cwd, absolute);
+  if (!validPath(path) || !validPath(local)) invalid();
+  return { path, local };
+}
+function fromLines(ctx: Context, rows: unknown[], kind: "vitest" | "e2e") {
+  const groups = new Map<string, { id: string; names: Set<string>; sourcePath: string }>();
+  for (const row of rows) {
+    if (!record(row)) invalid();
+    noErrors(row);
+    if (kind === "e2e" && row.disposition === "skip") continue;
+    const location = kind === "vitest" ? row.location : row.source;
+    if (
+      !record(location) ||
+      typeof location.line !== "number" ||
+      !Number.isSafeInteger(location.line) ||
+      location.line < 1
+    )
+      invalid();
+    const { path, local } = source(ctx, row.file);
+    if (/^[-@]|[*?[\]{}!:]/.test(local)) invalid();
+    let title: string;
+    if (kind === "e2e") {
+      if (
+        row.disposition !== "run" ||
+        row.filter !== undefined ||
+        source(ctx, location.file).path !== path ||
+        !Array.isArray(row.titlePath) ||
+        !row.titlePath.length
+      )
+        invalid();
+      title = `${row.titlePath.map(field).join(" › ")} [${field(row.target)}]`;
+    } else title = field(row.name);
+    const id = `${local}:${location.line}`;
+    const group = groups.get(id) ?? { id, names: new Set<string>(), sourcePath: path };
+    group.names.add(title);
+    groups.set(id, group);
+  }
+  return normalize(
+    JSON.stringify(
+      [...groups.values()].map(({ id, names, sourcePath }) => ({
+        id,
+        sourcePath,
+        name: `${sourcePath} › ${[...names].sort().join(" / ")}`,
+      })),
+    ),
+  );
+}
+export const vitest: Adapter = {
+  id: "vitest",
+  detect: detect("vitest"),
+  async list(ctx) {
+    const path = join(ctx.dir, "vitest.json");
+    const bin = cli(ctx.cwd, "vitest", "vitest.mjs");
+    const help = await ctx.run(process.execPath, [bin, "--help"], ctx.cwd);
+    if (!/^\s*list\s/m.test(help)) throw new Unsupported();
+    await ctx.run(process.execPath, [bin, "list", `--json=${path}`], ctx.cwd);
+    const rows: unknown = JSON.parse(await readBounded(path, maxInventory, [ctx.dir]));
+    if (!Array.isArray(rows)) invalid();
+    return { kind: "vitest", tests: fromLines(ctx, rows, "vitest") };
+  },
+};
+export const e2e: Adapter = {
+  id: "e2e",
+  detect: detect("e2e"),
+  async list(ctx) {
+    const data: unknown = JSON.parse(
+      await ctx.run(
+        process.execPath,
+        [cli(ctx.cwd, "e2e", "dist/cli/bin.js"), "list", "--reporter", "json"],
+        ctx.cwd,
+      ),
+    );
+    if (!record(data) || !Array.isArray(data.pairs)) invalid();
+    noErrors(data);
+    return { kind: "e2e", tests: fromLines(ctx, data.pairs, "e2e") };
+  },
+};
+export const jest: Adapter = {
+  id: "jest",
+  detect: detect("jest"),
+  async list(ctx) {
+    const path = join(ctx.dir, "jest.json");
+    const bin = cli(ctx.cwd, "jest", "bin/jest.js");
+    // Older Jest versions can ignore unknown flags. Never invoke them in test mode.
+    const help = await ctx.run(process.execPath, [bin, "--help"], ctx.cwd);
+    if (!/--collectTests\b/.test(help)) {
+      if (!/--listTests\b/.test(help) || !/--runTestsByPath\b/.test(help)) throw new Unsupported();
+      const files: unknown = JSON.parse(
+        await ctx.run(
+          process.execPath,
+          [bin, "--listTests", "--json", "--runInBand", "--watch=false"],
+          ctx.cwd,
+        ),
+      );
+      if (!Array.isArray(files)) invalid();
+      const rows = files.map((file) => {
+        const { path, local } = source(ctx, file);
+        return { id: local, name: path, sourcePath: path };
+      });
+      return { kind: "jest-files", tests: normalize(JSON.stringify(rows)) };
+    }
+    await ctx.run(
+      process.execPath,
+      [bin, "--collectTests", "--json", "--runInBand", "--watch=false", `--outputFile=${path}`],
+      ctx.cwd,
+    );
+    const data: unknown = JSON.parse(await readBounded(path, maxInventory, [ctx.dir]));
+    if (
+      !record(data) ||
+      !Array.isArray(data.testResults) ||
+      data.success !== true ||
+      data.wasInterrupted !== false ||
+      data.numFailedTestSuites !== 0
+    )
+      invalid();
+    const tests = [];
+    const seen = new Set<string>();
+    let count = 0;
+    for (const suite of data.testResults) {
+      if (!record(suite) || !Array.isArray(suite.assertionResults) || suite.status === "failed")
+        invalid();
+      const { path } = source(ctx, suite.name);
+      for (const row of suite.assertionResults) {
+        count++;
+        if (!record(row) || typeof row.wouldRun !== "boolean") invalid();
+        if (!row.wouldRun) continue;
+        const id = field(row.fullName);
+        if (seen.has(id.toLowerCase())) invalid();
+        seen.add(id.toLowerCase());
+        tests.push({ id, name: `${path} › ${id}`, sourcePath: path });
+      }
+    }
+    if (count !== data.numTotalTests) invalid();
+    return { kind: "jest", tests: normalize(JSON.stringify(tests)) };
+  },
+};
+export const playwright: Adapter = {
+  id: "playwright",
+  detect: detect("playwright"),
+  async list(ctx) {
+    const bin = cli(ctx.cwd, "@playwright/test", "cli.js");
+    const help = await ctx.run(process.execPath, [bin, "test", "--help"], ctx.cwd);
+    if (!/--test-list\s/.test(help)) throw new Unsupported();
+    await ctx.run(
+      process.execPath,
+      [bin, "test", "--list", `--reporter=${asset("playwright-inventory.mjs")}`],
+      ctx.cwd,
+    );
+    const tests = normalize(
+      await readBounded(join(ctx.dir, "playwright-tests.json"), maxInventory, [ctx.dir]),
+    );
+    for (const test of tests) test.sourcePath = source(ctx, test.sourcePath).path;
+    return { kind: "playwright", tests };
+  },
+};
