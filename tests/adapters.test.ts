@@ -1151,12 +1151,22 @@ test("Go toolchain checks respect workspace precedence and compare releases nume
       const result = await compatibleGoToolchain(async (cmd, args) => {
         assert.equal(cmd, "go");
         if (args[0] === "env") return JSON.stringify({ GOVERSION: "go1.25.10", GOWORK: workspace });
+        if (args[2] === "-print") return "go 1.22\nuse .\n";
         assert.deepEqual(args, [workspace ? "work" : "mod", "edit", "-json"]);
         return JSON.stringify({ Toolchain: version });
       }, "/work");
       assert.equal(result, compatible, version);
     }
   }
+});
+test("Go workspaces still check toolchains when older Go omits the JSON field", async () => {
+  const compatible = await compatibleGoToolchain(async (_cmd, args) => {
+    if (args[0] === "env") return JSON.stringify({ GOVERSION: "go1.24.0", GOWORK: "/go.work" });
+    if (args[2] === "-json") return '{"Go":"1.22"}';
+    assert.deepEqual(args, ["work", "edit", "-print"]);
+    return "go 1.22\n\ntoolchain go1.99.0\n\nuse .\n";
+  }, "/work");
+  assert.equal(compatible, false);
 });
 test("multiple Gradle test outputs require a full run before invoking Java", async (t) => {
   const { root, temp, write } = fixture(t);

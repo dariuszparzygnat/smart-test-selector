@@ -1,6 +1,13 @@
 import { isAbsolute } from "node:path";
 import { maxInventory, record } from "./runtime.ts";
-export type TestCase = { id: string; name: string; sourcePath?: string; group?: string };
+export type TestCase = {
+  id: string;
+  name: string;
+  sourcePath?: string;
+  group?: string;
+  // Native metadata only. Never accepted from an inventory file.
+  conditional?: boolean;
+};
 
 export function invalid(): never {
   throw new Error("Invalid or incomplete inventory");

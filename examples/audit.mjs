@@ -20,6 +20,10 @@ assert.equal(results.configuration, configuration, "Configuration mismatch");
 assert.equal(results.complete, true, "Incomplete full run");
 const all = new Set(Object.keys(report.scores));
 const proposed = new Set(report.proposedIds);
+// Custom xUnit facts are retained locally and never sent for scoring.
+for (const id of proposed) {
+  if (report.reasons[id]?.includes("conditional")) all.add(id);
+}
 assert.ok(all.size === report.total && proposed.size > 0 && proposed.size < all.size);
 for (const id of proposed) assert.ok(all.has(id), "Invalid proposal");
 const classified = new Set();

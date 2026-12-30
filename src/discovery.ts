@@ -10,6 +10,7 @@ import {
   workingDir,
 } from "./runtime.ts";
 import { adapterFor } from "./adapters/index.ts";
+import { validateVstest } from "./adapters/dotnet.ts";
 import { compatibleGoToolchain } from "./adapters/go.ts";
 import { playwrightExport } from "./adapters/javascript.ts";
 import { checkPytestRoots } from "./adapters/pytest.ts";
@@ -99,6 +100,11 @@ export async function inventory(
     const tests = normalize(raw, false, config.framework === "pytest" ? "collection" : "id");
     if (config.framework === "pytest") checkPytestRoots(tests, cwd);
     if (config.framework === "jest") return jestInventory(config.jestInventory, tests, cwd, root);
+    if (config.framework === "dotnet" && config.platform === "vstest") {
+      validateVstest(tests);
+      return { kind: "vstest", tests };
+    }
+    if (config.framework === "dotnet" && config.platform === "mtp") return { kind: "mtp", tests };
     // A file can contain arbitrary native IDs. Only apply a known filter when explicitly requested.
     const kind =
       config.framework === "auto" || config.framework === "custom" || config.framework === "dotnet"

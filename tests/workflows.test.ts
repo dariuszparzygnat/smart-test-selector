@@ -45,12 +45,6 @@ test("action contract matches the runtime defaults and consumer workflows", () =
     const steps = doc.jobs.tests.steps;
     assert.equal(steps[0].with["fetch-depth"], 0);
     const selection = steps.find((s: { id: string }) => s.id === "selector");
-    if (name === "dotnet") {
-      assert.equal(doc.jobs.tests.env.PLATFORM, undefined);
-      assert.equal(doc.jobs.tests.env.TEST_RUNNER, "vstest");
-      assert.match(selection.with["dotnet-runner"], /env\.TEST_RUNNER/);
-      assert.match(steps.at(-1).run, /switch \(\$env:TEST_RUNNER\)/);
-    }
     assert.equal(selection.id, "selector");
     assert.match(selection.if, /^github\.event_name == 'pull_request'/);
     assert.equal(selection.with.mode, "shadow");
@@ -59,20 +53,28 @@ test("action contract matches the runtime defaults and consumer workflows", () =
     for (const input in selection.with) assert.ok(keys.has(input));
     for (const framework of doc.jobs.tests.strategy?.matrix?.framework ?? [undefined]) {
       parseInputs((key) =>
-        key === "framework" && framework
-          ? framework
-          : key === "dotnet-runner"
-            ? (doc.jobs.tests.env?.TEST_RUNNER ?? "")
-            : key === "dotnet-assembly"
-              ? (doc.jobs.tests.env?.DLL ?? "")
-              : (selection.with[key] ?? ""),
+        key === "framework" && framework ? framework : (selection.with[key] ?? ""),
       );
     }
     const execute = steps[steps.indexOf(selection) + 1];
     assert.doesNotMatch(execute.if, /event_name|selector|steps\.list/);
-    assert.match(execute.run, /RUN_ALL/);
-    if (["javascript", "go", "rust", "dotnet", "junit", "pytest"].includes(name))
-      assert.match(execute.env.ARGS_FILE, /runner-args-file/);
+    if (execute.uses) {
+      assert.equal(execute.uses, selection.uses.replace("@", "/run@"));
+      const runner = yaml("run/action.yml");
+      assert.deepEqual(runner.runs, { using: "node24", main: "index.js" });
+      for (const input in execute.with) assert.ok(input in runner.inputs);
+      assert.equal(execute.with.framework, selection.with.framework);
+      assert.equal(execute.with.selection, "${{ steps.selector.outputs.selection }}");
+    } else {
+      assert.doesNotMatch(execute.run, /jq|mapfile|ConvertFrom-Json|filters=|\$\{\{/);
+      if (name === "dotnet") {
+        assert.equal(selection.with["dotnet-runner"], "vstest");
+        assert.match(execute.env.RunSettingsFilePath, /outputs\.dotnet-settings-file/);
+        assert.equal(execute.run, "dotnet test --no-build -c Release");
+      } else {
+        assert.match(execute.env.FILTER ?? execute.env.PYTEST_ADDOPTS, /outputs\.filter/);
+      }
+    }
     for (const step of steps)
       if (step.run && name !== "dotnet") execFileSync("/bin/bash", ["-n", "-c", step.run]);
   }

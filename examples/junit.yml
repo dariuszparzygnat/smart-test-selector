@@ -29,25 +29,17 @@ jobs:
           mvn -B test-compile dependency:build-classpath -Dmdep.outputFile=target/dependencies.txt
       - id: selector
         if: github.event_name == 'pull_request'
-        uses: OWNER/smart-test-selector@REVIEWED_COMMIT_SHA
+        uses: dariuszparzygnat/smart-test-selector@REVIEWED_COMMIT_SHA
         with:
           api-key: ${{ secrets.JEV_API_KEY }}
+          framework: junit
           mode: shadow
           discovery-timeout: '180'
           junit-classpath-file: target/dependencies.txt
       - name: Run tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
-          RUN_ALL: ${{ steps.selector.outputs.run-all }}
-          RUNNER: ${{ steps.selector.outputs.runner }}
-          ARGS_FILE: ${{ steps.selector.outputs.runner-args-file }}
-        shell: bash
+          FILTER: ${{ steps.selector.outputs.filter || '--scan-class-path=target/test-classes' }}
         run: |
-          filters=()
-          if [[ "$RUN_ALL" == false && $RUNNER == junit && -s "$ARGS_FILE" ]] &&
-             jq -e 'type == "array" and length > 0 and all(.[]; type == "string" and length > 0 and (test("[\\r\\n\\x00]") | not))' "$ARGS_FILE" >/dev/null; then
-            mapfile -t filters < <(jq -r '.[]' "$ARGS_FILE")
-          fi
-          if (( ${#filters[@]} == 0 )); then filters=(--scan-class-path=target/test-classes); fi
-          cp="target/test-classes:target/classes:$(cat target/dependencies.txt)"
-          java -jar "$JUNIT_CONSOLE_JAR" execute --class-path "$cp" --include-classname='.*' --fail-if-no-tests "${filters[@]}"
+          java -jar "$JUNIT_CONSOLE_JAR" execute --class-path "target/test-classes:target/classes:$(cat target/dependencies.txt)" \
+            --include-classname='.*' --fail-if-no-tests "$FILTER"

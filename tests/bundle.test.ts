@@ -78,7 +78,15 @@ function setup(t: TestContext, testPath = "Tests/SmokeTests.py") {
     if (!fail) assert.deepEqual(Object.keys(values).sort(), Object.keys(manifest.outputs).sort());
     const get = (name: string) => values[name] ?? "";
     if (!fail && get("run-all") === "true") {
-      assert.equal(get("runner-args-file"), "");
+      for (const name of [
+        "runner-args",
+        "runner-args-file",
+        "selection",
+        "filter",
+        "dotnet-filter",
+        "dotnet-settings-file",
+      ])
+        assert.equal(get(name), "");
       assert.equal(get("selected-tests-file"), "");
       assert.equal(get("selected-tests"), "");
       assert.equal(get("reduction-percentage"), "0");
@@ -121,12 +129,13 @@ test("bundled shadow and select with the actual Xcode consumer step and an exter
     "#!/usr/bin/env node\nimport {writeFileSync} from 'node:fs'; writeFileSync(process.env.CAPTURE,JSON.stringify(process.argv.slice(2)))",
   );
   chmodSync(runner, 0o700);
-  const script = parse(read("examples/xcode.yml")).jobs.tests.steps.at(-1).run;
+  const step = parse(read("examples/xcode.yml")).jobs.tests.steps.at(-1).with;
   for (const mode of ["shadow", "select"]) {
     const capture = join(temp, mode);
     const { get, report, trace, summary } = invoke({
       ...optedIn,
       INPUT_MODE: mode,
+      INPUT_FRAMEWORK: "xcode",
       PATH: `${bin}:${process.env.PATH}`,
       CAPTURE: capture,
     });
@@ -139,7 +148,7 @@ test("bundled shadow and select with the actual Xcode consumer step and an exter
     assert.equal(get("run-all"), String(mode === "shadow"));
     assert.equal(get("reduction-percentage"), mode === "shadow" ? "0" : "25");
     assert.equal(report.provider, "jev");
-    assert.equal(report.runner, "custom");
+    assert.equal(report.runner, "xcode");
     assert.equal(report.version, 1);
     assert.deepEqual(report.revisions, { base, head });
     assert.deepEqual(report.proposedIds, [A, B, C]);
@@ -154,34 +163,88 @@ test("bundled shadow and select with the actual Xcode consumer step and an exter
     assert.equal(statSync(dirname(get("report"))).mode & 0o777, 0o700);
     if (mode === "select") {
       assert.deepEqual(JSON.parse(get("selected-tests")), [A, B, C]);
+      assert.deepEqual(get("runner-args").split("\n"), JSON.parse(read(get("runner-args-file"))));
       assert.equal(read(get("selected-tests-file")), [A, B, C, ""].join("\n"));
       assert.equal(statSync(get("selected-tests-file")).mode & 0o777, 0o600);
     }
-    const step = {
-      PATH: `${bin}:${process.env.PATH}`,
-      CAPTURE: capture,
-      RUNNER_TEMP: temp,
-      DESTINATION: "id=fake",
-      RUN_ALL: get("run-all"),
-      SELECTED_FILE: get("selected-tests-file"),
-      EXPECTED: get("selected-count"),
-    };
-    const execute = (expected: string) => {
-      execFileSync("/bin/bash", ["-eo", "pipefail", "-c", script], {
+    const execute = (reference: string) => {
+      execFileSync(process.execPath, [resolve("run/index.js")], {
         cwd: root,
-        env: { ...step, EXPECTED: expected },
+        env: {
+          PATH: `${bin}:${process.env.PATH}`,
+          CAPTURE: capture,
+          RUNNER_TEMP: temp,
+          GITHUB_WORKSPACE: root,
+          INPUT_FRAMEWORK: step.framework,
+          INPUT_SELECTION: reference,
+          INPUT_ARGS: step.args
+            .replace("${{ env.DESTINATION }}", "id=fake value")
+            .replace("${{ runner.temp }}", temp),
+        },
       });
       assert.equal(existsSync(join(root, "INJECTED")), false);
       const args: string[] = JSON.parse(read(capture));
       assert.equal(args[0], "test-without-building");
+      assert.ok(args.includes("id=fake value"));
       return args.filter((arg) => arg.startsWith("-only-testing:"));
     };
     assert.deepEqual(
-      execute(step.EXPECTED),
+      execute(get("selection")),
       mode === "shadow" ? [] : [A, B, C].map((id) => `-only-testing:${id}`),
     );
-    assert.deepEqual(execute("999"), []);
+    assert.deepEqual(execute(""), []);
+    assert.deepEqual(execute("invalid"), []);
+    if (mode === "select") {
+      assert.ok(!get("selection").includes("AppTests"));
+      writeFileSync(get("runner-args-file"), '["-only-testing:other"]');
+      assert.deepEqual(execute(get("selection")), []);
+    }
   }
+});
+test("the companion ignores stale or mismatched filters, preserves argv and forwards failures", (t) => {
+  const { invoke, root, temp } = setup(t);
+  const { get } = invoke({ ...optedIn, INPUT_MODE: "select", INPUT_FRAMEWORK: "xcode" });
+  const bin = join(temp, "bin");
+  mkdirSync(bin);
+  for (const program of ["xcodebuild", "cargo"]) {
+    const path = join(bin, program);
+    writeFileSync(
+      path,
+      `#!/usr/bin/env node
+      console.log(JSON.stringify(process.argv.slice(2)));
+      process.exitCode = Number(process.env.RESULT || 0);
+    `,
+    );
+    chmodSync(path, 0o700);
+  }
+  const execute = (framework: string, extra: NodeJS.ProcessEnv = {}) =>
+    spawnSync(process.execPath, [resolve("run/index.js")], {
+      cwd: root,
+      encoding: "utf8",
+      env: {
+        PATH: `${bin}:${process.env.PATH}`,
+        RUNNER_TEMP: temp,
+        GITHUB_WORKSPACE: root,
+        INPUT_FRAMEWORK: framework,
+        INPUT_SELECTION: get("selection"),
+        ...extra,
+      },
+    });
+  const failed = execute("xcode", { RESULT: "7" });
+  assert.equal(failed.status, 7);
+  assert.deepEqual(JSON.parse(failed.stdout), [
+    "test-without-building",
+    ...JSON.parse(read(get("runner-args-file"))),
+  ]);
+  const wrong = execute("rust");
+  assert.deepEqual(JSON.parse(wrong.stdout), ["test", "--locked", "--offline", "--tests"]);
+  mkdirSync(join(root, "nested"));
+  assert.deepEqual(JSON.parse(execute("xcode", { "INPUT_WORKING-DIRECTORY": "nested" }).stdout), [
+    "test-without-building",
+  ]);
+  execFileSync("git", ["commit", "--allow-empty", "-qm", "advance"], { cwd: root });
+  assert.deepEqual(JSON.parse(execute("xcode").stdout), ["test-without-building"]);
+  assert.equal(execute("unknown").status, 1);
 });
 test("code stays local by default, on partial grants and at directory boundaries", (t) => {
   const { invoke } = setup(t);
@@ -416,6 +479,10 @@ test("a single missed failure counts even on a red subset, and passing PRs earn 
   assert.throws(() => audit([D], "wrong"));
   assert.throws(() => audit(["not in inventory"]));
   const report = JSON.parse(read(get("report")));
+  delete report.scores[A];
+  report.reasons[A] = ["conditional"];
+  writeFileSync(get("report"), JSON.stringify(report));
+  assert.equal(audit([A]).missedFailingPR, false);
   writeFileSync(get("report"), JSON.stringify({ ...report, reason: "unsafe-filter" }));
   assert.throws(() => audit([A]));
 });
@@ -601,33 +668,89 @@ test("Secretlint catches vendor credentials in test names before any scoring req
     assert.ok(!(result.logs + result.summary + JSON.stringify(result.report)).includes(secret));
   }
 });
-test("pytest example preserves configuration, collection order and literal arguments", (t) => {
-  const { root, temp, write, env } = fixture(t);
-  const binary = join(root, ".venv/bin/python");
-  write(
-    ".venv/bin/python",
-    "#!/usr/bin/env node\nconsole.log(JSON.stringify(process.argv.slice(2)))",
-  );
-  chmodSync(binary, 0o700);
-  const script = parse(read("examples/pytest.yml")).jobs.tests.steps.at(-1).run;
-  const argsFile = join(temp, "args.json");
+test("pytest publishes an argument file with literal node IDs in collection order", (t) => {
+  const { invoke, inventory } = setup(t);
   const ids = ["nested/test_a.py::test_z[a/b c]", "nested/test_a.py::test_a"];
-  const execute = (args: string[], runAll = "false") => {
-    writeFileSync(argsFile, JSON.stringify(args));
-    return JSON.parse(
-      execFileSync("/bin/bash", ["-eo", "pipefail", "-c", script], {
-        cwd: root,
-        env: { ...env, RUN_ALL: runAll, RUNNER: "pytest", ARGS_FILE: argsFile, EXPECTED: "2" },
-        encoding: "utf8",
-      }),
-    );
+  writeFileSync(
+    inventory,
+    JSON.stringify([
+      { id: ids[0], sourcePath: "Tests/SmokeTests.py" },
+      ids[1],
+      "nested/test_a.py::test_other",
+    ]),
+  );
+  const { get } = invoke({
+    ...optedIn,
+    INPUT_FRAMEWORK: "pytest",
+    INPUT_MODE: "select",
+    "INPUT_MIN-TESTS": "1",
+    SCORES: JSON.stringify({ [String(ids[1])]: 0.9 }),
+  });
+  assert.equal(get("reason"), "subset");
+  const argument = JSON.parse(get("filter"));
+  assert.equal(argument[0], "@");
+  assert.equal(read(argument.slice(1)), [...ids, ""].join("\n"));
+  assert.equal(get("dotnet-filter"), "");
+  assert.equal(get("dotnet-settings-file"), "");
+});
+
+test("VSTest exports one expression and a private settings file, even over the argv limit", (t) => {
+  const { invoke, inventory } = setup(t);
+  const id = "Tests.Cart.Quantity(1,2)";
+  const mapped = { id, sourcePath: "Tests/SmokeTests.py" };
+  const inputs = {
+    ...optedIn,
+    INPUT_FRAMEWORK: "dotnet",
+    "INPUT_DOTNET-RUNNER": "vstest",
+    INPUT_MODE: "select",
+    SCORES: JSON.stringify({ [id]: 0.9 }),
   };
-  for (const prefix of [["-c", "pytest.ini", "--"], ["--"]]) {
-    const args = [...prefix, ...ids];
-    assert.deepEqual(execute(args), ["-m", "pytest", ...args]);
-    assert.deepEqual(execute(args, "true"), ["-m", "pytest"]);
-    assert.deepEqual(execute(args.slice(0, -1)), ["-m", "pytest"]);
-  }
+  writeFileSync(inventory, JSON.stringify([mapped, "Tests.Cart.Generic<T>", "Tests.Cart.Other"]));
+  const { get } = invoke(inputs);
+  assert.equal(get("runner"), "vstest");
+  assert.equal(
+    get("dotnet-filter"),
+    "FullyQualifiedName=Tests.Cart.Quantity\\(1,2\\)|FullyQualifiedName=Tests.Cart.Generic<T>",
+  );
+  const settings = get("dotnet-settings-file");
+  assert.equal(get("filter"), settings);
+  assert.equal(statSync(settings).mode & 0o777, 0o600);
+  assert.ok(
+    read(settings).includes(
+      "<TestCaseFilter>" + get("dotnet-filter").replace("<T>", "&lt;T&gt;") + "</TestCaseFilter>",
+    ),
+  );
+  assert.match(read(settings), /<TreatNoTestsAsError>true/);
+  const custom = invoke({ ...inputs, "INPUT_DOTNET-RUNNER": "auto" });
+  assert.equal(custom.get("runner"), "custom");
+  assert.equal(custom.get("selection"), "");
+  assert.equal(custom.get("dotnet-settings-file"), "");
+  const mtp = invoke({ ...inputs, "INPUT_DOTNET-RUNNER": "mtp" });
+  assert.equal(mtp.get("runner"), "mtp");
+  assert.equal(mtp.get("dotnet-filter"), "");
+  assert.equal(mtp.get("dotnet-settings-file"), "");
+  const many = Array.from(
+    { length: 1000 },
+    (_, i) => `Tests.Cart.Selection${i}_${"word".repeat(20)}`,
+  );
+  writeFileSync(inventory, JSON.stringify([mapped, ...many, "Tests.Cart.Other"]));
+  const large = invoke({
+    ...inputs,
+    "INPUT_MIN-TESTS": "1",
+    "INPUT_ALWAYS-INCLUDE": "Tests.Cart.Selection*",
+  });
+  assert.equal(large.get("reason"), "subset");
+  assert.equal(large.get("dotnet-filter"), "");
+  const path = large.get("dotnet-settings-file");
+  assert.deepEqual(JSON.parse(read(large.get("runner-args-file"))), [`--Settings:${path}`]);
+  const xml = read(path);
+  assert.ok(Buffer.byteLength(xml) > 96000);
+  assert.equal(xml.split("FullyQualifiedName=").length - 1, 1001);
+  assert.doesNotMatch(xml, /Cart.Other/);
+  writeFileSync(inventory, JSON.stringify([mapped, "Tests.Cart.A|B", "Tests.Cart.Other"]));
+  assert.equal(invoke(inputs).get("reason"), "unsafe-filter");
+  writeFileSync(inventory, JSON.stringify([mapped, id.toLowerCase(), "Tests.Cart.Other"]));
+  assert.equal(invoke(inputs).get("reason"), "discovery-failed");
 });
 test("the Action omits documentation keys and still blocks Docker credentials before scoring", (t) => {
   const bundle = read("dist/index.js");

@@ -1,0 +1,18 @@
+name: Run selected tests
+description: Run the native test tool with the selector's arguments or run the full suite.
+inputs:
+  framework:
+    description: dotnet (VSTest), mtp, xcode, pytest, vitest, jest, playwright, e2e, rust, go or junit
+    required: true
+  selection:
+    description: The selection output from Smart Test Selector in this job. Empty runs all tests.
+  working-directory:
+    description: Directory under GITHUB_WORKSPACE, matching discovery
+    default: '.'
+  args:
+    description: Additional trusted runner arguments, one per line
+  junit-classpath-file:
+    description: Module-relative test dependency classpath file, matching discovery
+runs:
+  using: node24
+  main: index.js

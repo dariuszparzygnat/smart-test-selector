@@ -32,22 +32,14 @@ jobs:
       - name: Select tests
         id: selector
         if: github.event_name == 'pull_request' && steps.list.outcome == 'success'
-        uses: OWNER/smart-test-selector@REVIEWED_COMMIT_SHA
+        uses: dariuszparzygnat/smart-test-selector@REVIEWED_COMMIT_SHA
         with:
           api-key: ${{ secrets.JEV_API_KEY }}
+          framework: playwright
           tests-file: ${{ runner.temp }}/playwright-tests.json
           mode: shadow
-      - name: Run existing tests
+      - name: Run tests
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        shell: bash
         env:
-          RUN_ALL: ${{ steps.selector.outputs.run-all }}
-          SELECTED_FILE: ${{ steps.selector.outputs.selected-tests-file }}
-          EXPECTED: ${{ steps.selector.outputs.selected-count }}
-        run: |
-          filters=()
-          if [[ "$RUN_ALL" == false && -s "$SELECTED_FILE" ]] &&
-             (( $(wc -l < "$SELECTED_FILE") == EXPECTED )); then
-            filters=(--test-list "$SELECTED_FILE")
-          fi
-          npx playwright test "${filters[@]}"
+          FILTER: ${{ steps.selector.outputs.filter }}
+        run: npx playwright test --test-list="$FILTER"

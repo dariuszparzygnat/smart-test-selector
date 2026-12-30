@@ -1,8 +1,11 @@
 import * as core from "@actions/core";
-import { rename, writeFile } from "node:fs/promises";
+import { realpath, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type Decision, outcomes } from "./action.ts";
 import type { Config } from "./config.ts";
+import { workingDir } from "./runtime.ts";
+import { selectionRef } from "./selection.ts";
+import { maxInlineFilter, runSettings, settingsName, vstestFilter } from "./vstest.ts";
 
 async function atomic(dir: string, name: string, text: string) {
   const path = join(dir, name);
@@ -67,11 +70,44 @@ export async function publish(config: Config, dir: string, d: Decision) {
       scoring: d.metrics,
     })}\n`,
   );
-  const path = selected ? await atomic(dir, "selected.txt", `${selected.join("\n")}\n`) : "";
-  const args =
-    selected && d.args?.length
-      ? await atomic(dir, "runner-args.json", `${JSON.stringify(d.args)}\n`)
-      : "";
+  const lines = selected ? `${selected.join("\n")}\n` : "";
+  const path = selected ? await atomic(dir, "selected.txt", lines) : "";
+  let args = "";
+  let multiline = "";
+  let selection = "";
+  let filter = "";
+  let dotnetFilter = "";
+  let settings = "";
+  if (selected && d.args?.length && d.runner && d.revisions) {
+    const json = `${JSON.stringify(d.args)}\n`;
+    args = await atomic(dir, "runner-args.json", json);
+    multiline = d.args.join("\n");
+    let content = d.runner === "playwright" ? lines : json;
+    if (d.runner === "vstest") {
+      const expression = vstestFilter(selected);
+      if (Buffer.byteLength(expression) <= maxInlineFilter) dotnetFilter = expression;
+      content = runSettings(expression);
+      settings = await atomic(dir, settingsName, content);
+      filter = settings;
+    } else if (d.runner === "playwright") {
+      filter = path;
+    } else if (d.runner === "go") {
+      filter = d.args[1] ?? "";
+    } else if (d.runner === "jest") {
+      filter = d.args[0]?.slice("--testNamePattern=".length) ?? "";
+    } else if (d.runner === "pytest" || d.runner === "junit") {
+      // PYTEST_ADDOPTS precedes the user's CLI flags. A "--" here makes
+      // pytest 8 interpret later flags as paths. IDs starting with - or @
+      // were already rejected by the encoder.
+      const entries = d.runner === "pytest" ? d.args.filter((arg) => arg !== "--") : d.args;
+      const file = await atomic(dir, "filters.txt", `${entries.join("\n")}\n`);
+      // PYTEST_ADDOPTS is parsed with shlex, including on Windows.
+      filter = d.runner === "pytest" ? JSON.stringify(`@${file}`) : `@${file}`;
+    }
+    const root = await realpath(process.env.GITHUB_WORKSPACE ?? "");
+    const cwd = await workingDir(root, config.workingDirectory);
+    selection = selectionRef(dir, d.runner, cwd, d.revisions.head, content);
+  }
   const compact = selected ? JSON.stringify(selected) : "";
   for (const [name, missing] of Object.entries(d.unmatchedPaths ?? {})) {
     if (missing.length)
@@ -105,6 +141,11 @@ export async function publish(config: Config, dir: string, d: Decision) {
   const outputs = {
     runner: d.runner,
     "runner-tier": d.runnerTier,
+    selection,
+    filter,
+    "dotnet-filter": dotnetFilter,
+    "dotnet-settings-file": settings,
+    "runner-args": Buffer.byteLength(multiline) <= 16_384 ? multiline : "",
     "runner-args-file": args,
     "total-count": total,
     "selected-count": effective,

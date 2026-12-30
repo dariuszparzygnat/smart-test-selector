@@ -129,10 +129,10 @@ export function parseInputs(read: (key: string) => string) {
   requireInput(
     !(assembly || platform !== "auto") ||
       (["auto", "dotnet"].includes(framework) &&
-        !file &&
+        (!file || (framework === "dotnet" && !assembly)) &&
         !command &&
         !Object.values(xcode).some(Boolean)),
-    ".NET options require native dotnet discovery",
+    "Use native dotnet discovery or specify framework dotnet and dotnet-runner with tests-file",
   );
   requireInput(
     !classpath ||

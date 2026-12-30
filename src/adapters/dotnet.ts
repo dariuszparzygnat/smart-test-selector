@@ -1,6 +1,6 @@
 import { copyFile, readdir, realpath, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { normalize, invalid, field, noErrors, validPath } from "../inventory.ts";
+import { normalize, invalid, field, noErrors, validPath, type TestCase } from "../inventory.ts";
 import { asset } from "../assets.ts";
 import { inside, maxInventory, readBounded, record } from "../runtime.ts";
 import { Ambiguous, Unsupported, type Adapter, type Context, posixRelative } from "./types.ts";
@@ -49,7 +49,7 @@ async function assembly(ctx: Context) {
 // VSTest's FQN list and MTP's JSON both include disabled tests without a
 // reliable skip bit. Derived attributes can come from referenced assemblies,
 // so searching the test DLL for known strings cannot exclude them.
-async function skippedMethods(ctx: Context, dll: string) {
+async function methodFlags(ctx: Context, dll: string) {
   if ((await stat(dll)).size > 64 * 1024 * 1024) invalid();
 
   // Compile only the bundled metadata reader in the private temp directory.
@@ -111,41 +111,58 @@ async function skippedMethods(ctx: Context, dll: string) {
   );
   const lines = text.trimEnd().split(/\r?\n/);
   if (lines.pop() !== "complete") invalid();
-  return new Set(lines.map(field));
+  const disabled = new Set<string>();
+  const conditional = new Set<string>();
+  for (const line of lines) {
+    if (!/^(skip|keep):/.test(line)) invalid();
+    const method = field(line.slice(5));
+    if (disabled.has(method) || conditional.has(method)) invalid();
+    (line.startsWith("skip:") ? disabled : conditional).add(method);
+  }
+  return { disabled, conditional };
 }
 
-function skipFilter(disabled: Set<string>) {
-  const unmatched = new Set(disabled);
+function skipFilter(disabled: Set<string>, conditional: Set<string>) {
+  const unmatched = new Set([...disabled, ...conditional]);
+  const keep = new Set<string>();
   return {
-    include(method: string) {
+    include(method: string, id: string) {
       const suite = method.slice(0, method.lastIndexOf(".") + 1);
       const key = disabled.has(suite) ? suite : method;
-      if (!disabled.has(key)) return true;
       unmatched.delete(key);
-      return false;
+      if (conditional.has(key)) keep.add(id);
+      return !disabled.has(key);
     },
-    verify() {
+    finish(rows: unknown[]) {
       if (unmatched.size) invalid();
+      const tests = normalize(JSON.stringify(rows));
+      for (const test of tests) if (keep.has(test.id)) test.conditional = true;
+      return tests;
     },
   };
 }
 
-export function parseMtp(raw: string, root: string, disabled = new Set<string>()) {
+export function parseMtp(
+  raw: string,
+  root: string,
+  disabled = new Set<string>(),
+  conditional = new Set<string>(),
+) {
   const data: unknown = JSON.parse(raw);
   if (!record(data) || data.schemaVersion !== 1 || !Array.isArray(data.tests)) invalid();
   noErrors(data);
-  const filter = skipFilter(disabled);
+  const filter = skipFilter(disabled, conditional);
   const tests = data.tests.flatMap((row: unknown) => {
     if (!record(row)) invalid();
     const id = field(row.uid);
     if (/^[-@]/.test(id)) invalid();
-    if (disabled.size) {
+    if (disabled.size || conditional.size) {
       if (!record(row.type)) invalid();
       const method = [row.type.namespace, field(row.type.typeName), field(row.type.methodName)]
         .filter(Boolean)
         .map(field)
         .join(".");
-      if (!filter.include(method)) return [];
+      if (!filter.include(method, id)) return [];
     }
     const name = [
       ...(record(row.type)
@@ -159,18 +176,25 @@ export function parseMtp(raw: string, root: string, disabled = new Set<string>()
         : undefined;
     return { id, name, sourcePath: sourcePath && validPath(sourcePath) ? sourcePath : undefined };
   });
-  filter.verify();
-  return normalize(JSON.stringify(tests));
+  return filter.finish(tests);
 }
+export function validateVstest(tests: TestCase[]) {
+  if (
+    tests.some(({ id }) => !id.includes(".")) ||
+    new Set(tests.map((t) => t.id.toLowerCase())).size !== tests.length
+  )
+    invalid();
+}
+
 export const dotnet: Adapter = {
   id: "dotnet",
   detect: ({ files }) => files.some((p) => p.endsWith(".csproj")),
   async list(ctx) {
     const { dll, kind } = await assembly(ctx);
-    const disabled = await skippedMethods(ctx, dll);
+    const { disabled, conditional } = await methodFlags(ctx, dll);
     if (kind === "mtp") {
       const raw = await ctx.run("dotnet", [dll, "--list-tests", "json", "--no-banner"], ctx.cwd);
-      return { kind: "mtp", tests: parseMtp(raw, ctx.root, disabled) };
+      return { kind: "mtp", tests: parseMtp(raw, ctx.root, disabled, conditional) };
     }
     const output = join(ctx.dir, "fully-qualified.txt");
     const log = await ctx.run(
@@ -184,12 +208,9 @@ export const dotnet: Adapter = {
       .replace(/\n$/, "")
       .split("\n");
     if (ids.some((id) => !id.includes("."))) invalid();
-    const filter = skipFilter(disabled);
-    const tests = normalize(
-      JSON.stringify(ids.filter((id) => filter.include(id.split("(")[0] ?? ""))),
-    );
-    filter.verify();
-    if (new Set(tests.map((t) => t.id.toLowerCase())).size !== tests.length) invalid();
+    const filter = skipFilter(disabled, conditional);
+    const tests = filter.finish(ids.filter((id) => filter.include(id.split("(")[0] ?? "", id)));
+    validateVstest(tests);
     return { kind: "vstest", tests };
   },
 };

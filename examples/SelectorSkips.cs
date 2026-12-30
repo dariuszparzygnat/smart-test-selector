@@ -34,7 +34,7 @@ static class SelectorSkips
         IsA(attribute.AttributeType, "NUnit.Framework.TestFixtureAttribute") ||
         IsA(attribute.AttributeType, "NUnit.Framework.TestFixtureSourceAttribute");
 
-    static bool Disabled(IEnumerable<CustomAttributeData> attributes)
+    static bool Disabled(IEnumerable<CustomAttributeData> attributes, Action customFact = null)
     {
         foreach (var attribute in attributes)
         {
@@ -74,10 +74,13 @@ static class SelectorSkips
                 if (attribute.NamedArguments.Any(a => (a.MemberName == "Skip" && a.TypedValue.Value is string) ||
                     (a.MemberName == "Explicit" && Equals(a.TypedValue.Value, true))))
                     return true;
-                // A custom constructor may set Skip dynamically. Do not
-                // instantiate it or count a potentially disabled test.
+                // Only the runner knows whether the constructor will set Skip.
+                // Keep the method in every filter, outside the ranking floor.
                 if (name != "Xunit.FactAttribute" && name != "Xunit.TheoryAttribute")
-                    throw new InvalidDataException("Custom fact");
+                {
+                    if (customFact == null) throw new InvalidDataException("Unexpected custom fact");
+                    customFact();
+                }
             }
             // A method can supply both active and skipped data rows. The
             // listed names alone cannot prove which row an attribute owns.
@@ -108,7 +111,7 @@ static class SelectorSkips
         return false;
     }
 
-    static bool InheritedMethodSkip(MethodInfo method)
+    static bool InheritedMethodSkip(MethodInfo method, Action customFact)
     {
         if (!method.IsVirtual || (method.Attributes & MethodAttributes.NewSlot) != 0) return false;
         // MetadataLoadContext cannot use GetBaseDefinition. Follow the
@@ -134,7 +137,7 @@ static class SelectorSkips
             if (inherited.CustomAttributes.Any(TUnitSkip)) return true;
             if (!hasFact && inherited.CustomAttributes.Any(Fact))
             {
-                if (Disabled(inherited.CustomAttributes.Where(Fact))) return true;
+                if (Disabled(inherited.CustomAttributes.Where(Fact), customFact)) return true;
                 hasFact = true;
             }
             if ((inherited.Attributes & MethodAttributes.NewSlot) != 0) break;
@@ -156,17 +159,20 @@ static class SelectorSkips
         {
             if (Disabled(type.CustomAttributes) || InheritedClassSkip(type))
             {
-                Console.WriteLine(type.FullName + ".");
+                Console.WriteLine("skip:" + type.FullName + ".");
                 continue;
             }
             var methods = type.GetMethods(BindingFlags.Public | BindingFlags.NonPublic |
                                           BindingFlags.Instance | BindingFlags.Static);
             foreach (var method in methods)
             {
-                if (!Disabled(method.CustomAttributes) && !InheritedMethodSkip(method)) continue;
+                bool conditional = false;
+                void CustomFact() => conditional = true;
+                bool disabled = Disabled(method.CustomAttributes, CustomFact) || InheritedMethodSkip(method, CustomFact);
+                if (!disabled && !conditional) continue;
                 if (methods.Count(m => m.Name == method.Name) != 1)
                     throw new InvalidDataException("Overloaded skipped method");
-                Console.WriteLine(type.FullName + "." + method.Name);
+                Console.WriteLine((disabled ? "skip:" : "keep:") + type.FullName + "." + method.Name);
             }
         }
         Console.WriteLine("complete");

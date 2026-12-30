@@ -27,9 +27,16 @@ function detect(name: string) {
     files.some((f) => f.startsWith(`${name}.config.`));
 }
 // Resolve the locally installed CLI without npx, shell wrappers or network installation.
-function cli(cwd: string, pkg: string, entry: string) {
+const commands = {
+  vitest: ["vitest", "vitest.mjs"],
+  jest: ["jest", "bin/jest.js"],
+  playwright: ["@playwright/test", "cli.js"],
+  e2e: ["e2e", "cli/bin.js"],
+} as const;
+export function cli(cwd: string, runner: keyof typeof commands) {
+  const [pkg, entry] = commands[runner];
   const local = createRequire(join(cwd, "package.json"));
-  if (pkg === "e2e") return join(dirname(local.resolve("e2e")), "cli/bin.js");
+  if (pkg === "e2e") return join(dirname(local.resolve("e2e")), entry);
   return join(dirname(local.resolve(`${pkg}/package.json`)), entry);
 }
 function source(ctx: Pick<Context, "root" | "cwd">, file: unknown) {
@@ -144,7 +151,7 @@ export const vitest: Adapter = {
   id: "vitest",
   detect: detect("vitest"),
   async list(ctx) {
-    const bin = cli(ctx.cwd, "vitest", "vitest.mjs");
+    const bin = cli(ctx.cwd, "vitest");
     const help = await ctx.run(projectNode(), [bin, "--help"], ctx.cwd);
     if (!/^\s*list\s/m.test(help)) throw new Unsupported();
     const options = await ctx.run(projectNode(), [bin, "list", "--help"], ctx.cwd);
@@ -210,11 +217,7 @@ export const e2e: Adapter = {
   async list(ctx) {
     const cwd = e2eRoot(ctx);
     const data: unknown = JSON.parse(
-      await ctx.run(
-        projectNode(),
-        [cli(ctx.cwd, "e2e", "dist/cli/bin.js"), "list", "--reporter", "json"],
-        ctx.cwd,
-      ),
+      await ctx.run(projectNode(), [cli(ctx.cwd, "e2e"), "list", "--reporter", "json"], ctx.cwd),
     );
     if (!record(data) || !Array.isArray(data.pairs)) invalid();
     noErrors(data);
@@ -228,7 +231,7 @@ export const jest: Adapter = {
   detect: detect("jest"),
   async list(ctx) {
     const path = join(ctx.dir, "jest.json");
-    const bin = cli(ctx.cwd, "jest", "bin/jest.js");
+    const bin = cli(ctx.cwd, "jest");
     // --listTests lists paths even for suites made up entirely of skips or
     // todos. Older Jest can ignore unknown flags and execute test bodies.
     const help = await ctx.run(projectNode(), [bin, "--help"], ctx.cwd);
@@ -323,7 +326,7 @@ export const playwright: Adapter = {
   id: "playwright",
   detect: detect("playwright"),
   async list(ctx) {
-    const bin = cli(ctx.cwd, "@playwright/test", "cli.js");
+    const bin = cli(ctx.cwd, "playwright");
     const help = await ctx.run(projectNode(), [bin, "test", "--help"], ctx.cwd);
     if (!/--test-list\s/.test(help)) throw new Unsupported();
     await ctx.run(

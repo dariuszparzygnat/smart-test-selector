@@ -10,10 +10,6 @@ permissions:
 jobs:
   tests:
     runs-on: windows-latest
-    # Set these to match your prebuilt project and runner.
-    env:
-      TEST_RUNNER: vstest
-      DLL: bin/Release/net8.0/Example.Tests.dll
     steps:
       - uses: actions/checkout@v6
         with:
@@ -26,34 +22,15 @@ jobs:
         run: dotnet build -c Release
       - id: selector
         if: github.event_name == 'pull_request'
-        uses: OWNER/smart-test-selector@REVIEWED_COMMIT_SHA
+        uses: dariuszparzygnat/smart-test-selector@REVIEWED_COMMIT_SHA
         with:
           api-key: ${{ secrets.JEV_API_KEY }}
           mode: shadow
           discovery-timeout: '180'
-          dotnet-assembly: ${{ env.DLL }}
-          dotnet-runner: ${{ env.TEST_RUNNER }}
+          framework: dotnet
+          dotnet-runner: vstest
       - name: Run tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
-          RUN_ALL: ${{ steps.selector.outputs.run-all }}
-          RUNNER: ${{ steps.selector.outputs.runner }}
-          ARGS_FILE: ${{ steps.selector.outputs.runner-args-file }}
-        shell: pwsh
-        run: |
-          $filters = @()
-          if ($env:RUN_ALL -eq 'false' -and $env:RUNNER -eq $env:TEST_RUNNER -and $env:ARGS_FILE) {
-            try {
-              $data = Get-Content -Raw -LiteralPath $env:ARGS_FILE -ErrorAction Stop | ConvertFrom-Json -NoEnumerate -ErrorAction Stop
-              if ($data -is [array] -and $data.Count -gt 0 -and
-                  !($data | Where-Object { $_ -isnot [string] -or $_ -match '[\r\n\x00]' })) {
-                $filters = $data
-              }
-            } catch { Write-Warning 'Filter unavailable. Running all tests.' }
-          }
-          switch ($env:TEST_RUNNER) {
-            'vstest' { dotnet vstest $env:DLL @filters }
-            'mtp' { dotnet $env:DLL @filters }
-            default { throw 'Set TEST_RUNNER to vstest or mtp' }
-          }
-          exit $LASTEXITCODE
+          RunSettingsFilePath: ${{ steps.selector.outputs.dotnet-settings-file }}
+        run: dotnet test --no-build -c Release

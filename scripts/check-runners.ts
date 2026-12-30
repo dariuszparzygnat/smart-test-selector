@@ -17,7 +17,7 @@ import { pathToFileURL } from "node:url";
 import { childEnvironment } from "../src/runtime.ts";
 
 // Exercise the bundled Action on a synthetic PR in a fresh repository.
-// Only this verification script executes the caller's separate fixture step.
+// Exercise both the native filter outputs and the isolated companion step.
 const plans = [
   ["js", "vitest", "[slug]/route.test.js › from helper", 4],
   ["js", "jest", "cart.test.cjs › checkout cart.1", 2],
@@ -185,30 +185,6 @@ for (const [group, runner, title, total] of selected) {
       git("commit", "-qm", "test fixture");
       return git("rev-parse", "HEAD");
     };
-    const values = invoke();
-    const report = json(values.report);
-    const expected =
-      group === "dotnet" ? (runner === "Mtp" || runner === "Tunit" ? "mtp" : "vstest") : profile;
-    assert.equal(report.reason, "subset", JSON.stringify(report));
-    assert.equal(report.provider, "jev");
-    assert.equal(
-      report.scores[report.proposedIds[0]],
-      0.9,
-      JSON.stringify(json(trace).request.questions),
-    );
-    assert.equal(values.runner, expected);
-    assert.equal(values["runner-tier"], "experimental");
-    const preview = invoke({ "INPUT_ALLOW-EXPERIMENTAL": "false" });
-    assert.equal(preview.reason, "experimental-runner", JSON.stringify(json(preview.report)));
-    assert.equal(preview["run-all"], "true");
-    assert.equal(preview["runner-args-file"], "");
-    assert.equal(preview["selected-tests-file"], "");
-    assert.deepEqual(json(preview.report).proposedIds, report.proposedIds);
-    assert.equal(values["run-all"], "false");
-    assert.equal(report.proposedIds.length, 1);
-    assert.equal(report.total, total);
-    const args: string[] = json(values["runner-args-file"]);
-    const results = join(temp, "results.json");
     // A listing may omit a conditionally skipped test from an otherwise
     // runnable file. Editing it must not yield a subset of its siblings.
     const conditional: Record<string, [string, string]> = {
@@ -242,15 +218,44 @@ for (const [group, runner, title, total] of selected) {
       rmSync(join(cwd, path));
       commitFiles(path);
     }
+    const values = invoke();
+    const report = json(values.report);
+    const expected =
+      group === "dotnet" ? (runner === "Mtp" || runner === "Tunit" ? "mtp" : "vstest") : profile;
+    assert.equal(report.reason, "subset", JSON.stringify(report));
+    assert.equal(report.provider, "jev");
+    assert.equal(
+      report.scores[report.proposedIds[0]],
+      0.9,
+      JSON.stringify(json(trace).request.questions),
+    );
+    assert.equal(values.runner, expected);
+    assert.equal(values["runner-tier"], "experimental");
+    const preview = invoke({ "INPUT_ALLOW-EXPERIMENTAL": "false" });
+    assert.equal(preview.reason, "experimental-runner", JSON.stringify(json(preview.report)));
+    assert.equal(preview["run-all"], "true");
+    assert.equal(preview["runner-args-file"], "");
+    assert.equal(preview["selected-tests-file"], "");
+    assert.deepEqual(json(preview.report).proposedIds, report.proposedIds);
+    assert.equal(values["run-all"], "false");
+    assert.equal(report.proposedIds.length, 1);
+    assert.equal(report.total, total);
+    const args: string[] = json(values["runner-args-file"]);
+    const results = join(temp, "results.json");
+    assert.ok(values.selection);
+    assert.equal(preview.selection, "");
+    assert.equal(preview.filter, "");
+    const selectedRun = (args: string[] = [], selection = values.selection) =>
+      exec(process.execPath, [resolve("run/index.js")], {
+        RUNNER_TEMP: temp,
+        GITHUB_WORKSPACE: cwd,
+        INPUT_FRAMEWORK: expected === "vstest" ? "dotnet" : expected,
+        INPUT_SELECTION: selection,
+        INPUT_ARGS: args.join("\n"),
+      });
     switch (runner) {
       case "vitest": {
-        js(
-          join(moduleDir, "vitest/vitest.mjs"),
-          "run",
-          "--reporter=json",
-          `--outputFile=${results}`,
-          ...args,
-        );
+        selectedRun(["--reporter=json", `--outputFile=${results}`]);
         assert.equal(json(results).numPassedTests, 1);
         assert.equal(
           json(results)
@@ -489,7 +494,7 @@ for (const [group, runner, title, total] of selected) {
           "--runInBand",
           "--json",
           `--outputFile=${results}`,
-          ...args,
+          `--testNamePattern=${values.filter}`,
         );
         assert.equal(json(results).numPassedTests, 1);
         assert.equal(json(results).testResults[0].assertionResults[0].status, "passed");
@@ -499,7 +504,7 @@ for (const [group, runner, title, total] of selected) {
         assert.equal(duplicates.runner, "jest-files");
         const duplicateArgs = json(duplicates["runner-args-file"]);
         assert.deepEqual(duplicateArgs, ["--runTestsByPath", "other.test.cjs"]);
-        js(cli, "--runInBand", "--json", `--outputFile=${results}`, ...duplicateArgs);
+        selectedRun(["--runInBand", "--json", `--outputFile=${results}`], duplicates.selection);
         assert.equal(json(results).numPassedTests, 1);
         assert.equal(basename(json(results).testResults[0].name), "other.test.cjs");
         // A duplicate elsewhere changes the filter to paths. A full-name
@@ -573,7 +578,7 @@ for (const [group, runner, title, total] of selected) {
       }
       case "e2e": {
         const cli = join(moduleDir, "e2e/dist/cli/bin.js");
-        const { run } = JSON.parse(js(cli, "run", "--reporter", "json", ...args));
+        const { run } = JSON.parse(selectedRun(["--reporter", "json"]));
         assert.equal(run.summary.passed, 2);
         assert.deepEqual(
           run.results
@@ -649,9 +654,24 @@ for (const [group, runner, title, total] of selected) {
       }
       case "playwright": {
         const result = JSON.parse(
-          js(join(moduleDir, "@playwright/test/cli.js"), "test", "--reporter=json", ...args),
+          js(
+            join(moduleDir, "@playwright/test/cli.js"),
+            "test",
+            "--reporter=json",
+            `--test-list=${values.filter}`,
+          ),
         );
         assert.equal(result.stats.expected, 1);
+        assert.equal(JSON.parse(selectedRun(["--reporter=json"])).stats.expected, 1);
+        const full = JSON.parse(
+          js(
+            join(moduleDir, "@playwright/test/cli.js"),
+            "test",
+            "--reporter=json",
+            `--test-list=${preview.filter}`,
+          ),
+        );
+        assert.equal(full.stats.expected, 4);
         assert.equal(result.suites[0].specs[0].title, "adds > 0");
         const step = "cart.spec.js › order › nested › use cart";
         const group = invoke({ SCORES: JSON.stringify({ [step]: 0.9 }) });
@@ -784,6 +804,13 @@ setup("${path}", async () => {
         ]);
         assert.match(text, /test_add\[first item\] PASSED/);
         assert.match(text, /1 passed/);
+        assert.match(selectedRun(["-v"]), /1 passed/);
+        const withFilter = (filter: string) =>
+          exec(process.platform === "win32" ? "python" : "python3", ["-m", "pytest", "-v"], {
+            PYTEST_ADDOPTS: filter,
+          });
+        assert.match(withFilter(values.filter), /1 passed/);
+        assert.match(withFilter(preview.filter), /2 passed/);
         // A subset wholly under nested/ must keep the original root and
         // collection order, even when the consumer has a higher score.
         mkdirSync(join(cwd, "nested"));
@@ -814,6 +841,7 @@ setup("${path}", async () => {
           ...orderedArgs,
         ]);
         assert.match(orderedRun, /2 passed/);
+        assert.match(withFilter(ordered.filter), /2 passed/);
         rmSync(join(cwd, "nested"), { recursive: true, force: true });
         rmSync(join(cwd, "conftest.py"));
         writeFileSync(join(temp, "selector_feature.py"), "");
@@ -902,7 +930,8 @@ setup("${path}", async () => {
         break;
       }
       case "go": {
-        const text = exec("go", ["test", "-v", ...args, "./..."]);
+        const text = exec("go", ["test", "-v", "-run", values.filter, "./..."]);
+        assert.doesNotMatch(selectedRun(["-v"]), /TestAddLater/);
         assert.match(text, /PASS: TestAdd\/with_space/);
         assert.doesNotMatch(text, /TestAddLater/);
         const GOENV = join(temp, "saved-go-env");
@@ -955,8 +984,9 @@ setup("${path}", async () => {
           "--disable-ansi-colors",
           "--class-path",
           classes,
-          ...args,
+          values.filter,
         ]);
+        assert.match(selectedRun(["--disable-ansi-colors"]), /2 tests successful/);
         assert.match(text, /2 tests successful/);
         assert.doesNotMatch(text, /deferItem/);
         assert.deepEqual(Object.keys(report.scores).sort(), [
@@ -1062,7 +1092,7 @@ setup("${path}", async () => {
         expectFull({ CARGO_PROFILE_TEST_DEBUG_ASSERTIONS: "false" }, "discovery-environment");
         expectFull({ RUSTFLAGS: "" }, "discovery-environment");
         expectFull({ CARGO_ENCODED_RUSTFLAGS: "" }, "discovery-environment");
-        const text = exec("cargo", ["test", "--offline", "--locked", "--tests", ...args]);
+        const text = selectedRun();
         assert.match(text, /test tests::adds_items \.\.\. ok/);
         const proc = invoke({
           SCORES: JSON.stringify({ "cart_macros::checks_activated_feature": 0.9 }),
@@ -1081,7 +1111,7 @@ setup("${path}", async () => {
       }
       case "Tunit":
       case "Mtp": {
-        const text = exec("dotnet", [dll, "--no-banner", ...args]);
+        const text = selectedRun([dll, "--no-banner"]);
         assert.match(text, /succeeded:\s*1\b/);
         const listed = JSON.parse(
           exec("dotnet", [dll, "--list-tests", "json", "--no-banner", ...args]),
@@ -1127,6 +1157,22 @@ setup("${path}", async () => {
           "--Logger:console;verbosity=detailed",
           ...args,
         ]);
+        assert.equal(values.filter, values["dotnet-settings-file"]);
+        assert.equal(values["dotnet-filter"], args[0]?.slice("--TestCaseFilter:".length) ?? "");
+        const test = ["test", "--no-build", "--logger", "console;verbosity=detailed"];
+        for (const log of [
+          exec("dotnet", test, { RunSettingsFilePath: values.filter }),
+          exec("dotnet", [...test, "--filter", values["dotnet-filter"]]),
+          selectedRun(["--logger", "console;verbosity=detailed"]),
+        ]) {
+          assert.match(log, /Passed .*Quantity/);
+          assert.doesNotMatch(log, /Passed .*(Opens|Closes)/);
+          assert.match(log, runner === "Nunit" ? /Passed:\s*1\b/ : /Passed:\s*2\b/);
+        }
+        assert.match(
+          exec("dotnet", test, { RunSettingsFilePath: preview.filter }),
+          /Passed .*Opens/,
+        );
         assert.match(text, /Passed .*Quantity/);
         if (runner === "Nunit") assert.match(text, /Passed .*Quantity\(1,2\)/);
         assert.doesNotMatch(text, /Passed .*(Opens|Closes)/);
@@ -1238,10 +1284,13 @@ public sealed class MaintenanceAttribute : ConditionBaseAttribute
             readFileSync(cart, "utf8") +
               `
 public sealed class ConditionalFactAttribute : FactAttribute {
-    public ConditionalFactAttribute() { Skip = "disabled"; }
+    public ConditionalFactAttribute() {
+        if (System.Environment.GetEnvironmentVariable("ENABLE_CASE") != "yes") Skip = "disabled";
+    }
 }
 public class ConditionalTests {
-    [ConditionalFact] public void Conditional() { throw new System.Exception(); }
+    [ConditionalFact] public void Conditional() { }
+    [LocalFact] public void AlwaysEnabled() { }
 }
 `,
           );
@@ -1249,7 +1298,27 @@ public class ConditionalTests {
           writeFileSync(join(cwd, "Session.ts"), "const ttl=300\n");
           commitFiles("Session.ts");
           exec("dotnet", ["build", "--no-restore", "-v:q"]);
-          expectFull({ INPUT_BASE: customBase }, "discovery-failed");
+          const custom = invoke({ INPUT_BASE: customBase });
+          const kept = json(custom.report);
+          assert.equal(custom.reason, "subset", JSON.stringify(kept));
+          assert.deepEqual(kept.proposedIds, [
+            "Probe.CartTests.Quantity",
+            "Probe.ConditionalTests.AlwaysEnabled",
+            "Probe.ConditionalTests.Conditional",
+          ]);
+          assert.equal(kept.scores["Probe.ConditionalTests.Conditional"], undefined);
+          assert.deepEqual(kept.reasons["Probe.ConditionalTests.Conditional"], ["conditional"]);
+          assert.doesNotMatch(custom["dotnet-filter"], /CustomOmitted|InheritedSkip/);
+          const disabled = exec("dotnet", test, { RunSettingsFilePath: custom.filter });
+          assert.match(disabled, /Skipped .*ConditionalTests.Conditional/);
+          assert.match(disabled, /Passed .*AlwaysEnabled/);
+          assert.doesNotMatch(disabled, /Passed .*Opens/);
+          const enabled = exec("dotnet", test, {
+            RunSettingsFilePath: custom.filter,
+            ENABLE_CASE: "yes",
+          });
+          assert.match(enabled, /Passed .*ConditionalTests.Conditional/);
+          expectFull({ INPUT_BASE: customBase, "INPUT_MIN-TESTS": "4" }, "minimum-covers-all");
           const project = "App.Tests/Probe.Tests.csproj";
           const source = "App.Tests/BasketTests.cs";
           mkdirSync(join(cwd, "App.Tests"));

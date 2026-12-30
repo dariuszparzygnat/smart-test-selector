@@ -22348,7 +22348,7 @@ function warning(message, properties = {}) {
 
 // src/action.ts
 import { mkdtemp, realpath as realpath5 } from "node:fs/promises";
-import { join as join8 } from "node:path";
+import { join as join9 } from "node:path";
 
 // src/runtime.ts
 import { spawn } from "node:child_process";
@@ -23054,7 +23054,7 @@ async function assembly(ctx) {
   if (kind === "mtp" ? !mtp : !vstest) throw new Unsupported();
   return { dll, kind };
 }
-async function skippedMethods(ctx, dll) {
+async function methodFlags(ctx, dll) {
   if ((await stat3(dll)).size > 64 * 1024 * 1024) invalid();
   const dotnet2 = (...args) => ctx.run("dotnet", args, ctx.dir);
   const sdks = await dotnet2("--list-sdks");
@@ -23109,36 +23109,48 @@ async function skippedMethods(ctx, dll) {
   );
   const lines = text.trimEnd().split(/\r?\n/);
   if (lines.pop() !== "complete") invalid();
-  return new Set(lines.map(field));
+  const disabled = /* @__PURE__ */ new Set();
+  const conditional = /* @__PURE__ */ new Set();
+  for (const line of lines) {
+    if (!/^(skip|keep):/.test(line)) invalid();
+    const method = field(line.slice(5));
+    if (disabled.has(method) || conditional.has(method)) invalid();
+    (line.startsWith("skip:") ? disabled : conditional).add(method);
+  }
+  return { disabled, conditional };
 }
-function skipFilter(disabled) {
-  const unmatched = new Set(disabled);
+function skipFilter(disabled, conditional) {
+  const unmatched = /* @__PURE__ */ new Set([...disabled, ...conditional]);
+  const keep = /* @__PURE__ */ new Set();
   return {
-    include(method) {
+    include(method, id) {
       const suite = method.slice(0, method.lastIndexOf(".") + 1);
       const key = disabled.has(suite) ? suite : method;
-      if (!disabled.has(key)) return true;
       unmatched.delete(key);
-      return false;
+      if (conditional.has(key)) keep.add(id);
+      return !disabled.has(key);
     },
-    verify() {
+    finish(rows) {
       if (unmatched.size) invalid();
+      const tests = normalize(JSON.stringify(rows));
+      for (const test of tests) if (keep.has(test.id)) test.conditional = true;
+      return tests;
     }
   };
 }
-function parseMtp(raw, root, disabled = /* @__PURE__ */ new Set()) {
+function parseMtp(raw, root, disabled = /* @__PURE__ */ new Set(), conditional = /* @__PURE__ */ new Set()) {
   const data = JSON.parse(raw);
   if (!record(data) || data.schemaVersion !== 1 || !Array.isArray(data.tests)) invalid();
   noErrors(data);
-  const filter = skipFilter(disabled);
+  const filter = skipFilter(disabled, conditional);
   const tests = data.tests.flatMap((row) => {
     if (!record(row)) invalid();
     const id = field(row.uid);
     if (/^[-@]/.test(id)) invalid();
-    if (disabled.size) {
+    if (disabled.size || conditional.size) {
       if (!record(row.type)) invalid();
       const method = [row.type.namespace, field(row.type.typeName), field(row.type.methodName)].filter(Boolean).map(field).join(".");
-      if (!filter.include(method)) return [];
+      if (!filter.include(method, id)) return [];
     }
     const name = [
       ...record(row.type) ? [row.type.namespace, row.type.typeName].filter(Boolean).map(field) : [],
@@ -23147,18 +23159,21 @@ function parseMtp(raw, root, disabled = /* @__PURE__ */ new Set()) {
     const sourcePath = record(row.location) && row.location.file ? posixRelative(root, resolve2(root, field(row.location.file))) : void 0;
     return { id, name, sourcePath: sourcePath && validPath(sourcePath) ? sourcePath : void 0 };
   });
-  filter.verify();
-  return normalize(JSON.stringify(tests));
+  return filter.finish(tests);
+}
+function validateVstest(tests) {
+  if (tests.some(({ id }) => !id.includes(".")) || new Set(tests.map((t2) => t2.id.toLowerCase())).size !== tests.length)
+    invalid();
 }
 var dotnet = {
   id: "dotnet",
   detect: ({ files }) => files.some((p2) => p2.endsWith(".csproj")),
   async list(ctx) {
     const { dll, kind } = await assembly(ctx);
-    const disabled = await skippedMethods(ctx, dll);
+    const { disabled, conditional } = await methodFlags(ctx, dll);
     if (kind === "mtp") {
       const raw = await ctx.run("dotnet", [dll, "--list-tests", "json", "--no-banner"], ctx.cwd);
-      return { kind: "mtp", tests: parseMtp(raw, ctx.root, disabled) };
+      return { kind: "mtp", tests: parseMtp(raw, ctx.root, disabled, conditional) };
     }
     const output = join3(ctx.dir, "fully-qualified.txt");
     const log = await ctx.run(
@@ -23169,12 +23184,9 @@ var dotnet = {
     if (/error|exception|skipped|warning|failed|unable to/i.test(log)) invalid();
     const ids = (await readBounded(output, maxInventory, [ctx.dir])).replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n");
     if (ids.some((id) => !id.includes("."))) invalid();
-    const filter = skipFilter(disabled);
-    const tests = normalize(
-      JSON.stringify(ids.filter((id) => filter.include(id.split("(")[0] ?? "")))
-    );
-    filter.verify();
-    if (new Set(tests.map((t2) => t2.id.toLowerCase())).size !== tests.length) invalid();
+    const filter = skipFilter(disabled, conditional);
+    const tests = filter.finish(ids.filter((id) => filter.include(id.split("(")[0] ?? "", id)));
+    validateVstest(tests);
     return { kind: "vstest", tests };
   }
 };
@@ -23207,16 +23219,19 @@ function checkPytestRoots(tests, cwd) {
     }
   }
 }
+function pytestPython(cwd) {
+  const local = join4(
+    cwd,
+    ".venv",
+    process.platform === "win32" ? "Scripts/python.exe" : "bin/python"
+  );
+  return existsSync2(local) ? local : process.platform === "win32" ? "python" : "python3";
+}
 var pytest = {
   id: "pytest",
   detect: (markers) => markers.pytest,
   async list({ run: run2, cwd, root }) {
-    const local = join4(
-      cwd,
-      ".venv",
-      process.platform === "win32" ? "Scripts/python.exe" : "bin/python"
-    );
-    const python = existsSync2(local) ? local : process.platform === "win32" ? "python" : "python3";
+    const python = pytestPython(cwd);
     const data = JSON.parse(
       await run2(python, [asset("list_pytest.py"), "--selector"], cwd)
     );
@@ -23263,9 +23278,16 @@ function projectNode(path = process.env.PATH) {
 function detect(name) {
   return ({ files, packages }) => packages.has(name === "playwright" ? "@playwright/test" : name) || files.some((f2) => f2.startsWith(`${name}.config.`));
 }
-function cli(cwd, pkg, entry) {
+var commands = {
+  vitest: ["vitest", "vitest.mjs"],
+  jest: ["jest", "bin/jest.js"],
+  playwright: ["@playwright/test", "cli.js"],
+  e2e: ["e2e", "cli/bin.js"]
+};
+function cli(cwd, runner) {
+  const [pkg, entry] = commands[runner];
   const local = createRequire(join5(cwd, "package.json"));
-  if (pkg === "e2e") return join5(dirname(local.resolve("e2e")), "cli/bin.js");
+  if (pkg === "e2e") return join5(dirname(local.resolve("e2e")), entry);
   return join5(dirname(local.resolve(`${pkg}/package.json`)), entry);
 }
 function source(ctx, file) {
@@ -23352,7 +23374,7 @@ var vitest = {
   id: "vitest",
   detect: detect("vitest"),
   async list(ctx) {
-    const bin = cli(ctx.cwd, "vitest", "vitest.mjs");
+    const bin = cli(ctx.cwd, "vitest");
     const help = await ctx.run(projectNode(), [bin, "--help"], ctx.cwd);
     if (!/^\s*list\s/m.test(help)) throw new Unsupported();
     const options = await ctx.run(projectNode(), [bin, "list", "--help"], ctx.cwd);
@@ -23408,11 +23430,7 @@ var e2e = {
   async list(ctx) {
     const cwd = e2eRoot(ctx);
     const data = JSON.parse(
-      await ctx.run(
-        projectNode(),
-        [cli(ctx.cwd, "e2e", "dist/cli/bin.js"), "list", "--reporter", "json"],
-        ctx.cwd
-      )
+      await ctx.run(projectNode(), [cli(ctx.cwd, "e2e"), "list", "--reporter", "json"], ctx.cwd)
     );
     if (!record(data) || !Array.isArray(data.pairs)) invalid();
     noErrors(data);
@@ -23426,7 +23444,7 @@ var jest = {
   detect: detect("jest"),
   async list(ctx) {
     const path = join5(ctx.dir, "jest.json");
-    const bin = cli(ctx.cwd, "jest", "bin/jest.js");
+    const bin = cli(ctx.cwd, "jest");
     const help = await ctx.run(projectNode(), [bin, "--help"], ctx.cwd);
     if (!/--collectTests\b/.test(help)) throw new Unsupported();
     await ctx.run(
@@ -23501,7 +23519,7 @@ var playwright = {
   id: "playwright",
   detect: detect("playwright"),
   async list(ctx) {
-    const bin = cli(ctx.cwd, "@playwright/test", "cli.js");
+    const bin = cli(ctx.cwd, "playwright");
     const help = await ctx.run(projectNode(), [bin, "test", "--help"], ctx.cwd);
     if (!/--test-list\s/.test(help)) throw new Unsupported();
     await ctx.run(
@@ -23527,7 +23545,11 @@ async function compatibleGoToolchain(run2, cwd) {
   const command = env.GOWORK && env.GOWORK !== "off" ? "work" : "mod";
   const file = JSON.parse(await run2("go", [command, "edit", "-json"], cwd));
   if (!record(file)) invalid();
-  const requested = file.Toolchain;
+  let requested = file.Toolchain;
+  if (command === "work" && requested === void 0) {
+    const workspace = await run2("go", ["work", "edit", "-print"], cwd);
+    requested = /^toolchain[ \t]+(\S+)/m.exec(workspace)?.[1];
+  }
   if (requested === void 0 || requested === "default" || requested === env.GOVERSION)
     return true;
   const release = /^go\d+\.\d+\.\d+$/;
@@ -23593,47 +23615,52 @@ var go = {
 // src/adapters/junit.ts
 import { readdir as readdir4, realpath as realpath3, stat as stat4 } from "node:fs/promises";
 import { delimiter as delimiter2, join as join6, resolve as resolve5 } from "node:path";
+async function junitPaths(cwd, dependencies) {
+  const paths = [];
+  const candidates = ["target/test-classes"];
+  try {
+    for (const entry of await readdir4(join6(cwd, "build/classes"), { withFileTypes: true }))
+      if (entry.isDirectory() || entry.isSymbolicLink())
+        candidates.push(`build/classes/${entry.name}/test`);
+  } catch (error2) {
+    if (!record(error2) || error2.code !== "ENOENT") throw error2;
+  }
+  for (const path of candidates) {
+    try {
+      if ((await stat4(join6(cwd, path))).isDirectory()) paths.push(path);
+    } catch (error2) {
+      if (!record(error2) || error2.code !== "ENOENT") throw error2;
+    }
+  }
+  if (paths.length > 1) throw new Ambiguous();
+  const jar = process.env.JUNIT_CONSOLE_JAR;
+  if (!paths[0] || !jar) throw new Unsupported();
+  const classes = await realpath3(join6(cwd, paths[0]));
+  if (!inside(cwd, classes)) invalid();
+  const consoleJar = await realpath3(jar);
+  const classpath = [
+    consoleJar,
+    classes,
+    join6(cwd, paths[0].replace(/test-classes$/, "classes").replace(/\/test$/, "/main"))
+  ];
+  if (paths[0].startsWith("build/"))
+    classpath.push(join6(cwd, "build/resources/test"), join6(cwd, "build/resources/main"));
+  if (classpath.some((p2) => p2.includes(delimiter2))) invalid();
+  if (dependencies) {
+    const extra = (await readBounded(resolve5(cwd, dependencies), 256 * 1024, [cwd])).trim();
+    if (!extra || /[\r\n\0]/.test(extra) || extra.split(delimiter2).includes("")) invalid();
+    classpath.push(extra);
+  }
+  return { classes, jar: consoleJar, entries: classpath.slice(1).join(delimiter2) };
+}
 var junit = {
   id: "junit",
   detect: ({ files }) => files.some((f2) => ["pom.xml", "build.gradle", "build.gradle.kts"].includes(f2)),
   async list({ config: config2, cwd, run: run2 }) {
-    const paths = [];
-    const candidates = ["target/test-classes"];
-    try {
-      for (const entry of await readdir4(join6(cwd, "build/classes"), { withFileTypes: true }))
-        if (entry.isDirectory() || entry.isSymbolicLink())
-          candidates.push(`build/classes/${entry.name}/test`);
-    } catch (error2) {
-      if (!record(error2) || error2.code !== "ENOENT") throw error2;
-    }
-    for (const path of candidates) {
-      try {
-        if ((await stat4(join6(cwd, path))).isDirectory()) paths.push(path);
-      } catch (error2) {
-        if (!record(error2) || error2.code !== "ENOENT") throw error2;
-      }
-    }
-    if (paths.length > 1) throw new Ambiguous();
-    const jar = process.env.JUNIT_CONSOLE_JAR;
-    if (!paths[0] || !jar) throw new Unsupported();
-    const classes = await realpath3(join6(cwd, paths[0]));
-    if (!inside(cwd, classes)) invalid();
-    const classpath = [
-      await realpath3(jar),
-      classes,
-      join6(cwd, paths[0].replace(/test-classes$/, "classes").replace(/\/test$/, "/main"))
-    ];
-    if (paths[0].startsWith("build/"))
-      classpath.push(join6(cwd, "build/resources/test"), join6(cwd, "build/resources/main"));
-    if (classpath.some((p2) => p2.includes(delimiter2))) invalid();
-    if (config2.classpath) {
-      const extra = (await readBounded(resolve5(cwd, config2.classpath), 256 * 1024, [cwd])).trim();
-      if (!extra || /[\r\n\0]/.test(extra) || extra.split(delimiter2).includes("")) invalid();
-      classpath.push(extra);
-    }
+    const { classes, jar, entries } = await junitPaths(cwd, config2.classpath);
     const raw = await run2(
       "java",
-      ["-cp", classpath.join(delimiter2), asset("SelectorInventory.java"), classes],
+      ["-cp", [jar, entries].join(delimiter2), asset("SelectorInventory.java"), classes],
       cwd
     );
     const lines = raw.trimEnd().split(/\r?\n/);
@@ -23891,8 +23918,8 @@ function parseInputs(read) {
     "Xcode options require auto or xcode"
   );
   requireInput(
-    !(assembly2 || platform2 !== "auto") || ["auto", "dotnet"].includes(framework) && !file && !command && !Object.values(xcode2).some(Boolean),
-    ".NET options require native dotnet discovery"
+    !(assembly2 || platform2 !== "auto") || ["auto", "dotnet"].includes(framework) && (!file || framework === "dotnet" && !assembly2) && !command && !Object.values(xcode2).some(Boolean),
+    "Use native dotnet discovery or specify framework dotnet and dotnet-runner with tests-file"
   );
   requireInput(
     !classpath || ["auto", "junit"].includes(framework) && !file && !command && !assembly2 && platform2 === "auto" && !Object.values(xcode2).some(Boolean) && !isAbsolute4(classpath) && !classpath.split(/[\\/]/).includes(".."),
@@ -24006,6 +24033,11 @@ async function inventory(config2, root, temp, dir, execute, env = process.env) {
     const tests = normalize(raw, false, config2.framework === "pytest" ? "collection" : "id");
     if (config2.framework === "pytest") checkPytestRoots(tests, cwd);
     if (config2.framework === "jest") return jestInventory(config2.jestInventory, tests, cwd, root);
+    if (config2.framework === "dotnet" && config2.platform === "vstest") {
+      validateVstest(tests);
+      return { kind: "vstest", tests };
+    }
+    if (config2.framework === "dotnet" && config2.platform === "mtp") return { kind: "mtp", tests };
     const kind = config2.framework === "auto" || config2.framework === "custom" || config2.framework === "dotnet" ? "custom" : config2.framework;
     return { kind, tests };
   }
@@ -28736,9 +28768,9 @@ var NODE_HASH_NAMES = {
 };
 async function createDigest(hash) {
   try {
-    const { createHash } = await import("node:crypto");
+    const { createHash: createHash2 } = await import("node:crypto");
     const algorithm = NODE_HASH_NAMES[hash.name];
-    return (data) => new Uint8Array(createHash(algorithm).update(data).digest());
+    return (data) => new Uint8Array(createHash2(algorithm).update(data).digest());
   } catch {
     return async (data) => new Uint8Array(await globalThis.crypto.subtle.digest(hash.name, toBufferSource(data)));
   }
@@ -32344,6 +32376,29 @@ async function context(run2, root, rev, changed, production) {
 }
 
 // src/adapters/filters.ts
+import { dirname as dirname2, join as join8 } from "node:path";
+
+// src/vstest.ts
+var settingsName = "selection.runsettings";
+var maxInlineFilter = 16384;
+function vstestFilter(ids) {
+  if (ids.some((id) => /[%"'\\&|=!~\s\uFFFE\uFFFF]/.test(id)))
+    throw new Error("Ambiguous VSTest identifier");
+  return ids.map((id) => `FullyQualifiedName=${id.replace(/[()]/g, "\\$&")}`).join("|");
+}
+function runSettings(expression) {
+  const xml = expression.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  return `<?xml version="1.0" encoding="utf-8"?>
+<RunSettings>
+  <RunConfiguration>
+    <TestCaseFilter>${xml}</TestCaseFilter>
+    <TreatNoTestsAsError>true</TreatNoTestsAsError>
+  </RunConfiguration>
+</RunSettings>
+`;
+}
+
+// src/adapters/filters.ts
 async function checkVitestFiles(ids, { tests, listVitestLocations }) {
   const file = (id) => {
     const path = /^([^:]+):[1-9]\d*$/.exec(id)?.[1];
@@ -32388,10 +32443,8 @@ function filterArgs(kind, ids, selectedFile, vitestWholeFiles) {
           if (name.includes("/")) throw new Error("Ambiguous Xcode identifier");
       return ids.map((id) => `-only-testing:${id}`);
     case "vstest": {
-      if (ids.some((id) => /[%"'\\&|=!~\s]/.test(id)))
-        throw new Error("Ambiguous VSTest identifier");
-      const expr = ids.map((id) => `FullyQualifiedName=${id.replace(/[()]/g, "\\$&")}`).join("|");
-      return [`--TestCaseFilter:${expr}`];
+      const expression = vstestFilter(ids);
+      return Buffer.byteLength(expression) <= maxInlineFilter ? [`--TestCaseFilter:${expression}`] : [`--Settings:${join8(dirname2(selectedFile), settingsName)}`];
     }
     case "mtp":
       return ["--filter-uid", ...ids];
@@ -32563,7 +32616,7 @@ async function select(config2, key, deps = { run, now: Date.now, env: process.en
   const root = await realpath5(env.GITHUB_WORKSPACE);
   const temp = await realpath5(env.RUNNER_TEMP);
   if (inside(root, temp)) throw new Error("RUNNER_TEMP inside workspace");
-  const dir = await mkdtemp(join8(temp, "smart-test-selector-"));
+  const dir = await mkdtemp(join9(temp, "smart-test-selector-"));
   const data = {
     reason: "git-unavailable",
     metrics: { requests: 0, elapsedMs: 0 },
@@ -32606,13 +32659,14 @@ async function select(config2, key, deps = { run, now: Date.now, env: process.en
       return finish("unsafe-change");
     const always = matchInventoryRules(inv, config2.always);
     data.unmatchedAlways = always.unmatched;
-    if (config2.min >= tests.length) return finish("minimum-covers-all");
+    const candidates = tests.filter((test) => !test.conditional);
+    if (config2.min >= candidates.length) return finish("minimum-covers-all");
     failure = "unsafe-change";
     if (changed.some(({ paths }) => paths.some((path) => inv.sharedSources?.has(path))))
       throw new UnsafeChange("shared-test-source");
     const { mandatory, production } = evidence(changed, tests, config2.testPaths);
-    const must = required(tests, mandatory, config2, always.ids);
-    if (must.size === tests.length) return finish("mandatory-all");
+    const must = required(candidates, mandatory, config2, always.ids);
+    if (must.size === candidates.length) return finish("mandatory-all");
     if (kind === "xcode") await checkSwiftTraits(run2, root, rev.head);
     const state = await context(run2, root, rev, changed, production);
     await checkCheckout(run2, root, rev.head);
@@ -32633,11 +32687,16 @@ async function select(config2, key, deps = { run, now: Date.now, env: process.en
       key,
       model: config2.model,
       change,
-      tests: tests.map(({ id, name }) => ({ id, name })),
+      tests: candidates.map(({ id, name }) => ({ id, name })),
       metrics: data.metrics
     });
-    const proposal = propose(tests, must, scores, config2);
+    const proposal = propose(candidates, must, scores, config2);
     if (!proposal) return finish("no-signal");
+    for (const test of tests) {
+      if (!test.conditional) continue;
+      proposal.ids.push(test.id);
+      proposal.reasons[test.id] = ["conditional"];
+    }
     if (kind === "pytest") {
       const selected = new Set(proposal.ids);
       proposal.ids = tests.map((test) => test.id).filter((id) => selected.has(id));
@@ -32653,7 +32712,7 @@ async function select(config2, key, deps = { run, now: Date.now, env: process.en
         return finish("unsafe-filter");
       }
     }
-    const args = filterArgs(kind, proposal.ids, join8(dir, "selected.txt"), inv.vitestWholeFiles);
+    const args = filterArgs(kind, proposal.ids, join9(dir, "selected.txt"), inv.vitestWholeFiles);
     if (kind === "pytest" && inv.pytestConfig) args.unshift("-c", inv.pytestConfig);
     if (args.some((arg) => /[\r\n\0]/.test(arg)) || Buffer.byteLength(JSON.stringify(args)) > (process.platform === "win32" ? 2e4 : 96e3))
       return finish("unsafe-filter");
@@ -32687,10 +32746,21 @@ async function select(config2, key, deps = { run, now: Date.now, env: process.en
 }
 
 // src/output.ts
-import { rename as rename2, writeFile as writeFile2 } from "node:fs/promises";
-import { join as join9 } from "node:path";
+import { realpath as realpath6, rename as rename2, writeFile as writeFile2 } from "node:fs/promises";
+import { join as join11 } from "node:path";
+
+// src/selection.ts
+import { createHash } from "node:crypto";
+import { basename as basename2, join as join10 } from "node:path";
+function selectionRef(dir, runner, cwd, head, content) {
+  const prefix = `v1:${runner}:${basename2(dir)}`;
+  const hash = createHash("sha256").update(JSON.stringify([prefix, cwd, head, content])).digest("hex");
+  return `${prefix}:${hash}`;
+}
+
+// src/output.ts
 async function atomic(dir, name, text) {
-  const path = join9(dir, name);
+  const path = join11(dir, name);
   await writeFile2(`${path}.tmp`, text, { encoding: "utf8", mode: 384, flag: "wx" });
   await rename2(`${path}.tmp`, path);
   return path;
@@ -32745,10 +32815,43 @@ async function publish(config2, dir, d2) {
     })}
 `
   );
-  const path = selected ? await atomic(dir, "selected.txt", `${selected.join("\n")}
-`) : "";
-  const args = selected && d2.args?.length ? await atomic(dir, "runner-args.json", `${JSON.stringify(d2.args)}
-`) : "";
+  const lines = selected ? `${selected.join("\n")}
+` : "";
+  const path = selected ? await atomic(dir, "selected.txt", lines) : "";
+  let args = "";
+  let multiline = "";
+  let selection = "";
+  let filter = "";
+  let dotnetFilter = "";
+  let settings = "";
+  if (selected && d2.args?.length && d2.runner && d2.revisions) {
+    const json = `${JSON.stringify(d2.args)}
+`;
+    args = await atomic(dir, "runner-args.json", json);
+    multiline = d2.args.join("\n");
+    let content = d2.runner === "playwright" ? lines : json;
+    if (d2.runner === "vstest") {
+      const expression = vstestFilter(selected);
+      if (Buffer.byteLength(expression) <= maxInlineFilter) dotnetFilter = expression;
+      content = runSettings(expression);
+      settings = await atomic(dir, settingsName, content);
+      filter = settings;
+    } else if (d2.runner === "playwright") {
+      filter = path;
+    } else if (d2.runner === "go") {
+      filter = d2.args[1] ?? "";
+    } else if (d2.runner === "jest") {
+      filter = d2.args[0]?.slice("--testNamePattern=".length) ?? "";
+    } else if (d2.runner === "pytest" || d2.runner === "junit") {
+      const entries = d2.runner === "pytest" ? d2.args.filter((arg) => arg !== "--") : d2.args;
+      const file = await atomic(dir, "filters.txt", `${entries.join("\n")}
+`);
+      filter = d2.runner === "pytest" ? JSON.stringify(`@${file}`) : `@${file}`;
+    }
+    const root = await realpath6(process.env.GITHUB_WORKSPACE ?? "");
+    const cwd = await workingDir(root, config2.workingDirectory);
+    selection = selectionRef(dir, d2.runner, cwd, d2.revisions.head, content);
+  }
   const compact = selected ? JSON.stringify(selected) : "";
   for (const [name, missing] of Object.entries(d2.unmatchedPaths ?? {})) {
     if (missing.length)
@@ -32782,6 +32885,11 @@ ${summary2.slice(2).join("\n")}
   const outputs = {
     runner: d2.runner,
     "runner-tier": d2.runnerTier,
+    selection,
+    filter,
+    "dotnet-filter": dotnetFilter,
+    "dotnet-settings-file": settings,
+    "runner-args": Buffer.byteLength(multiline) <= 16384 ? multiline : "",
     "runner-args-file": args,
     "total-count": total,
     "selected-count": effective,

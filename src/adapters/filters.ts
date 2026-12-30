@@ -1,3 +1,5 @@
+import { dirname, join } from "node:path";
+import { maxInlineFilter, settingsName, vstestFilter } from "../vstest.ts";
 import { validPath } from "../inventory.ts";
 import { goName } from "./go.ts";
 import { javaName } from "./junit.ts";
@@ -69,11 +71,10 @@ export function filterArgs(
           if (name.includes("/")) throw new Error("Ambiguous Xcode identifier");
       return ids.map((id) => `-only-testing:${id}`);
     case "vstest": {
-      // VSTest parses an expression, not a series of literal command arguments.
-      if (ids.some((id) => /[%"'\\&|=!~\s]/.test(id)))
-        throw new Error("Ambiguous VSTest identifier");
-      const expr = ids.map((id) => `FullyQualifiedName=${id.replace(/[()]/g, "\\$&")}`).join("|");
-      return [`--TestCaseFilter:${expr}`];
+      const expression = vstestFilter(ids);
+      return Buffer.byteLength(expression) <= maxInlineFilter
+        ? [`--TestCaseFilter:${expression}`]
+        : [`--Settings:${join(dirname(selectedFile), settingsName)}`];
     }
     case "mtp":
       return ["--filter-uid", ...ids];

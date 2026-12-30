@@ -26,28 +26,13 @@ jobs:
       - name: Select tests
         id: selector
         if: github.event_name == 'pull_request'
-        uses: OWNER/smart-test-selector@REVIEWED_COMMIT_SHA
+        uses: dariuszparzygnat/smart-test-selector@REVIEWED_COMMIT_SHA
         with:
           api-key: ${{ secrets.JEV_API_KEY }}
           framework: pytest
           mode: shadow
-      - name: Run existing tests
+      - name: Run tests
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        shell: bash
         env:
-          RUN_ALL: ${{ steps.selector.outputs.run-all }}
-          RUNNER: ${{ steps.selector.outputs.runner }}
-          ARGS_FILE: ${{ steps.selector.outputs.runner-args-file }}
-          EXPECTED: ${{ steps.selector.outputs.selected-count }}
-        run: |
-          filters=()
-          if [[ "$RUN_ALL" == false && "$RUNNER" == pytest && -s "$ARGS_FILE" ]] &&
-             jq -e --argjson n "$EXPECTED" '
-               type == "array" and $n > 0 and
-               all(.[]; type == "string" and length > 0 and (test("[\\r\\n\\x00]") | not)) and
-               ((length == $n + 1 and .[0] == "--") or
-                (length == $n + 3 and .[0] == "-c" and .[2] == "--"))
-             ' "$ARGS_FILE" >/dev/null; then
-            while IFS= read -r arg; do filters+=("$arg"); done < <(jq -r '.[]' "$ARGS_FILE")
-          fi
-          .venv/bin/python -m pytest "${filters[@]}"
+          PYTEST_ADDOPTS: ${{ steps.selector.outputs.filter }}
+        run: .venv/bin/python -m pytest

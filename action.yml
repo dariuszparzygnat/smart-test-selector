@@ -29,7 +29,7 @@ inputs:
   dotnet-assembly:
     description: Relative path to one prebuilt test DLL under the working directory
   dotnet-runner:
-    description: auto, vstest or mtp
+    description: auto, vstest or mtp. With a dotnet tests-file specify vstest or mtp to enable native filters.
     default: auto
   junit-classpath-file:
     description: Optional module-relative file containing the test runtime dependency classpath
@@ -84,6 +84,16 @@ outputs:
     description: Discovered runner or inventory format, empty before discovery
   runner-tier:
     description: experimental or stable for the resolved runner and inventory source, empty before discovery
+  selection:
+    description: Same-job reference for the companion run Action, empty to run all tests
+  filter:
+    description: Native filter value for VSTest, pytest, Go, Jest names, Playwright or JUnit. Empty when unavailable or running all tests.
+  dotnet-filter:
+    description: VSTest expression for dotnet test --filter up to 16384 bytes, otherwise empty
+  dotnet-settings-file:
+    description: Absolute path to a private .runsettings file for any VSTest subset, otherwise empty
+  runner-args:
+    description: Literal native arguments, one per line for multiline Action inputs, empty above 16384 bytes or without a filter
   runner-args-file:
     description: Private JSON array of filter arguments for a native subset or empty
   run-all:

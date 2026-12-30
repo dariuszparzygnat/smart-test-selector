@@ -34,16 +34,20 @@ export function checkPytestRoots(tests: TestCase[], cwd: string) {
   }
 }
 
+export function pytestPython(cwd: string) {
+  const local = join(
+    cwd,
+    ".venv",
+    process.platform === "win32" ? "Scripts/python.exe" : "bin/python",
+  );
+  return existsSync(local) ? local : process.platform === "win32" ? "python" : "python3";
+}
+
 export const pytest: Adapter = {
   id: "pytest",
   detect: (markers) => markers.pytest,
   async list({ run, cwd, root }) {
-    const local = join(
-      cwd,
-      ".venv",
-      process.platform === "win32" ? "Scripts/python.exe" : "bin/python",
-    );
-    const python = existsSync(local) ? local : process.platform === "win32" ? "python" : "python3";
+    const python = pytestPython(cwd);
     const data: unknown = JSON.parse(
       await run(python, [asset("list_pytest.py"), "--selector"], cwd),
     );

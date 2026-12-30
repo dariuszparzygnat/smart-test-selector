@@ -13,7 +13,13 @@ export async function compatibleGoToolchain(run: Run, cwd: string) {
   const command = env.GOWORK && env.GOWORK !== "off" ? "work" : "mod";
   const file: unknown = JSON.parse(await run("go", [command, "edit", "-json"], cwd));
   if (!record(file)) invalid();
-  const requested = file.Toolchain;
+  // Go 1.24 and 1.25 omit the workspace toolchain from -json, even
+  // when a normal go test would switch versions. Ask Go for canonical text.
+  let requested = file.Toolchain;
+  if (command === "work" && requested === undefined) {
+    const workspace = await run("go", ["work", "edit", "-print"], cwd);
+    requested = /^toolchain[ \t]+(\S+)/m.exec(workspace)?.[1];
+  }
   if (requested === undefined || requested === "default" || requested === env.GOVERSION)
     return true;
   // Go only switches to newer releases. Decline unfamiliar version formats.

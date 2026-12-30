@@ -160,13 +160,14 @@ export async function select(
       return finish("unsafe-change");
     const always = matchInventoryRules(inv, config.always);
     data.unmatchedAlways = always.unmatched;
-    if (config.min >= tests.length) return finish("minimum-covers-all");
+    const candidates = tests.filter((test) => !test.conditional);
+    if (config.min >= candidates.length) return finish("minimum-covers-all");
     failure = "unsafe-change";
     if (changed.some(({ paths }) => paths.some((path) => inv.sharedSources?.has(path))))
       throw new UnsafeChange("shared-test-source");
     const { mandatory, production } = evidence(changed, tests, config.testPaths);
-    const must = required(tests, mandatory, config, always.ids);
-    if (must.size === tests.length) return finish("mandatory-all");
+    const must = required(candidates, mandatory, config, always.ids);
+    if (must.size === candidates.length) return finish("mandatory-all");
     if (kind === "xcode") await checkSwiftTraits(run, root, rev.head);
     const state = await context(run, root, rev, changed, production);
     await checkCheckout(run, root, rev.head);
@@ -191,11 +192,16 @@ export async function select(
       key,
       model: config.model,
       change,
-      tests: tests.map(({ id, name }) => ({ id, name })),
+      tests: candidates.map(({ id, name }) => ({ id, name })),
       metrics: data.metrics,
     });
-    const proposal = propose(tests, must, scores, config);
+    const proposal = propose(candidates, must, scores, config);
     if (!proposal) return finish("no-signal");
+    for (const test of tests) {
+      if (!test.conditional) continue;
+      proposal.ids.push(test.id);
+      proposal.reasons[test.id] = ["conditional"];
+    }
     if (kind === "pytest") {
       const selected = new Set(proposal.ids);
       proposal.ids = tests.map((test) => test.id).filter((id) => selected.has(id));

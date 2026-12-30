@@ -19,25 +19,18 @@ jobs:
         run: cargo fetch --locked
       - id: selector
         if: github.event_name == 'pull_request'
-        uses: OWNER/smart-test-selector@REVIEWED_COMMIT_SHA
+        uses: dariuszparzygnat/smart-test-selector@REVIEWED_COMMIT_SHA
         with:
           api-key: ${{ secrets.JEV_API_KEY }}
+          framework: rust
           mode: shadow
           discovery-timeout: '180'
       - name: Run tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        env:
-          RUN_ALL: ${{ steps.selector.outputs.run-all }}
-          RUNNER: ${{ steps.selector.outputs.runner }}
-          ARGS_FILE: ${{ steps.selector.outputs.runner-args-file }}
-        shell: bash
-        run: |
-          filters=()
-          if [[ "$RUN_ALL" == false && $RUNNER == rust && -s "$ARGS_FILE" ]] &&
-             jq -e 'type == "array" and length > 0 and all(.[]; type == "string" and length > 0 and (test("[\\r\\n\\x00]") | not))' "$ARGS_FILE" >/dev/null; then
-            mapfile -t filters < <(jq -r '.[]' "$ARGS_FILE")
-          fi
-          cargo test --locked --offline --tests "${filters[@]}"
+        uses: dariuszparzygnat/smart-test-selector/run@REVIEWED_COMMIT_SHA
+        with:
+          framework: rust
+          selection: ${{ steps.selector.outputs.selection }}
       # Keep doctests independent of unit and integration test selection.
       - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: cargo test --locked --offline --doc

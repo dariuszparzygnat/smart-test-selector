@@ -28,7 +28,7 @@ jobs:
       - name: Select tests
         id: selector
         if: github.event_name == 'pull_request'
-        uses: OWNER/smart-test-selector@REVIEWED_COMMIT_SHA
+        uses: dariuszparzygnat/smart-test-selector@REVIEWED_COMMIT_SHA
         with:
           api-key: ${{ secrets.JEV_API_KEY }}
           framework: xcode
@@ -47,24 +47,20 @@ jobs:
           force-full-paths: |
             ShareExtension/**
             **/AppGroup*.swift
-      - name: Run existing tests
+      - name: Run tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        env:
-          RUN_ALL: ${{ steps.selector.outputs.run-all }}
-          SELECTED_FILE: ${{ steps.selector.outputs.selected-tests-file }}
-          EXPECTED: ${{ steps.selector.outputs.selected-count }}
-        shell: bash
-        run: |
-          filters=()
-          if [[ "$RUN_ALL" == false && -f "$SELECTED_FILE" && -s "$SELECTED_FILE" ]]; then
-            while IFS= read -r test_id || [[ -n "$test_id" ]]; do
-              [[ -n "$test_id" ]] && filters+=("-only-testing:$test_id")
-            done < "$SELECTED_FILE"
-            if [[ "${#filters[@]}" != "$EXPECTED" ]] ||
-               (( $(wc -c < "$SELECTED_FILE") + 32 * ${#filters[@]} > 96000 )); then
-              filters=()
-            fi
-          fi
-          xcodebuild test-without-building -workspace ExampleApp.xcworkspace \
-            -scheme ExampleApp -testPlan Regression -destination "$DESTINATION" \
-            -derivedDataPath "$RUNNER_TEMP/DerivedData" "${filters[@]}"
+        uses: dariuszparzygnat/smart-test-selector/run@REVIEWED_COMMIT_SHA
+        with:
+          framework: xcode
+          selection: ${{ steps.selector.outputs.selection }}
+          args: |
+            -workspace
+            ExampleApp.xcworkspace
+            -scheme
+            ExampleApp
+            -testPlan
+            Regression
+            -destination
+            ${{ env.DESTINATION }}
+            -derivedDataPath
+            ${{ runner.temp }}/DerivedData
