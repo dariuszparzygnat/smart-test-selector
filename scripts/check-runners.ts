@@ -101,7 +101,14 @@ for (const [group, runner, title] of selected) {
     git("commit", "-qam", "change");
     const jar = process.env.JUNIT_CONSOLE_JAR ?? "";
     if (group === "junit")
-      exec("javac", ["-cp", jar, "-d", classes, "src/test/java/probe/CartTest.java"]);
+      exec("javac", [
+        "-cp",
+        jar,
+        "-d",
+        classes,
+        "src/test/java/probe/CartTest.java",
+        "src/test/java/probe/DisabledOnlyTest.java",
+      ]);
     if (group === "js") symlinkSync(moduleDir, join(cwd, "node_modules"), "junction");
     if (group === "dotnet") exec("dotnet", ["build", "-p:NuGetAudit=false", "-v:q"]);
     const output = join(temp, "output"),
@@ -199,6 +206,52 @@ for (const [group, runner, title] of selected) {
             .find((r: { status: string }) => r.status === "passed").title,
           "from helper",
         );
+        // Vitest treats a filename filter as a case-insensitive substring.
+        mkdirSync(join(cwd, "legacy"));
+        writeFileSync(
+          join(cwd, "legacy/cart.test.js"),
+          "import {test} from 'vitest';\ntest('archived', () => {});\ntest('also archived', () => {});",
+        );
+        const collision = invoke({
+          SCORES: JSON.stringify({ "cart.test.js › checkout > cart.1": 0.9 }),
+        });
+        assert.deepEqual(json(collision.report).proposedIds, ["cart.test.js:3"]);
+        assert.equal(collision.reason, "unsafe-filter", JSON.stringify(json(collision.report)));
+        assert.equal(collision["run-all"], "true");
+        assert.equal(collision["runner-args-file"], "");
+        assert.equal(collision["selected-tests-file"], "");
+        const precise = invoke({
+          SCORES: JSON.stringify({ "legacy/cart.test.js › archived": 0.9 }),
+        });
+        assert.equal(precise.reason, "subset");
+        js(
+          join(moduleDir, "vitest/vitest.mjs"),
+          "run",
+          "--reporter=json",
+          "--outputFile=" + results,
+          ...json(precise["runner-args-file"]),
+        );
+        assert.equal(json(results).numPassedTests, 1);
+        assert.equal(
+          json(results).testResults[0].assertionResults.find(
+            (r: { status: string }) => r.status === "passed",
+          ).title,
+          "archived",
+        );
+        // A custom test.dir strips the common directory before matching.
+        mkdirSync(join(cwd, "pkg"));
+        cpSync(join(cwd, "cart.test.js"), join(cwd, "pkg/cart.test.js"));
+        cpSync(join(cwd, "legacy"), join(cwd, "pkg/legacy"), { recursive: true });
+        writeFileSync(join(cwd, "vitest.config.mjs"), 'export default { test: { dir: "./pkg" } };');
+        const scoped = invoke({
+          SCORES: JSON.stringify({ "pkg/cart.test.js › checkout > cart.1": 0.9 }),
+        });
+        assert.deepEqual(json(scoped.report).proposedIds, ["pkg/cart.test.js:3"]);
+        assert.equal(scoped.reason, "unsafe-filter", JSON.stringify(json(scoped.report)));
+        rmSync(join(cwd, "vitest.config.mjs"));
+        rmSync(join(cwd, "pkg"), { recursive: true, force: true });
+        rmSync(join(cwd, "legacy"), { recursive: true, force: true });
+
         writeFileSync(
           join(cwd, "ci.test.js"),
           [
@@ -404,12 +457,28 @@ for (const [group, runner, title] of selected) {
         ]);
         assert.match(text, /2 tests successful/);
         assert.doesNotMatch(text, /deferItem/);
+        assert.deepEqual(Object.keys(report.scores).sort(), [
+          "probe.CartTest",
+          "probe.CartTestLater",
+        ]);
+        // Overriding DisabledCondition may make the excluded tests runnable.
+        const properties = join(cwd, classes, "junit-platform.properties");
+        writeFileSync(
+          properties,
+          "junit.jupiter.conditions.deactivate = org.junit.*DisabledCondition\n",
+        );
+        expectFull({}, "discovery-failed");
+        rmSync(properties);
         // One class is still loadable. A partial scan must never reach scoring.
         rmSync(join(cwd, classes, "probe", "Support.class"));
         const missing = invoke();
         assert.equal(missing.reason, "discovery-failed");
         assert.equal(missing["run-all"], "true");
         assert.equal(json(missing.report).scoring.requests, 0);
+        // No statically enabled tests can satisfy the selection floor.
+        rmSync(join(cwd, classes), { recursive: true, force: true });
+        exec("javac", ["-cp", jar, "-d", classes, "src/test/java/probe/DisabledOnlyTest.java"]);
+        expectFull({}, "discovery-failed");
         break;
       }
       case "rust": {
@@ -460,6 +529,18 @@ for (const [group, runner, title] of selected) {
         assert.doesNotMatch(text, /Passed .*(Opens|Closes)/);
         assert.match(text, runner === "Nunit" ? /Passed:\s*1\b/ : /Passed:\s*2\b/);
         if (runner === "Xunit") {
+          // A second valid declaration spans two lines in a changed file.
+          const cart = join(cwd, "CartTests.cs");
+          writeFileSync(
+            cart,
+            readFileSync(cart, "utf8") +
+              "\npublic class\n ExtraTests { [Fact] public void NewCase() { throw new System.Exception(); } }\n",
+          );
+          commitFiles("CartTests.cs");
+          exec("dotnet", ["build", "--no-restore", "-v:q"]);
+          const split = expectFull({}, "unsafe-change");
+          assert.equal(split.total, 4);
+          assert.equal(split.detail, "unmapped-test");
           const project = "App.Tests/Probe.Tests.csproj";
           const source = "App.Tests/BasketTests.cs";
           mkdirSync(join(cwd, "App.Tests"));

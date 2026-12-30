@@ -756,3 +756,53 @@ test("MTP removes known skipped methods and classes, and refuses an ambiguous sk
   assert.throws(() => parseMtp(payload, ".", new Set(["Probe.Cart."])));
   assert.throws(() => parseMtp(payload, ".", new Set(["Probe.Cart.Missing"])));
 });
+test("a second declaration without a same-line name prevents partial mapping", async (t) => {
+  const { root, write, commit } = fixture(t);
+  const path = "Tests/CartTests.cs";
+  for (const declaration of [
+    "class\nExtraTests",
+    "class /* note */ ExtraTests",
+    "class\r\n   ExtraTests",
+    "class @ExtraTests",
+  ]) {
+    write(
+      path,
+      "namespace Probe; public class CartTests { [Fact] public void Opens() {} }\npublic " +
+        declaration +
+        " { [Fact] public void NewCase() {} }",
+    );
+    const inv: Inventory = {
+      kind: "vstest",
+      tests: normalize('["Probe.CartTests.Opens","Probe.ExtraTests.NewCase"]'),
+    };
+    const changed = [{ paths: [path], status: "M" }];
+    await mapSources(inv, changed, run, root, ".", commit());
+    assert.throws(() => evidence(changed, inv.tests), /unmapped-test/);
+  }
+});
+test("Vitest guards substring collisions in the checkout and under custom test directories", () => {
+  const args = (selected: string[], rest: string[]) =>
+    filterArgs(
+      "vitest",
+      selected,
+      "",
+      [...selected, ...rest].map((id) => ({ id })),
+    );
+  for (const [file, collision] of [
+    ["cart.test.ts:4", "legacy/cart.test.ts:2"],
+    ["cart.test.ts:4", "MyCart.test.ts:1"],
+    ["cart.test.ts:4", "cart.test.tsx:2"],
+    ["packages/ui/cart.test.ts:4", "packages/ui/legacy/cart.test.ts:1"],
+    ["ui/cart.test.ts:4", "ui/archive/CART.test.ts:1"],
+  ] as const) {
+    assert.throws(() => args([file], [collision]), /Ambiguous Vitest/);
+    assert.deepEqual(args([collision], [file]), [collision]);
+  }
+  assert.deepEqual(args(["cart.test.ts:4"], ["cart.test.ts:8", "product.test.ts:1"]), [
+    "cart.test.ts:4",
+  ]);
+  assert.deepEqual(args(["[slug]/cart.test.ts:4"], ["admin/cart.test.ts:1"]), [
+    "[slug]/cart.test.ts:4",
+  ]);
+  assert.throws(() => args(["cart.test.ts:4"], ["../other.test.ts:1"]));
+});

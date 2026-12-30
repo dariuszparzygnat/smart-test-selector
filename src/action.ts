@@ -32,6 +32,8 @@ export const outcomes = {
   "missing-key": "No scoring provider key supplied.",
   "git-unavailable":
     "Check the tested revision, event and fetch-depth: 0. Supply base outside PRs.",
+  "invalid-test-paths":
+    "Check test-paths for absolute paths, parent directories or backslashes. Use repository-relative globs with forward slashes.",
   "invalid-force-full-paths":
     "Check force-full-paths for absolute paths, parent directories or backslashes. Use repository-relative globs with forward slashes.",
   "empty-diff": "No changed paths.",
@@ -104,6 +106,7 @@ export async function select(
       throw new ConfigurationError("Do not put the API key in discovery variables");
     if (config.command.includes(key))
       throw new ConfigurationError("Do not put the API key in list-command");
+    if (config.testPaths.includes("")) return finish("invalid-test-paths");
     if (config.fullPaths.includes("")) return finish("invalid-force-full-paths");
     const rev = await revisions(run, root, config, pr);
     data.revisions = rev;
@@ -161,7 +164,7 @@ export async function select(
     data.scores = scores;
     if (proposal.ids.length === tests.length) return finish("all-selected");
     failure = "unsafe-filter";
-    const args = filterArgs(kind, proposal.ids, join(dir, "selected.txt"));
+    const args = filterArgs(kind, proposal.ids, join(dir, "selected.txt"), tests);
     if (
       args.some((arg) => /[\r\n\0]/.test(arg)) ||
       Buffer.byteLength(JSON.stringify(args)) > (process.platform === "win32" ? 20000 : 96000)

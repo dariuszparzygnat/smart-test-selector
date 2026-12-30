@@ -47,11 +47,22 @@ export async function mapSources(
     paths.map(typeName).filter((name) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name)),
   );
   if (!types.size) return;
-  const pattern =
-    "(partial[[:space:]]+)?(class|struct|actor|extension|record|enum|protocol|interface)[[:space:]]+[a-zA-Z_][a-zA-Z0-9_]*";
+  // Capture a declaration keyword even if its name is on another line,
+  // separated by a comment, escaped or outside our identifier grammar.
+  const keywords = new Set([
+    "class",
+    "struct",
+    "actor",
+    "extension",
+    "record",
+    "enum",
+    "protocol",
+    "interface",
+  ]);
+  const pattern = `(partial[[:space:]]+)?(${[...keywords].join("|")})([[:space:]]+[a-zA-Z_][a-zA-Z0-9_]*)?`;
   const markers = swift
     ? "XCTestCase|@Suite|@Test"
-    : "[[]([a-zA-Z0-9_.]+[.])?(TestClass|TestMethod|Fact|Theory|Test|TestCase|TestFixture)";
+    : "[[]([a-zA-Z0-9_.]+[.])?(TestClass|TestMethod|Fact|Theory|Test|TestCase|TestFixture)(Attribute)?";
   // Only the fixed, case-insensitive language pathspec uses glob matching.
   // Never interpret a changed filename as a Git pathspec.
   const grep = (...options: string[]) =>
@@ -79,18 +90,24 @@ export async function mapSources(
   const output = await grep(
     "-I",
     "-o",
+    "-w",
     "-E",
     "-e",
     `${pattern}|${markers}|${[...types].join("|")}`,
   );
   const declarations = new Map<string, string[]>(),
     counts = new Map<string, number>(),
-    marked = new Set<string>();
+    marked = new Set<string>(),
+    ambiguous = new Set<string>();
   for (const line of output.split("\n")) {
     if (!line) continue;
     const [key, token] = line.split("\0");
     if (!key?.startsWith(`${head}:`) || !key.toLowerCase().endsWith(ext) || !token) continue;
     const path = key.slice(head.length + 1);
+    if (keywords.has(token)) {
+      ambiguous.add(path);
+      continue;
+    }
     if (types.has(token)) {
       // The single-declaration check below already excludes other suites in
       // this file. Its filename header and constructors are not inheritance.
@@ -114,6 +131,7 @@ export async function mapSources(
     const name = typeName(path);
     const declared = declarations.get(path);
     if (
+      ambiguous.has(path) ||
       !marked.has(path) ||
       declared?.length !== 1 ||
       declared[0] !== name ||

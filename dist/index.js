@@ -20893,8 +20893,9 @@ function requireInput(valid, message) {
   if (!valid) throw new ConfigurationError(message);
 }
 function repositoryGlob(rule) {
-  if (/^(?:\/|[a-z]:)|[\\\p{Cc}]/iu.test(rule) || rule.split("/").includes("..")) return "";
+  if (/^\/|[\\\p{Cc}]/u.test(rule) || rule.split("/").includes("..")) return "";
   const parts = rule.split("/").filter((part) => part && part !== ".");
+  if (/^[a-z]:/i.test(parts[0] ?? "")) return "";
   if (rule.endsWith("/") || !parts.length) parts.push("**");
   return parts.join("/");
 }
@@ -21014,7 +21015,7 @@ function parseInputs(read) {
     );
   return {
     extraEnv,
-    testPaths: patterns("test-paths"),
+    testPaths: patterns("test-paths").map(repositoryGlob),
     framework,
     provider,
     timeoutMs: Number(timeout) * 1e3,
@@ -21363,7 +21364,35 @@ async function context(run2, root, rev, changed, production) {
 }
 
 // src/adapters/filters.ts
-function filterArgs(kind, ids, selectedFile) {
+function checkVitestFiles(ids, tests) {
+  const file = (id) => {
+    const path = /^([^:]+):[1-9]\d*$/.exec(id)?.[1];
+    if (!path || !validPath(path)) throw new Error("Invalid Vitest location");
+    return path;
+  };
+  const selected = new Set(ids.map(file));
+  const others = /* @__PURE__ */ new Set();
+  for (const test of tests) {
+    const path = file(test.id);
+    if (!selected.has(path)) others.add(path);
+  }
+  const candidates = [...others].map((path) => path.toLocaleLowerCase());
+  const filenames = candidates.join("\n");
+  for (const path of selected) {
+    const filter = path.toLocaleLowerCase();
+    if (!filenames.includes(filter.slice(filter.lastIndexOf("/") + 1))) continue;
+    for (let start = 0; ; ) {
+      const prefix = filter.slice(0, start);
+      const relative3 = filter.slice(start);
+      if (candidates.some((other) => other.startsWith(prefix) && other.includes(relative3, start)))
+        throw new Error("Ambiguous Vitest filter");
+      const slash = filter.indexOf("/", start);
+      if (slash < 0) break;
+      start = slash + 1;
+    }
+  }
+}
+function filterArgs(kind, ids, selectedFile, tests) {
   if (["e2e", "vitest"].includes(kind) && ids.some(
     (id) => /^[-@]|[?*{}!]/.test(id) || kind === "e2e" && /[[\]]/.test(id) || !/^([^:]+):[1-9]\d*$/.test(id)
   ))
@@ -21392,6 +21421,9 @@ function filterArgs(kind, ids, selectedFile) {
     case "playwright":
       return ["--test-list", selectedFile];
     case "vitest":
+      if (!tests?.length) throw new Error("Missing Vitest inventory");
+      checkVitestFiles(ids, tests);
+      return ids;
     case "e2e":
       return ids;
     case "jest-files":
@@ -21432,8 +21464,18 @@ async function mapSources(inv, changed, run2, root, scope, head, testPaths = [])
     paths.map(typeName).filter((name) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name))
   );
   if (!types.size) return;
-  const pattern = "(partial[[:space:]]+)?(class|struct|actor|extension|record|enum|protocol|interface)[[:space:]]+[a-zA-Z_][a-zA-Z0-9_]*";
-  const markers = swift ? "XCTestCase|@Suite|@Test" : "[[]([a-zA-Z0-9_.]+[.])?(TestClass|TestMethod|Fact|Theory|Test|TestCase|TestFixture)";
+  const keywords = /* @__PURE__ */ new Set([
+    "class",
+    "struct",
+    "actor",
+    "extension",
+    "record",
+    "enum",
+    "protocol",
+    "interface"
+  ]);
+  const pattern = `(partial[[:space:]]+)?(${[...keywords].join("|")})([[:space:]]+[a-zA-Z_][a-zA-Z0-9_]*)?`;
+  const markers = swift ? "XCTestCase|@Suite|@Test" : "[[]([a-zA-Z0-9_.]+[.])?(TestClass|TestMethod|Fact|Theory|Test|TestCase|TestFixture)(Attribute)?";
   const grep = (...options) => run2(
     "git",
     [
@@ -21456,16 +21498,21 @@ async function mapSources(inv, changed, run2, root, scope, head, testPaths = [])
   const output = await grep(
     "-I",
     "-o",
+    "-w",
     "-E",
     "-e",
     `${pattern}|${markers}|${[...types].join("|")}`
   );
-  const declarations = /* @__PURE__ */ new Map(), counts = /* @__PURE__ */ new Map(), marked = /* @__PURE__ */ new Set();
+  const declarations = /* @__PURE__ */ new Map(), counts = /* @__PURE__ */ new Map(), marked = /* @__PURE__ */ new Set(), ambiguous = /* @__PURE__ */ new Set();
   for (const line of output.split("\n")) {
     if (!line) continue;
     const [key, token] = line.split("\0");
     if (!key?.startsWith(`${head}:`) || !key.toLowerCase().endsWith(ext) || !token) continue;
     const path = key.slice(head.length + 1);
+    if (keywords.has(token)) {
+      ambiguous.add(path);
+      continue;
+    }
     if (types.has(token)) {
       if (!paths.includes(path) || typeName(path) !== token)
         counts.set(token, (counts.get(token) ?? 0) + 1);
@@ -21486,7 +21533,7 @@ async function mapSources(inv, changed, run2, root, scope, head, testPaths = [])
   for (const path of paths) {
     const name = typeName(path);
     const declared = declarations.get(path);
-    if (!marked.has(path) || declared?.length !== 1 || declared[0] !== name || counts.get(name) !== 1)
+    if (ambiguous.has(path) || !marked.has(path) || declared?.length !== 1 || declared[0] !== name || counts.get(name) !== 1)
       continue;
     const candidates = inv.tests.filter(
       (t) => swift ? t.id.split("/")[1] === name : t.id.split("(")[0]?.split(".").at(-2) === name
@@ -21570,6 +21617,7 @@ var outcomes = {
   "untrusted-pr": "Cross-repository PR or unsupported event. Selection disabled.",
   "missing-key": "No scoring provider key supplied.",
   "git-unavailable": "Check the tested revision, event and fetch-depth: 0. Supply base outside PRs.",
+  "invalid-test-paths": "Check test-paths for absolute paths, parent directories or backslashes. Use repository-relative globs with forward slashes.",
   "invalid-force-full-paths": "Check force-full-paths for absolute paths, parent directories or backslashes. Use repository-relative globs with forward slashes.",
   "empty-diff": "No changed paths.",
   "unsafe-change": "Broad, sensitive, oversized or unmapped change. Check test source mappings and path rules.",
@@ -21617,6 +21665,7 @@ async function select(config, key, deps = { run, now: Date.now, env: process.env
       throw new ConfigurationError("Do not put the API key in discovery variables");
     if (config.command.includes(key))
       throw new ConfigurationError("Do not put the API key in list-command");
+    if (config.testPaths.includes("")) return finish("invalid-test-paths");
     if (config.fullPaths.includes("")) return finish("invalid-force-full-paths");
     const rev = await revisions(run2, root, config, pr);
     data.revisions = rev;
@@ -21668,7 +21717,7 @@ async function select(config, key, deps = { run, now: Date.now, env: process.env
     data.scores = scores;
     if (proposal.ids.length === tests.length) return finish("all-selected");
     failure = "unsafe-filter";
-    const args = filterArgs(kind, proposal.ids, join8(dir, "selected.txt"));
+    const args = filterArgs(kind, proposal.ids, join8(dir, "selected.txt"), tests);
     if (args.some((arg) => /[\r\n\0]/.test(arg)) || Buffer.byteLength(JSON.stringify(args)) > (process.platform === "win32" ? 2e4 : 96e3))
       return finish("unsafe-filter");
     if (config.mode === "select") data.args = args;

@@ -12,8 +12,9 @@ function requireInput(valid: boolean, message: string): asserts valid {
 
 function repositoryGlob(rule: string) {
   // Repository paths are always relative and slash-separated.
-  if (/^(?:\/|[a-z]:)|[\\\p{Cc}]/iu.test(rule) || rule.split("/").includes("..")) return "";
+  if (/^\/|[\\\p{Cc}]/u.test(rule) || rule.split("/").includes("..")) return "";
   const parts = rule.split("/").filter((part) => part && part !== ".");
+  if (/^[a-z]:/i.test(parts[0] ?? "")) return "";
   if (rule.endsWith("/") || !parts.length) parts.push("**");
   return parts.join("/");
 }
@@ -157,7 +158,7 @@ export function parseInputs(read: (key: string) => string) {
     );
   return {
     extraEnv,
-    testPaths: patterns("test-paths"),
+    testPaths: patterns("test-paths").map(repositoryGlob),
     framework,
     provider,
     timeoutMs: Number(timeout) * 1000,

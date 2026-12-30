@@ -22,7 +22,7 @@ const ids = [A, B, C, D];
 const scores = { [A]: 0.91, [B]: 0.57, [C]: 0.08, [D]: 0.02 };
 const read = (path: string) => readFileSync(path, "utf8");
 const manifest = parse(read("action.yml"));
-function setup(t: TestContext) {
+function setup(t: TestContext, testPath = "Tests/SmokeTests.swift") {
   const { write, commit, temp, env, root } = fixture(t);
   const out = join(temp, "out");
   const summary = join(temp, "summary");
@@ -33,13 +33,10 @@ function setup(t: TestContext) {
   write("src/Session.swift", "let ttl=3600\n");
   const base = commit();
   write("src/Session.swift", "let ttl=1800\n");
-  write("Tests/SmokeTests.swift", "PRIVATE_TEST_BODY");
+  write(testPath, "PRIVATE_TEST_BODY");
   const head = commit();
   const inventory = join(temp, "tests.json");
-  writeFileSync(
-    inventory,
-    JSON.stringify([A, B, { id: C, sourcePath: "Tests/SmokeTests.swift" }, D]),
-  );
+  writeFileSync(inventory, JSON.stringify([A, B, { id: C, sourcePath: testPath }, D]));
   const inputs = {
     "INPUT_API-KEY": "offline-secret",
     "INPUT_TESTS-FILE": inventory,
@@ -290,4 +287,58 @@ test("unmatched mandatory rules warn without printing names or patterns", (t) =>
   assert.ok(report.reasons[C].includes("mandatory"));
   assert.match(logs, /::warning::.*always-include/);
   assert.doesNotMatch(logs, /PRIVATE_UNMATCHED_RULE/);
+});
+test("test-paths normalization prevents scoring custom test bodies and rejects invalid paths", (t) => {
+  const { invoke, inventory } = setup(t, "probes/Cart.cs");
+  for (const rule of ["./probes/**", "probes/", "./probes/"]) {
+    for (const mode of ["shadow", "select"]) {
+      const inputs = { "INPUT_TEST-PATHS": rule, INPUT_MODE: mode };
+      writeFileSync(inventory, JSON.stringify(ids));
+      const unmapped = invoke(inputs);
+      assert.equal(unmapped.report.detail, "unmapped-test");
+      assert.equal(unmapped.trace, "");
+      assert.equal(unmapped.get("run-all"), "true");
+      writeFileSync(inventory, JSON.stringify([A, B, { id: D, sourcePath: "probes/Cart.cs" }, C]));
+      const mapped = invoke(inputs);
+      assert.ok(mapped.report.reasons[D].includes("changed-test"));
+      assert.ok(mapped.trace);
+    }
+  }
+  for (const rule of [
+    "../probes/**",
+    "/probes/**",
+    "C:/probes/**",
+    "./C:/probes/**",
+    "probes\\**",
+  ]) {
+    const invalid = invoke({ "INPUT_TEST-PATHS": rule });
+    assert.equal(invalid.get("reason"), "invalid-test-paths");
+    assert.equal(invalid.trace, "");
+    assert.equal(invalid.get("run-all"), "true");
+    assert.match(invalid.logs, /::warning/);
+  }
+});
+test("ambiguous Vitest filters never publish executable arguments from a supplied inventory", (t) => {
+  const { invoke, inventory } = setup(t, "tests/cart.test.ts");
+  const id = "tests/cart.test.ts:4";
+  writeFileSync(
+    inventory,
+    JSON.stringify([
+      { id, sourcePath: "tests/cart.test.ts" },
+      "legacy/tests/cart.test.ts:8",
+      "other.test.ts:1",
+    ]),
+  );
+  for (const mode of ["shadow", "select"]) {
+    const { get, report } = invoke({
+      INPUT_MODE: mode,
+      INPUT_FRAMEWORK: "vitest",
+      "INPUT_MIN-TESTS": "1",
+      "INPUT_ALWAYS-INCLUDE": "",
+      SCORES: JSON.stringify({ [id]: 0.9 }),
+    });
+    assert.deepEqual(report.proposedIds, [id]);
+    assert.equal(get("reason"), "unsafe-filter");
+    assert.equal(get("run-all"), "true");
+  }
 });
