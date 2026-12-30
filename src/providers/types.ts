@@ -1,4 +1,6 @@
-export type ChangeContext = { paths: string[]; patch: string };
+export type ChangeContext =
+  | { paths: string[]; code: "paths-only"; patch?: never }
+  | { paths: string[]; code: "production-diff"; patch: string };
 export type Metrics = {
   requests: number;
   elapsedMs: number;

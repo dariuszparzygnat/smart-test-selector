@@ -18,7 +18,12 @@ export async function publish(config: Config, dir: string, d: Decision) {
   const selected = runAll ? undefined : proposal?.ids;
   if (
     !runAll &&
-    (config.mode !== "select" || !total || !selected?.length || selected.length >= total)
+    (config.mode !== "select" ||
+      d.codeContext !== "production-diff" ||
+      (d.runnerTier !== "stable" && !config.allowExperimental) ||
+      !total ||
+      !selected?.length ||
+      selected.length >= total)
   )
     throw new Error("Invalid decision");
   const reduction = (count: number) => Number((100 * (1 - count / (total ?? count))).toFixed(2));
@@ -34,6 +39,10 @@ export async function publish(config: Config, dir: string, d: Decision) {
       provider: config.provider,
       framework: config.framework,
       runner: d.runner ?? null,
+      runnerTier: d.runnerTier ?? null,
+      inventorySource: config.file ? "file" : config.command ? "command" : "native",
+      allowExperimental: config.allowExperimental,
+      codeContext: d.codeContext ?? null,
       detail: d.detail ?? null,
       unmatchedAlways: d.unmatchedAlways ?? null,
       unmatchedPaths: d.unmatchedPaths,
@@ -47,7 +56,7 @@ export async function publish(config: Config, dir: string, d: Decision) {
       proposedReductionPercentage: proposedPct ?? null,
       proposedIds: proposal?.ids ?? null,
       reasons: proposal?.reasons ?? {},
-      fallback: proposal && reason !== "unsafe-filter" ? null : reason,
+      fallback: ["subset", "shadow", "all-selected"].includes(reason) ? null : reason,
       scores: d.scores ? Object.fromEntries(d.scores) : undefined,
       elapsedMs,
       revisions: d.revisions ?? null,
@@ -75,11 +84,12 @@ export async function publish(config: Config, dir: string, d: Decision) {
       `No tests matched ${d.unmatchedAlways.length} always-include rule(s). Check the rule numbers in the private report.`,
     );
   }
-  if ((!proposal && reason !== "force-full") || reason === "unsafe-filter")
+  if (!["force-full", "full-suite-event", "all-selected", "shadow", "subset"].includes(reason))
     core.warning(`${reason} — ${outcomes[reason]}`);
   const summary = [
-    `### Smart Test Selector · ${config.provider} · ${d.runner ?? config.framework}`,
-    `**${reason}** — ${outcomes[reason]} ${d.detail ?? ""}`,
+    `### Smart Test Selector · ${config.provider} · ${d.runner ?? config.framework}${d.runnerTier ? ` (${d.runnerTier})` : ""}`,
+    `**${reason}** — ${outcomes[reason]} ${d.detail ?? ""}` +
+      (d.codeContext ? ` Scoring context — ${d.codeContext}.` : ""),
     "Inventory | Proposed | Effective | Selection time",
     "--- | --- | --- | ---",
     [
@@ -94,6 +104,7 @@ export async function publish(config: Config, dir: string, d: Decision) {
     .write();
   const outputs = {
     runner: d.runner,
+    "runner-tier": d.runnerTier,
     "runner-args-file": args,
     "total-count": total,
     "selected-count": effective,

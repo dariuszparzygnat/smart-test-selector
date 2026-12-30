@@ -45,9 +45,9 @@ for (const [group, runner, title, total] of selected) {
   const classes = runner === "gradle" ? "build/classes/java/test" : "target/test-classes";
   const env = {
     ...childEnvironment(process.env, { profile }),
-    // Simulate a trusted push independently of the workflow running this check.
+    // Simulate an internal pull request independently of the hosting CI event.
     GITHUB_ACTIONS: "true",
-    GITHUB_EVENT_NAME: "push",
+    GITHUB_EVENT_NAME: "pull_request",
     TMPDIR: tmpdir(),
   };
   const exec = (cmd: string, args: string[], overrides: NodeJS.ProcessEnv = {}, directory = cwd) =>
@@ -116,6 +116,17 @@ for (const [group, runner, title, total] of selected) {
       summary = join(temp, "summary"),
       trace = join(temp, "requests");
     const invoke = (inputs: Record<string, string> = {}) => {
+      const eventPath = join(temp, "event.json");
+      const repo = { full_name: "example/fixture" };
+      writeFileSync(
+        eventPath,
+        JSON.stringify({
+          pull_request: {
+            base: { repo, sha: inputs.INPUT_BASE ?? base },
+            head: { repo, sha: git("rev-parse", "HEAD") },
+          },
+        }),
+      );
       writeFileSync(output, "");
       writeFileSync(summary, "");
       execFileSync(
@@ -131,6 +142,7 @@ for (const [group, runner, title, total] of selected) {
           env: {
             ...env,
             GITHUB_WORKSPACE: cwd,
+            GITHUB_EVENT_PATH: eventPath,
             RUNNER_TEMP: temp,
             GITHUB_OUTPUT: output,
             GITHUB_STEP_SUMMARY: summary,
@@ -138,6 +150,8 @@ for (const [group, runner, title, total] of selected) {
             INPUT_BASE: base,
             "INPUT_MIN-TESTS": "1",
             INPUT_MODE: "select",
+            "INPUT_SHARE-CODE-PATHS": ".",
+            "INPUT_ALLOW-EXPERIMENTAL": "true",
             TRACE: trace,
             SCORES: JSON.stringify({ [title]: 0.9 }),
             ...inputs,
@@ -172,10 +186,21 @@ for (const [group, runner, title, total] of selected) {
       group === "dotnet" ? (runner === "Mtp" || runner === "Tunit" ? "mtp" : "vstest") : profile;
     assert.equal(report.reason, "subset", JSON.stringify(report));
     assert.equal(report.provider, "jev");
+    assert.equal(
+      report.scores[report.proposedIds[0]],
+      0.9,
+      JSON.stringify(json(trace).request.questions),
+    );
     assert.equal(values.runner, expected);
+    assert.equal(values["runner-tier"], "experimental");
+    const preview = invoke({ "INPUT_ALLOW-EXPERIMENTAL": "false" });
+    assert.equal(preview.reason, "experimental-runner", JSON.stringify(json(preview.report)));
+    assert.equal(preview["run-all"], "true");
+    assert.equal(preview["runner-args-file"], "");
+    assert.equal(preview["selected-tests-file"], "");
+    assert.deepEqual(json(preview.report).proposedIds, report.proposedIds);
     assert.equal(values["run-all"], "false");
     assert.equal(report.proposedIds.length, 1);
-    assert.equal(report.scores[report.proposedIds[0]], 0.9, JSON.stringify(json(trace).questions));
     assert.equal(report.total, total);
     const args: string[] = json(values["runner-args-file"]);
     const results = join(temp, "results.json");
@@ -423,7 +448,7 @@ for (const [group, runner, title, total] of selected) {
             "test('always', () => {});",
             "if (process.env.CI === 'true') test('on CI', () => {});",
             "if (!process.env.CI || process.env.GITHUB_ACTIONS) test('local or Actions', () => {});",
-            "if (!process.env.CI || process.env.GITHUB_EVENT_NAME === 'push') test('local or push', () => {});",
+            "if (!process.env.CI || process.env.GITHUB_EVENT_NAME === 'pull_request') test('local or PR', () => {});",
           ].join("\n"),
         );
         commitFiles("ci.test.js");

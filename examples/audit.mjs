@@ -8,26 +8,49 @@ const report = read(reportPath);
 const results = read(resultsPath);
 assert.equal(report.version, 1);
 assert.ok(
-  configuration && report.revisions?.head && report.proposedIds?.length,
-  "Need a proposal and configuration",
+  configuration &&
+    report.revisions?.head &&
+    Array.isArray(report.proposedIds) &&
+    ["shadow", "subset", "code-withheld", "experimental-runner"].includes(report.reason) &&
+    ["production-diff", "paths-only"].includes(report.codeContext),
+  "Need a validated subset proposal and configuration",
 );
 assert.equal(results.head, report.revisions.head, "Revision mismatch");
 assert.equal(results.configuration, configuration, "Configuration mismatch");
 assert.equal(results.complete, true, "Incomplete full run");
 const all = new Set(Object.keys(report.scores));
 const proposed = new Set(report.proposedIds);
-assert.ok(Array.isArray(results.reproducible) && Array.isArray(results.flaky));
-const failures = new Set(results.reproducible);
-const flaky = new Set(results.flaky);
-for (const id of [...failures, ...flaky]) assert.ok(all.has(id), "Unknown test ID");
-for (const id of failures) assert.ok(!flaky.has(id), "Conflicting failure classification");
+assert.ok(all.size === report.total && proposed.size > 0 && proposed.size < all.size);
+for (const id of proposed) assert.ok(all.has(id), "Invalid proposal");
+const classified = new Set();
+function classify(values) {
+  assert.ok(Array.isArray(values), "Expected failure IDs");
+  const ids = new Set(values);
+  for (const id of ids) {
+    assert.ok(all.has(id), "Unknown failure ID. Resolve the inventory gap before promotion.");
+    assert.ok(!classified.has(id), "Conflicting failure classification");
+    classified.add(id);
+  }
+  return ids;
+}
+const failures = classify(results.reproducible);
+const unexplained = classify(results.unexplained === undefined ? [] : results.unexplained);
+const flaky = classify(results.flaky);
 const missed = (ids) => [...ids].filter((id) => !proposed.has(id)).length;
+// Catching another failure on the same PR does not erase a miss.
+const missedReproducible = missed(failures);
+const missedUnexplained = missed(unexplained);
 console.log(
   JSON.stringify({
-    failingPR: failures.size > 0,
-    missedFailingPR: failures.size > 0 && missed(failures) === failures.size,
+    runner: report.runner,
+    inventorySource: report.inventorySource,
+    codeContext: report.codeContext,
+    failingPR: failures.size + unexplained.size > 0,
+    missedFailingPR: missedReproducible + missedUnexplained > 0,
     reproducible: failures.size,
-    missedReproducible: missed(failures),
+    missedReproducible,
+    unexplained: unexplained.size,
+    missedUnexplained,
     flaky: flaky.size,
     missedFlaky: missed(flaky),
   }),

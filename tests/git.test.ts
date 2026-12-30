@@ -184,6 +184,61 @@ test("mapped changes select all tests in that source and withhold bodies, pathsp
   write("inventory", '["X","Y","Z","A"]');
   assert.equal((await select(config(settings), "fake-key", deps)).decision.reason, "unsafe-change");
 });
+test("the provider boundary checks literal folders, both rename paths and all other changes", async (t) => {
+  const { root, temp, env, write, commit } = fixture(t);
+  const original = "app/s/account.ts";
+  const renamed = "app/[slug]/account.ts";
+  const body = "export const account = 123;\n".repeat(12);
+  write(original, body);
+  const base = commit();
+  rmSync(join(root, original));
+  write(renamed, `${body}export const updated = true;\n`);
+  const head = commit();
+  assert.deepEqual(await changes(run, root, { base, head }, []), [
+    { status: "R", paths: [original, renamed] },
+  ]);
+  const file = join(temp, "tests.json");
+  writeFileSync(file, '["a","b"]');
+  const check = async (grant: string, approved: boolean) => {
+    let scored = false;
+    const { decision } = await select(
+      config({
+        base,
+        "min-tests": "1",
+        "tests-file": file,
+        "share-code-paths": grant,
+      }),
+      "offline-key",
+      {
+        env,
+        run,
+        now: Date.now,
+        score: async ({ change }) => {
+          scored = true;
+          if (approved) {
+            assert.equal(change.code, "production-diff");
+            assert.match(change.patch, /updated = true/);
+          } else {
+            assert.equal(change.code, "paths-only");
+            assert.equal("patch" in change, false);
+          }
+          return new Map([
+            ["a", 0.9],
+            ["b", 0.1],
+          ]);
+        },
+      },
+    );
+    assert.ok(scored);
+    assert.equal(decision.reason, "shadow");
+  };
+  await check("app/[slug]", false);
+  await check("app/s", false);
+  await check("./app/[slug]/\napp/s", true);
+  write("app-private/other.ts", "export const unpublished = true;");
+  commit();
+  await check("app", false);
+});
 test("no HTTP for missing history, floor, empty diff, binary data, path rules, huge or sensitive hunks", async (t) => {
   const { env, write, commit } = fixture(t);
   write("a.ts", "before\n");

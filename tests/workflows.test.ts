@@ -36,7 +36,11 @@ test("action contract matches the runtime defaults and consumer workflows", () =
     "junit",
   ]) {
     const doc = yaml(`examples/${name}.yml`);
-    assert.equal(doc.on, "pull_request");
+    assert.deepEqual(doc.on, {
+      pull_request: null,
+      merge_group: { types: ["checks_requested"] },
+      push: { branches: ["main"] },
+    });
     assert.deepEqual(doc.permissions, { contents: "read" });
     const steps = doc.jobs.tests.steps;
     assert.equal(steps[0].with["fetch-depth"], 0);
@@ -48,7 +52,10 @@ test("action contract matches the runtime defaults and consumer workflows", () =
       assert.match(steps.at(-1).run, /switch \(\$env:TEST_RUNNER\)/);
     }
     assert.equal(selection.id, "selector");
+    assert.match(selection.if, /^github\.event_name == 'pull_request'/);
     assert.equal(selection.with.mode, "shadow");
+    assert.equal(selection.with["share-code-paths"], undefined);
+    assert.equal(selection.with["allow-experimental"], undefined);
     for (const input in selection.with) assert.ok(keys.has(input));
     for (const framework of doc.jobs.tests.strategy?.matrix?.framework ?? [undefined]) {
       parseInputs((key) =>
@@ -62,6 +69,7 @@ test("action contract matches the runtime defaults and consumer workflows", () =
       );
     }
     const execute = steps[steps.indexOf(selection) + 1];
+    assert.doesNotMatch(execute.if, /event_name|selector|steps\.list/);
     assert.match(execute.run, /RUN_ALL/);
     if (["javascript", "go", "rust", "dotnet", "junit", "pytest"].includes(name))
       assert.match(execute.env.ARGS_FILE, /runner-args-file/);
@@ -249,6 +257,8 @@ test("nested Playwright exports make edited specs mandatory without skips or dep
     config({
       base,
       mode: "select",
+      "share-code-paths": "apps/web",
+      "allow-experimental": "true",
       "min-tests": "1",
       framework: "playwright",
       "working-directory": directory,
@@ -266,7 +276,9 @@ test("nested Playwright exports make edited specs mandatory without skips or dep
         new Map(tests.map(({ id }) => [id, id === "search.spec.js › search" ? 0.9 : 0.1])),
     },
   );
-  assert.equal(decision.reason, "subset", decision.detail);
+  assert.equal(decision.reason, "code-withheld", decision.detail);
+  assert.equal(decision.codeContext, "paths-only");
+  assert.equal(decision.args, undefined);
   assert.deepEqual(decision.proposal?.ids, ["search.spec.js › search", "cart.spec.js › edited"]);
   assert.deepEqual(decision.proposal?.reasons["cart.spec.js › edited"], ["changed-test"]);
   await assert.rejects(

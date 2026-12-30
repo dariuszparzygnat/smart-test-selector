@@ -9,7 +9,6 @@ export { sensitive };
 export type Revisions = { base: string; head: string };
 export type PullRequest = Revisions & { merge?: string };
 export type Change = { paths: string[]; status: string };
-import type { ChangeContext } from "./providers/types.ts";
 import { resolve as resolvePath } from "node:path";
 export class UnsafeChange extends Error {
   readonly code: string;
@@ -429,7 +428,7 @@ export async function context(
   rev: Revisions,
   changed: Change[],
   production: string[],
-): Promise<ChangeContext> {
+) {
   const paths = changed.flatMap((c) => c.paths);
   await checkSetupSources(run, root, rev.head, paths);
   const sources = new Set(production);

@@ -22,6 +22,7 @@ const ids = [A, B, C, D];
 const scores = { [A]: 0.91, [B]: 0.57, [C]: 0.08, [D]: 0.02 };
 const read = (path: string) => readFileSync(path, "utf8");
 const manifest = parse(read("action.yml"));
+const optedIn = { "INPUT_SHARE-CODE-PATHS": "src\nTests", "INPUT_ALLOW-EXPERIMENTAL": "true" };
 function setup(t: TestContext, testPath = "Tests/SmokeTests.py") {
   const { write, commit, temp, env, root } = fixture(t);
   const out = join(temp, "out");
@@ -106,6 +107,7 @@ test("bundled shadow and select with the actual Xcode consumer step and an exter
   for (const mode of ["shadow", "select"]) {
     const capture = join(temp, mode);
     const { get, report, trace, summary } = invoke({
+      ...optedIn,
       INPUT_MODE: mode,
       PATH: `${bin}:${process.env.PATH}`,
       CAPTURE: capture,
@@ -126,6 +128,8 @@ test("bundled shadow and select with the actual Xcode consumer step and an exter
     assert.deepEqual(report.reasons[C], ["changed-test", "mandatory"]);
     assert.ok(report.proposedIds.every((id: string) => ids.includes(id)));
     assert.match(trace, /let ttl=1800/);
+    assert.equal(report.codeContext, "production-diff");
+    assert.equal(JSON.parse(trace).request.state.code_withheld, false);
     assert.match(summary, /25% fewer/);
     assert.doesNotMatch(summary, /AppTests/);
     assert.equal(statSync(get("report")).mode & 0o777, 0o600);
@@ -159,6 +163,110 @@ test("bundled shadow and select with the actual Xcode consumer step and an exter
       mode === "shadow" ? [] : [A, B, C].map((id) => `-only-testing:${id}`),
     );
     assert.deepEqual(execute("999"), []);
+  }
+});
+test("code stays local by default, on partial grants and at directory boundaries", (t) => {
+  const { invoke } = setup(t);
+  for (const mode of ["shadow", "select"]) {
+    for (const directories of ["", "src", "Tests", "s\nTests", "SRC\nTests"]) {
+      const { get, report, trace } = invoke({
+        ...optedIn,
+        INPUT_MODE: mode,
+        "INPUT_SHARE-CODE-PATHS": directories,
+      });
+      assert.equal(get("run-all"), "true");
+      assert.equal(get("reason"), mode === "shadow" ? "shadow" : "code-withheld");
+      assert.equal(report.codeContext, "paths-only");
+      assert.deepEqual(report.proposedIds, [A, B, C]);
+      assert.doesNotMatch(trace, /let ttl|3600|1800|diff --git/);
+      const { request } = JSON.parse(trace);
+      assert.deepEqual(request.state, {
+        changed_paths: ["Tests/SmokeTests.py", "src/Session.swift"],
+        code_withheld: true,
+      });
+      assert.ok(Object.values(request.questions).length === ids.length);
+    }
+  }
+  for (const rule of [
+    "../src",
+    "/src",
+    "C:/src",
+    "src\\sub",
+    "**",
+    "src/**",
+    "./",
+    "src/../other",
+    "src//lib",
+  ]) {
+    const { logs, trace } = invoke({ "INPUT_SHARE-CODE-PATHS": `Tests\nsrc\n${rule}` }, true);
+    assert.match(logs, /share-code-paths/);
+    assert.equal(trace, "");
+  }
+});
+test("experimental selection requires an explicit opt-in even with approved code sharing", (t) => {
+  const { invoke } = setup(t);
+  for (const framework of ["auto", "xcode", "custom"]) {
+    const settings = {
+      INPUT_FRAMEWORK: framework,
+      INPUT_MODE: "select",
+      "INPUT_SHARE-CODE-PATHS": "src\nTests",
+    };
+    const { get, report, summary } = invoke(settings);
+    assert.equal(get("reason"), "experimental-runner");
+    assert.equal(get("run-all"), "true");
+    assert.equal(get("runner-tier"), "experimental");
+    assert.equal(report.runnerTier, "experimental");
+    assert.equal(report.inventorySource, "file");
+    assert.equal(report.allowExperimental, false);
+    assert.equal(report.fallback, "experimental-runner");
+    assert.deepEqual(report.proposedIds, [A, B, C]);
+    assert.match(summary, /experimental-runner/);
+    assert.equal(invoke({ ...settings, ...optedIn }).get("reason"), "subset");
+    assert.equal(invoke({ ...settings, ...optedIn, INPUT_MODE: "shadow" }).get("run-all"), "true");
+  }
+  const invalid = invoke({ "INPUT_ALLOW-EXPERIMENTAL": "yes" }, true);
+  assert.match(invalid.logs, /allow-experimental/);
+  assert.equal(invalid.trace, "");
+});
+test("a custom list command cannot bypass code sharing or experimental consent", (t) => {
+  const { invoke } = setup(t);
+  const settings = {
+    INPUT_MODE: "select",
+    "INPUT_TESTS-FILE": "",
+    "INPUT_LIST-COMMAND": "cat ../tests.json",
+  };
+  const preview = invoke({ ...settings, "INPUT_SHARE-CODE-PATHS": "src\nTests" });
+  assert.equal(preview.get("reason"), "experimental-runner");
+  assert.equal(preview.report.inventorySource, "command");
+  assert.equal(preview.get("run-all"), "true");
+  const local = invoke({ ...settings, "INPUT_ALLOW-EXPERIMENTAL": "true" });
+  assert.equal(local.get("reason"), "code-withheld");
+  assert.equal(local.get("run-all"), "true");
+  assert.doesNotMatch(local.trace, /let ttl/);
+  const filtered = invoke({ ...settings, ...optedIn });
+  assert.equal(filtered.get("reason"), "subset");
+  assert.equal(filtered.get("runner"), "custom");
+  assert.deepEqual(JSON.parse(filtered.get("selected-tests")), [A, B, C]);
+});
+test("push and merge queue runs bypass discovery and scoring even with a base and credentials", (t) => {
+  const { invoke, root } = setup(t);
+  for (const event of ["push", "merge_group"]) {
+    for (const mode of ["shadow", "select"]) {
+      const marker = join(root, "unexpected-discovery");
+      const { get, report, trace, logs } = invoke({
+        ...optedIn,
+        INPUT_MODE: mode,
+        GITHUB_EVENT_NAME: event,
+        "INPUT_TESTS-FILE": "",
+        "INPUT_LIST-COMMAND": "touch unexpected-discovery",
+      });
+      assert.equal(get("reason"), "full-suite-event");
+      assert.equal(get("run-all"), "true");
+      assert.equal(report.revisions, null);
+      assert.equal(existsSync(marker), false);
+      assert.equal(trace, "");
+      assert.doesNotMatch(logs, /::warning/);
+    }
   }
 });
 test("no executable subset for full proposals, zero signal, failed discovery, bad history or API failure", (t) => {
@@ -228,6 +336,7 @@ test("large subset is file-backed and complete across multiple batches", (t) => 
     JSON.stringify([...rows, D, { id: C, sourcePath: "Tests/SmokeTests.py" }]),
   );
   const { get, report } = invoke({
+    ...optedIn,
     INPUT_MODE: "select",
     "INPUT_ALWAYS-INCLUDE": "AppTests/All/**",
   });
@@ -238,14 +347,26 @@ test("large subset is file-backed and complete across multiple batches", (t) => 
   assert.deepEqual(read(get("selected-tests-file")).split("\n"), [...rows.sort(), C, ""]);
 });
 
-test("audit distinguishes a missed PR from missed failures and rejects the wrong revision", (t) => {
+test("a single missed failure counts even on a red subset, and passing PRs earn no evidence", (t) => {
   const { invoke, head, temp } = setup(t);
   const { get } = invoke();
   const file = join(temp, "failures.json");
-  const audit = (reproducible: string[], sha = head) => {
+  const audit = (
+    reproducible: string[],
+    sha = head,
+    unexplained: string[] = [],
+    complete = true,
+  ) => {
     writeFileSync(
       file,
-      JSON.stringify({ head: sha, configuration: "cfg", complete: true, reproducible, flaky: [C] }),
+      JSON.stringify({
+        head: sha,
+        configuration: "cfg",
+        complete,
+        reproducible,
+        unexplained,
+        flaky: [C],
+      }),
     );
     return JSON.parse(
       execFileSync(process.execPath, ["examples/audit.mjs", get("report"), "cfg", file], {
@@ -255,20 +376,34 @@ test("audit distinguishes a missed PR from missed failures and rejects the wrong
     );
   };
   assert.deepEqual(audit([D]), {
+    runner: "custom",
+    inventorySource: "file",
+    codeContext: "paths-only",
     failingPR: true,
     missedFailingPR: true,
     reproducible: 1,
     missedReproducible: 1,
+    unexplained: 0,
+    missedUnexplained: 0,
     flaky: 1,
     missedFlaky: 0,
   });
-  assert.equal(audit([A, D]).missedFailingPR, false);
+  assert.equal(audit([A, D]).missedFailingPR, true);
+  assert.equal(audit([A]).missedFailingPR, false);
+  assert.equal(audit([]).failingPR, false);
+  assert.equal(audit([], head, [D]).missedFailingPR, true);
+  assert.equal(audit([A], head, [D]).missedUnexplained, 1);
+  assert.throws(() => audit([D], head, [D]));
+  assert.throws(() => audit([A], head, [], false));
   assert.throws(() => audit([D], "wrong"));
   assert.throws(() => audit(["not in inventory"]));
+  const report = JSON.parse(read(get("report")));
+  writeFileSync(get("report"), JSON.stringify({ ...report, reason: "unsafe-filter" }));
+  assert.throws(() => audit([A]));
 });
 test("the bundle emits native argument data only for a safe effective subset", (t) => {
   const { invoke } = setup(t);
-  const inputs = { INPUT_FRAMEWORK: "xcode", INPUT_MODE: "select" };
+  const inputs = { ...optedIn, INPUT_FRAMEWORK: "xcode", INPUT_MODE: "select" };
   const { get, report } = invoke(inputs);
   assert.equal(report.runner, "xcode");
   assert.deepEqual(
@@ -430,7 +565,7 @@ test("Swift argument labels and authentication test titles survive both prefligh
     inventory,
     JSON.stringify([...names, A, { id: C, sourcePath: "Tests/SmokeTests.py" }]),
   );
-  const result = invoke({ INPUT_MODE: "select" });
+  const result = invoke({ ...optedIn, INPUT_MODE: "select" });
   assert.equal(result.get("reason"), "subset");
   for (const name of names) assert.ok(result.trace.includes(name));
 });

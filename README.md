@@ -2,19 +2,31 @@
 
 Add one GitHub Action before your test step. It reads a local Git change and an inventory of runnable test names, asks a scoring provider for relevance scores, then proposes a set of tests. Your existing runner handles execution, reporting, parallelism, retries and pass/fail decisions.
 
-**Start in `shadow`.** The Action calculates a proposal and your workflow runs every test. Switch to `select` after evaluating missed failures. Only a validated, nonempty proper subset produces `run-all=false`. Treat every other value, including a missing output, as a request for the original unfiltered suite.
+**Run every test before merging.** Use `shadow` on pull requests to compare proposals with full results. The selector always requests all tests on `merge_group` and `push`, even with an explicit base and `mode: select`. Only a validated proper subset produces `run-all=false`. Treat every other value, including missing output, as a request for the unfiltered suite.
 
-**Privacy** · With a key, both modes can send changed repository paths, production patch text and test names to the selected provider (currently Jev at TypeSafe). Check your organization's policy and the [security guide](SECURITY.md) before enabling this. Names alone cannot establish coverage.
+**Code stays local by default.** With a key, both modes can send changed paths and test names to Jev. These can contain sensitive data. Read [what leaves the runner](#what-leaves-the-runner) before adding a key. Paths-only scoring and all [experimental runners](#runner-tiers) default to full execution.
 
 ## Quick start
 
-Use a trusted `pull_request` workflow with `contents: read`, `actions/checkout` with `fetch-depth: 0` and `persist-credentials: false`. Set a `JEV_API_KEY` Actions secret. Replace `OWNER` and `REVIEWED_COMMIT_SHA` with an accessible repository and a reviewed full commit SHA. These are placeholders for a future release. The bundled Node 24 Action needs no install in a consumer job.
+Configure the full test job as a required check in your repository. Prefer the [merge queue](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#merge_group) so a missed failure can block a merge. A push to `main` catches failures after merging. The Action cannot configure branch protections or start a workflow. All eight example workflows use these triggers. Adjust `main` to your protected branch.
+
+```yaml
+on:
+  pull_request:
+  merge_group:
+    types: [checks_requested]
+  push:
+    branches: [main]
+```
+
+Use a trusted workflow with `contents: read`, `actions/checkout` with `fetch-depth: 0` and `persist-credentials: false`. Set a `JEV_API_KEY` Actions secret. Replace `OWNER` and `REVIEWED_COMMIT_SHA` with an accessible repository and a reviewed full commit SHA. These are placeholders for a future release. The bundled Node 24 Action needs no install in a consumer job.
 
 For a Playwright job that already installs its dependencies and browsers, add the following steps. Omit `framework` for automatic detection in a single-framework directory.
 
 ```yaml
 - name: Select tests
   id: selector
+  if: github.event_name == 'pull_request'
   uses: OWNER/smart-test-selector@REVIEWED_COMMIT_SHA
   with:
     api-key: ${{ secrets.JEV_API_KEY }}
@@ -43,7 +55,44 @@ Here `setup` is the dependency installation step. The [complete Playwright workf
 | [pytest](examples/pytest.yml) | Install pytest and the project dependencies in `.venv`. The Action includes its [collector](examples/list_pytest.py). |
 | [Playwright, file only](examples/playwright.yml) | Copy [playwright-inventory.mjs](examples/playwright-inventory.mjs) to `ci/`. Use a locked version with `--test-list` support. |
 
-The [automatic discovery table](#automatic-discovery) covers every built-in adapter. All examples keep tests in their own step. Change only `mode: shadow` to `mode: select` to enable filtering. Pin the other Actions in production too. For a private Action, grant the consumer repository access as described in [release and adoption](RELEASING.md).
+The [automatic discovery table](#automatic-discovery) covers every built-in adapter. All examples keep tests in their own step. The selector step runs only on PRs. Queue and push jobs skip it, keep the key out of the job's test steps and run the entire suite. Pin the other Actions in production too. For a private Action, grant the consumer repository access as described in [release and adoption](RELEASING.md).
+
+## What leaves the runner
+
+When scoring proceeds, `shadow` and `select` use the **same data policy**. Each HTTPS POST goes to `https://api.typesafe.ai/v1/systemone`. A request contains the following data.
+
+| Field | Contents |
+| --- | --- |
+| Authorization | The API key as a bearer token in the header. |
+| `model` | The requested model identifier. |
+| `state.changed_paths` | Repository-relative paths of changed files, including test paths, deleted paths and both sides of renames. |
+| `state.code_withheld` | `true` for paths-only scoring. The provider is told that only paths describe the change. |
+| `state.patch` | Omitted by default. With permission, a zero-context Git diff of production files, including added and removed lines, hunk headings and Git diff headers. |
+| `questions` | Generated question IDs, the fixed question and type, and the test display name for each candidate. The name defaults to the exact test ID. It can contain paths, parameters, project names or other user data. |
+
+Batches and retries repeat the shared state. The provider can also observe ordinary network metadata such as the runner's public IP. The selector keeps source mappings, grouping, thresholds, scores, reports and revision history local. Recognized test bodies are excluded even when their folders are approved. Discovery runs project code and can have its own network behavior. For sensitive metadata, omit the key or use `force-full`. Use `force-full-paths` to bypass discovery and scoring for specific paths. Review [security and privacy](SECURITY.md).
+
+### Approve production code explicitly
+
+Leave `share-code-paths` empty for paths-only evaluation. To evaluate production diffs, add literal folders to the selector's `with` block after reviewing their contents. Start in shadow.
+
+```yaml
+with:
+  mode: shadow
+  share-code-paths: |
+    src/cart/
+    packages/pricing
+```
+
+Folders are case-sensitive and relative to the repository root, even with `working-directory`. `./src/cart` and `src/cart/` include descendants of `src/cart` only. Brackets are literal. Wildcards, absolute paths and parent traversal are invalid. An explicit `.` grants the entire repository, including root files. Prefer narrow folders.
+
+**One uncovered path withholds the entire patch.** This includes changed tests and both sides of a rename. With no production patch, including a test-only edit, the Action also uses paths-only scoring. In either case it can produce an audit proposal but always requests all tests. The local safety checks still run and can prevent scoring altogether.
+
+## Runner tiers
+
+All runners start **experimental**. The [tier check](src/policy.ts) uses the resolved runner, including automatic detection, `jest-files`, `vstest` and `mtp`. A file or custom command inventory stays experimental even if the corresponding native runner is promoted.
+
+To run a subset on a trusted PR during an approved pilot, set `mode: select`, grant the relevant folders and explicitly set `allow-experimental: 'true'`. A stable native runner will only need the first two settings. Neither permission overrides a full-suite event, paths-only scoring, `force-full` or other safety checks. Retain the full check in your merge queue. See the [promotion criteria](RELEASING.md#runner-promotion).
 
 ## Inputs
 
@@ -71,14 +120,16 @@ Inputs are strings. Quote numbers and booleans. Empty optional values use the de
 | `derived-data-path` | Xcode default | Derived data path used at build time. |
 | `xctestrun` | Empty | Prebuilt `.xctestrun` path. Only `destination` may accompany it among Xcode settings. |
 | `analysis` | `names` | The sole supported analysis. |
-| `mode` | `shadow` | `shadow` previews. `select` exposes a validated subset when available. |
+| `mode` | `shadow` | `shadow` previews. `select` can expose a subset when the code and runner checks allow it. |
+| `share-code-paths` | Empty | One literal repository folder per line. All changes must be covered to share production hunks. |
+| `allow-experimental` | `false` | Set `true` to permit filtering on experimental runners in select mode. |
 | `model` | Provider default | Jev pins `jev-1.16.0`. Use an exact compatible ID. An alias resolving to a different ID fails validation. |
 | `threshold` | `0.40` | Inclusive cutoff. Use decimal notation from `0` to `1` with a leading digit. |
 | `min-tests` | `10` | Positive integer floor, capped at the inventory size. |
 | `always-include` | Empty | One exact ID or case-sensitive glob per line. Exact IDs take precedence, including brackets. Swift globs such as `App/Cart/test*()` match literal parentheses. Wildcards can span slashes inside titles and parameters. |
 | `test-paths` | Empty | Additional repository-relative test globs. `./probes/**` and `probes/` both withhold changes under `probes/` and require test mappings. |
 | `force-full-paths` | Empty | Additional newline-separated globs against repository-relative paths, including both names on renames. `./infra/**` and `infra/` both cover the `infra` directory. |
-| `base` | PR event | Optional exact base commit ID or simple Git ref. Required outside PRs for scoring. |
+| `base` | PR event | Optional exact base commit ID or simple Git ref. Required for manual or scheduled scoring. Push and merge queue events always run all tests. |
 | `head` | Tested checkout | Optional exact commit ID or simple ref. Must resolve to checked-out HEAD. |
 | `force-full` | `false` | `true` bypasses Git analysis, discovery and scoring. Use on scheduled and release runs. |
 
@@ -170,11 +221,11 @@ The Playwright reporter emits project, file, suite and title using the [native t
 
 ## How a decision is made
 
-1. Explicit full runs, missing credentials and untrusted PRs bypass selection. For a [PR merge checkout](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request), verify the event merge SHA and second parent, then compare the actual first parent to the merge. For a PR-head checkout use the unique merge base of event base and head. A supplied `base` selects the exact comparison start. A supplied `head` explicitly identifies the tested commit. Use simple refs or hashes, no revision expressions.
+1. Push and merge queue events, explicit full runs, missing credentials and untrusted PRs bypass selection. For a [PR merge checkout](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request), verify the event merge SHA and second parent, then compare the actual first parent to the merge. For a PR-head checkout use the unique merge base of event base and head. A supplied `base` selects the exact comparison start. A supplied `head` explicitly identifies the tested commit. Use simple refs or hashes, no revision expressions.
 2. Staged or unstaged edits to tracked files before or during discovery request a full run with `dirty-checkout`. The selector also checks the commit before scoring and before returning a subset. A different `HEAD` triggers `checkout-changed` even when the working tree is clean. Keep generated inventories and build outputs untracked. Git lists statuses and paths before reading any hunks. The selector considers additions, modifications, deletions and both sides of renames across the entire repository. It requests all tests on missing history, uncertain identity, an empty change, path rules, nonregular files or unsupported changes. No branch name or previous-commit assumption is built in.
 3. Only recognized source extensions qualify for a zero-context patch. Unknown files including Markdown, manifests, locks, project files, workflows, test plans, entitlements, shared setup, fixtures, snapshots, generated paths, binaries, suspected secrets and excessive changes trigger full runs. See the [path checks](src/git.ts) and [local secret scanning rules](src/secrets.ts). The selector checks filenames and directory entry points referenced by `setupFiles`, `setupFilesAfterEnv`, `globalSetup` or `globalTeardown` in standard Jest, Vitest, Vite and Playwright configs and `package.json`. It also checks `pytest_plugins` declarations in `conftest.py`. It does not evaluate dynamic config, aliases or imported setup lists. Cover those and other repository conventions with `force-full-paths`. Path and content heuristics cannot find every sensitive or mixed-source file.
 4. Swift, Objective-C, C, C++, C#, Java, Kotlin, Scala, Dart, Go, Ruby and PHP test changes request the full suite. For other languages, recognized changed tests are mandatory through exact source mappings. A mapped file outside known test paths may contain doctests or in-source tests alongside production code. This requests all tests with `mixed-source`. Use `test-paths` only for additional test-only files. Mapped test hunks are withheld. A reference to a changed Python, JavaScript, TypeScript or Rust test module from another source file can trigger `shared-test-module` and a full run. Use `force-full-paths` for shared code with dynamic imports or custom aliases. Unmapped test changes or deleted test files request all tests. A names-only inventory cannot prove a test is new. No history or test bodies are used for scoring.
-5. The Action skips scoring when the floor or mandatory set already covers the suite. With Jev, every unique test gets one independent [Noul question](https://docs.typesafe.ai/primitives/noul) against the same change state. Opaque keys link responses back to runner IDs locally. Any wrong model, missing or extra answer, wrong answer type or invalid score discards the whole result.
+5. The Action skips scoring when the floor or mandatory set already covers the suite. It checks every changed path against the approved folders before constructing the provider request. With Jev, every unique test gets one independent [Noul question](https://docs.typesafe.ai/primitives/noul) against the same change state. Opaque keys link responses back to runner IDs locally. Any wrong model, missing or extra answer, wrong answer type or invalid score discards the whole result.
 6. Rank by descending relevance and break ties by ascending exact UTF-16 code units, independent of locale. Take the union of mandatory IDs, scores at or above the threshold and the top `min-tests`. The floor is never a cap. An all-zero signal, invalid subset or full proposal leaves the run unfiltered.
 
 For example, with scores A 0.91, B 0.57, C 0.08 and D 0.02, a 0.60 threshold and floor of two choose A and B. Making C mandatory adds C. If B and D both clear 0.60 the proposal covers the suite and no filter is published. Relevance measures the model's judgment of possible impact. It cannot predict an observed failure rate or guarantee coverage.
@@ -186,6 +237,7 @@ Read values via `steps.selector.outputs`. Pass paths through `env` and read them
 | Output | Contract |
 | --- | --- |
 | `runner` | Resolved adapter or filter type, including `vstest`, `mtp` or `jest-files`. Empty before discovery. |
+| `runner-tier` | `experimental` or `stable` for the resolved runner and inventory source. Empty before discovery. |
 | `runner-args-file` | Private JSON array of literal filter arguments for a native subset. Otherwise empty. |
 | `run-all` | String `true` unless `select` produced a validated proper subset. |
 | `selected-tests-file` | Absolute path to exact effective IDs, one per line, only for `false`. Otherwise empty. |
@@ -205,7 +257,7 @@ For `framework: jest` with `tests-file`, declare what each ID means. A full test
 - Use `jest-inventory: names` for unique full names, including names ending in `.js`. The Action emits an anchored, escaped `--testNamePattern`.
 - Use `jest-inventory: files` for a verified list of existing JS or TS test files under the working directory. Each file must contain a runnable test. A raw `--listTests` export can include files containing only skipped tests or todos. Use file paths for `always-include` with a supplied file list. The Action emits `--runTestsByPath` with runner `jest-files`.
 
-The ID file is authoritative. The summary shows proposed and effective counts and reduction, status and elapsed time. The report adds `provider`, requested `framework`, resolved `runner`, fallback `detail`, `runAll`, `proposedIds`, per-ID `reasons` (`mandatory`, `changed-test`, `above-threshold`, `top-k`), `fallback`, optional `scores`, resolved `revisions`, model, thresholds, request counts, timing and available token totals. A fallback without a proposal has `proposedIds: null`. Use the report for audits only. IDs may be confidential. Files are written atomically with mode 0600 in a new 0700 directory under `RUNNER_TEMP` outside the checkout. Cross-job use requires explicit, access-controlled artifact transfer. The Action uploads nothing automatically.
+The ID file is authoritative. The summary shows proposed and effective counts and reduction, status and elapsed time. The report adds `provider`, requested `framework`, resolved `runner`, `runnerTier`, `inventorySource`, `allowExperimental`, `codeContext` (`paths-only` or `production-diff` when scoring begins), fallback `detail`, `runAll`, `proposedIds`, per-ID `reasons` (`mandatory`, `changed-test`, `above-threshold`, `top-k`), `fallback`, optional `scores`, resolved `revisions`, model, thresholds, request counts, timing and available token totals. A fallback without a proposal has `proposedIds: null`. Use the report for audits only. IDs may be confidential. Files are written atomically with mode 0600 in a new 0700 directory under `RUNNER_TEMP` outside the checkout. Cross-job use requires explicit, access-controlled artifact transfer. The Action uploads nothing automatically.
 
 ## Limits and troubleshooting
 
@@ -222,6 +274,9 @@ Transient errors including interrupted response streams, 429 and 529 use exponen
 
 | Reason | What to check |
 | --- | --- |
+| `full-suite-event` | Push and merge queue jobs never produce filters or contact the scorer. |
+| `code-withheld` | The proposal used paths only. Check the approved folders and whether a production patch exists. |
+| `experimental-runner` | This runner needs explicit experimental consent in addition to approved code sharing. |
 | `missing-key`, `untrusted-pr`, `force-full` | Check the secret, repository identities, [supported events](SECURITY.md) and explicit bypass settings. Keep cross-repository PR jobs unprivileged. |
 | `git-unavailable`, `empty-diff` | Full checkout, PR payload, matching commits and history. Supply `base` for a replay. |
 | `invalid-test-paths`, `invalid-force-full-paths` | Use repository-relative globs with forward slashes. Absolute paths, backslashes and `..` components trigger a warning and a full run. |
@@ -238,11 +293,13 @@ If output or summary files cannot be written the step fails visibly. A selector 
 
 ## Evaluate before rollout
 
-1. Begin in shadow with `0.40` and `10` as hypotheses. Retain the report privately alongside a configuration label identifying the same scheme, plan, OS, runner settings and inventory. Record full-suite results for the tested SHA, including failures from the initial run. Classify reproducible failures separately from flakes.
-2. Export full-run outcomes using the exact same IDs. For example, save `{"head":"FULL_TESTED_SHA","configuration":"ios-regression-1","complete":true,"reproducible":["AppTests/Links/testOpen()"],"flaky":[]}`. Substitute actual values. Run `node examples/audit.mjs report.json ios-regression-1 failures.json` with the configuration label saved at selection time. The [audit helper](examples/audit.mjs) checks the revision, label, completion and known IDs. It prints counts only. Treat incomplete runs and unavailable proposals separately.
-3. Count a missed failing PR if no reproducible failing ID was proposed on a PR with reproducible failures. Also count individual missed failures even when another failure was caught. Track flake counts, fallback rates and full-suite audit coverage. Measure feedback latency and billed runner minutes separately, including builds, discovery, scoring, retries and audits. Test-count reduction alone says nothing about minutes saved.
-4. Tune the threshold, floor and mandatory rules on earlier PRs. Lowering the threshold or increasing the floor includes more tests. Validate on later, unseen PRs. Recheck after changing the suite or model. Keep shadow mode until the measured risk is acceptable.
-5. After enabling selection, independently sample PRs for full-suite audits at the **same SHA and configuration**. Keep the saved proposal and a separate unfiltered run. Run all tests on schedules and before releases. Revert to shadow or use `force-full: 'true'` if misses increase.
+The primary measure is **the fraction of failing PRs where the proposal omitted at least one failing test**. A PR still counts as a miss if other selected tests failed. Include unexplained failures until investigated. Track confirmed flakes separately.
+
+1. Begin in shadow. Save each report privately with the tested SHA, PR number and a configuration label covering the build, platform, runner settings, inventory, model and selection policy. Keep paths-only and production-diff evidence separate.
+2. Run the entire suite independently at the **same SHA and configuration**. A queue or push run may use a different commit. Never pair it with an earlier proposal based only on PR number. Use a same-job shadow run when the revisions differ.
+3. Save full-run failures using the exact inventory IDs, including initial failures before retries. For example, use `{"head":"FULL_TESTED_SHA","configuration":"ios-regression-1","complete":true,"reproducible":["AppTests/Links/testOpen()"],"unexplained":[],"flaky":[]}`. Substitute actual values. Run `node examples/audit.mjs report.json ios-regression-1 failures.json` with the saved configuration label.
+4. The [audit helper](examples/audit.mjs) reports counts, runner, inventory source and scoring context. Count distinct PRs with `missedFailingPR` divided by distinct PRs with `failingPR`. Passing and flaky-only PRs add no promotion evidence. Deduplicate reruns, preserve any miss and track fallbacks separately. Investigate incomplete runs and unknown failure IDs before promotion.
+5. The [promotion bar](RELEASING.md#runner-promotion) requires zero reproducible or unexplained misses across at least 100 distinct held-out failing PRs from two or more real repositories per evaluation group. Tune on separate data. Keep measuring after rollout and return to shadow on a miss. Track end-to-end time, billed minutes and the rate of full runs alongside misses.
 
 The evaluation approach draws on [Predictive Test Selection](https://arxiv.org/abs/1810.05286), [Data-Driven Test Selection at Scale](https://dl.acm.org/doi/10.1145/3468264.3473916) and [Targeted Test Selection Approach in Continuous Integration](https://arxiv.org/abs/2509.10279). This Action keeps no training history.
 

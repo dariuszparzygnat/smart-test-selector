@@ -2,6 +2,7 @@ import { extraVariables } from "./runtime.ts";
 import { providerFor } from "./providers/index.ts";
 import { frameworks } from "./adapters/index.ts";
 import { isAbsolute } from "node:path";
+import { validPath } from "./inventory.ts";
 
 import { ConfigurationError } from "./errors.ts";
 export { ConfigurationError };
@@ -19,6 +20,18 @@ function repositoryGlob(rule: string) {
   return parts.join("/");
 }
 
+// Sharing is a positive grant. Never expand globs, bracket expressions
+// or an empty entry into permission for some other directory.
+function codeDirectory(value: string) {
+  if (value === ".") return value;
+  const dir = value.replace(/^\.\//, "").replace(/\/$/, "");
+  requireInput(
+    validPath(dir) && !/[*?{}!]/.test(dir),
+    "share-code-paths requires literal repository-relative directories, one per line",
+  );
+  return dir;
+}
+
 export function parseInputs(read: (key: string) => string) {
   const input = (key: string, fallback = "") => read(key).trim() || fallback;
   const patterns = (key: string) =>
@@ -29,6 +42,7 @@ export function parseInputs(read: (key: string) => string) {
   const framework = input("framework", "auto");
   const mode = input("mode", "shadow");
   const force = input("force-full", "false");
+  const experimental = input("allow-experimental", "false");
   const threshold = input("threshold", "0.40");
   const min = input("min-tests", "10");
   const provider = input("provider", "jev");
@@ -76,6 +90,10 @@ export function parseInputs(read: (key: string) => string) {
   requireInput(input("analysis", "names") === "names", "analysis must be names");
   requireInput(["select", "shadow"].includes(mode), "mode must be shadow or select");
   requireInput(["false", "true"].includes(force), "force-full must be true or false");
+  requireInput(
+    ["false", "true"].includes(experimental),
+    "allow-experimental must be true or false",
+  );
   requireInput(
     /^(?:0(?:\.\d+)?|1(?:\.0+)?)$/.test(threshold),
     "threshold must be a decimal from 0 to 1",
@@ -158,6 +176,8 @@ export function parseInputs(read: (key: string) => string) {
     );
   return {
     extraEnv,
+    codeDirectories: patterns("share-code-paths").map(codeDirectory),
+    allowExperimental: experimental === "true",
     testPaths: patterns("test-paths").map(repositoryGlob),
     framework,
     provider,

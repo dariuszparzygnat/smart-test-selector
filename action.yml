@@ -53,6 +53,11 @@ inputs:
   mode:
     description: shadow for preview or select for a usable subset
     default: shadow
+  share-code-paths:
+    description: Optional literal repository folders, one per line. Only share a production diff if every changed path is covered. Empty keeps code local and runs all tests.
+  allow-experimental:
+    description: Permit a validated subset on experimental runners in select mode. Does not override full-suite events or paths-only scoring.
+    default: 'false'
   model:
     description: Exact model ID, defaults to the provider pin
   threshold:
@@ -77,6 +82,8 @@ inputs:
 outputs:
   runner:
     description: Discovered runner or inventory format, empty before discovery
+  runner-tier:
+    description: experimental or stable for the resolved runner and inventory source, empty before discovery
   runner-args-file:
     description: Private JSON array of filter arguments for a native subset or empty
   run-all:

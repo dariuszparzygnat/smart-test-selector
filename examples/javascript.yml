@@ -1,5 +1,10 @@
 name: JavaScript tests
-on: pull_request
+on:
+  pull_request:
+  merge_group:
+    types: [checks_requested]
+  push:
+    branches: [main]
 permissions:
   contents: read
 jobs:
@@ -26,6 +31,7 @@ jobs:
           npm ci
           if [[ "$FRAMEWORK" == playwright ]]; then npx --no-install playwright install --with-deps; fi
       - id: selector
+        if: github.event_name == 'pull_request'
         uses: OWNER/smart-test-selector@REVIEWED_COMMIT_SHA
         with:
           api-key: ${{ secrets.JEV_API_KEY }}

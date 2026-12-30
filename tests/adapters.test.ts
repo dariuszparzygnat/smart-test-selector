@@ -349,6 +349,8 @@ test("Jest duplicate-name fallback preserves mandatory titles, globs and file ru
       config({
         base,
         mode: "select",
+        "share-code-paths": ".",
+        "allow-experimental": "true",
         "working-directory": "app",
         "min-tests": "1",
         "always-include": always,
@@ -498,6 +500,8 @@ test("configured test paths stay local and scoring only sees neutral metadata", 
     base,
     "min-tests": "1",
     "test-paths": "probes/**",
+    "share-code-paths": "./src/\nprobes",
+    "allow-experimental": "true",
     "tests-file": file,
     mode: "select",
   };
@@ -510,7 +514,8 @@ test("configured test paths stay local and scoring only sees neutral metadata", 
       now: Date.now,
       score: async ({ change, tests }) => {
         calls++;
-        assert.deepEqual(Object.keys(change).sort(), ["patch", "paths"]);
+        assert.deepEqual(Object.keys(change).sort(), ["code", "patch", "paths"]);
+        assert.equal(change.code, "production-diff");
         assert.ok(change.patch.includes("ttl=1"));
         assert.ok(!change.patch.includes("PRIVATE_BODY"));
         assert.deepEqual(
@@ -963,7 +968,15 @@ test("Vitest file verification shares the command budget without charging provid
   const selected = "pkg/cart.test.js";
   const verify = (switchHead: boolean) =>
     select(
-      config({ base, head, mode: "select", "min-tests": "1", "discovery-timeout": "2" }),
+      config({
+        base,
+        head,
+        mode: "select",
+        "share-code-paths": "src",
+        "allow-experimental": "true",
+        "min-tests": "1",
+        "discovery-timeout": "2",
+      }),
       "offline-key",
       {
         env,

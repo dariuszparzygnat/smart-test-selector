@@ -8,7 +8,11 @@ function input(count = 1): ScoreInput {
     model: "jev-1.16.0",
     key: "offline-credential",
     metrics: { requests: 0, elapsedMs: 0 },
-    change: { paths: ["Sources/Session.swift"], patch: "-let ttl = 3600\n+let ttl = 1800" },
+    change: {
+      code: "production-diff",
+      paths: ["Sources/Session.swift"],
+      patch: "-let ttl = 3600\n+let ttl = 1800",
+    },
     tests: Array.from({ length: count }, (_, i) => ({
       id: `opaque-${i}`,
       name: `Session/refresh${i}`,
@@ -54,6 +58,7 @@ test("every opaque ID in bounded batches, shared state and exact HTTPS contract"
       const parsed = JSON.parse(text);
       assert.deepEqual(parsed.state, {
         changed_paths: data.change.paths,
+        code_withheld: false,
         patch: data.change.patch,
       });
       for (const id of Object.keys(parsed.questions)) {
@@ -72,6 +77,24 @@ test("every opaque ID in bounded batches, shared state and exact HTTPS contract"
   assert.equal(result.size, 620);
   assert.equal(result.get("opaque-619"), 0.3);
 });
+test("paths-only requests explicitly withhold code across every batch and retry", async () => {
+  const data = input(500);
+  data.change = { code: "paths-only", paths: data.change.paths };
+  let requests = 0;
+  await score(
+    data,
+    fake(async (_, init) => {
+      const body = JSON.parse(String(init?.body));
+      assert.deepEqual(body.state, { changed_paths: data.change.paths, code_withheld: true });
+      assert.doesNotMatch(String(init?.body), /opaque-|Private.swift|let ttl/);
+      for (const id of Object.keys(body.questions))
+        assert.match(body.questions[id].instructions.question, /code_withheld/);
+      if (++requests === 1) return new Response("", { status: 429 });
+      return success(init);
+    }),
+  );
+  assert.ok(requests > 2);
+});
 test("provider context overflow bisects without dropping candidates and stops at one", async () => {
   const data = input(4);
   const clock = fake(async (_, init) =>
@@ -82,6 +105,7 @@ test("provider context overflow bisects without dropping candidates and stops at
   assert.equal((await score(data, clock)).size, 4);
   assert.equal(data.metrics.requests, 7);
   const huge = input();
+  assert.equal(huge.change.code, "production-diff");
   huge.change.patch = "💡".repeat(7000);
   await assert.rejects(score(huge, clock), ScoringError);
   assert.equal(huge.metrics.requests, 0);

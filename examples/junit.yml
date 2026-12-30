@@ -1,5 +1,10 @@
 name: JUnit tests
-on: pull_request
+on:
+  pull_request:
+  merge_group:
+    types: [checks_requested]
+  push:
+    branches: [main]
 permissions:
   contents: read
 jobs:
@@ -23,6 +28,7 @@ jobs:
           echo "JUNIT_CONSOLE_JAR=$jar" >> "$GITHUB_ENV"
           mvn -B test-compile dependency:build-classpath -Dmdep.outputFile=target/dependencies.txt
       - id: selector
+        if: github.event_name == 'pull_request'
         uses: OWNER/smart-test-selector@REVIEWED_COMMIT_SHA
         with:
           api-key: ${{ secrets.JEV_API_KEY }}

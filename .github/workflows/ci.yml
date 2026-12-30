@@ -2,6 +2,8 @@ name: CI
 on:
   push:
   pull_request:
+  merge_group:
+    types: [checks_requested]
 permissions:
   contents: read
 jobs:
@@ -41,7 +43,10 @@ jobs:
         run: |
           test "$RUN_ALL" = true
           test -z "$FILTER_FILE"
-          test "$REASON" = missing-key
+          case "$GITHUB_EVENT_NAME" in
+            push|merge_group) test "$REASON" = full-suite-event ;;
+            *) test "$REASON" = missing-key ;;
+          esac
           test -s "$REPORT"
   native:
     runs-on: macos-latest

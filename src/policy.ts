@@ -3,6 +3,16 @@ import type { Config } from "./config.ts";
 import type { TestCase } from "./inventory.ts";
 import type { FilterKind, Inventory } from "./adapters/types.ts";
 
+export type RunnerTier = "experimental" | "stable";
+// Promote only a reviewed native filter with evidence meeting RELEASING.md.
+// A caller-supplied inventory never inherits a native runner's validation.
+const stableNativeRunners: ReadonlySet<FilterKind> = new Set<FilterKind>();
+export function runnerTier(kind: FilterKind, config: Pick<Config, "file" | "command">): RunnerTier {
+  return !config.file && !config.command && stableNativeRunners.has(kind)
+    ? "stable"
+    : "experimental";
+}
+
 export type Rules = Pick<Config, "min" | "threshold" | "always">;
 export type Proposal = { ids: string[]; reasons: Record<string, string[]> };
 // Preserve directories in pytest and Playwright file prefixes. Slashes

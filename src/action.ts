@@ -20,15 +20,26 @@ import {
   type Revisions,
 } from "./git.ts";
 import { providerFor } from "./providers/index.ts";
-import { ScoringError, type Metrics, type Scorer } from "./providers/types.ts";
+import { ScoringError, type ChangeContext, type Metrics, type Scorer } from "./providers/types.ts";
 import { Ambiguous, Unsupported, type FilterKind } from "./adapters/types.ts";
 import { checkVitestFiles, filterArgs } from "./adapters/filters.ts";
 import { containsSecret, sensitive } from "./secrets.ts";
-import { matchInventoryRules, propose, required, type Proposal } from "./policy.ts";
+import {
+  matchInventoryRules,
+  propose,
+  required,
+  runnerTier,
+  type RunnerTier,
+  type Proposal,
+} from "./policy.ts";
 import { discoveryVariables, inside, run, type Run } from "./runtime.ts";
 
 export const outcomes = {
   "force-full": "Full suite explicitly requested.",
+  "full-suite-event": "Push and merge queue checks always run the full suite.",
+  "code-withheld": "Paths-only proposals are for evaluation. Run the full suite.",
+  "experimental-runner":
+    "This runner requires allow-experimental for selection. Run the full suite.",
   "untrusted-pr": "Cross-repository PR or unsupported event. Selection disabled.",
   "missing-key": "No scoring provider key supplied.",
   "git-unavailable":
@@ -64,6 +75,8 @@ export type Decision = {
   reason: Reason;
   total?: number;
   runner?: FilterKind;
+  runnerTier?: RunnerTier;
+  codeContext?: ChangeContext["code"];
   args?: string[];
   detail?: string;
   unmatchedAlways?: number[];
@@ -75,6 +88,20 @@ export type Decision = {
   elapsedMs: number;
 };
 type Dependencies = { run: Run; score?: Scorer; now: () => number; env: NodeJS.ProcessEnv };
+
+// One unapproved path withholds the entire patch, including both sides
+// of a rename. Construct a fresh object before crossing the provider boundary.
+function scoringChange(
+  { paths, patch }: Awaited<ReturnType<typeof context>>,
+  directories: string[],
+): ChangeContext {
+  if (
+    patch &&
+    paths.every((path) => directories.some((dir) => dir === "." || path.startsWith(`${dir}/`)))
+  )
+    return { paths, code: "production-diff", patch };
+  return { paths, code: "paths-only" };
+}
 
 export async function select(
   config: Config,
@@ -100,6 +127,8 @@ export async function select(
   if ((key && config.model.includes(key)) || sensitive(config.model))
     throw new ConfigurationError("Do not put a credential in model");
   if (config.force) return finish("force-full");
+  if (env.GITHUB_EVENT_NAME === "push" || env.GITHUB_EVENT_NAME === "merge_group")
+    return finish("full-suite-event");
   if (!key) return finish("missing-key");
   let failure: Reason = "git-unavailable";
   try {
@@ -120,6 +149,7 @@ export async function select(
     const inv = await inventory(config, root, temp, dir, run, env);
     const { tests, kind } = inv;
     data.runner = kind;
+    data.runnerTier = runnerTier(kind, config);
     data.total = tests.length;
     if (
       tests.some(
@@ -152,11 +182,13 @@ export async function select(
     failure = "api-error";
     const backend = providerFor(config.provider);
     if (!backend) throw new ConfigurationError("Unknown provider");
+    const change = scoringChange(state, config.codeDirectories);
+    data.codeContext = change.code;
     const scores = await (deps.score ?? backend.score)({
       signal: AbortSignal.timeout(backend.limits.timeoutMs),
       key,
       model: config.model,
-      change: state,
+      change,
       tests: tests.map(({ id, name }) => ({ id, name })),
       metrics: data.metrics,
     });
@@ -186,8 +218,12 @@ export async function select(
       return finish("unsafe-filter");
     if (kind === "vitest") await checkVitestFiles(args, inv);
     await checkCheckout(run, root, rev.head);
-    if (config.mode === "select") data.args = args;
-    return finish(config.mode === "select" ? "subset" : "shadow");
+    if (config.mode === "shadow") return finish("shadow");
+    if (change.code === "paths-only") return finish("code-withheld");
+    if (data.runnerTier !== "stable" && !config.allowExperimental)
+      return finish("experimental-runner");
+    data.args = args;
+    return finish("subset");
   } catch (error) {
     if (error instanceof ConfigurationError) throw error;
     if (error instanceof Untrusted) return finish("untrusted-pr");
