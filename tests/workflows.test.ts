@@ -113,16 +113,13 @@ test("README tables and snippets agree with the metadata", () => {
     }
   }
 });
-test("Playwright refuses an all-skipped inventory or tests registered in a helper", (t) => {
+test("Playwright refuses unsafe test lists", async (t) => {
   const { write, temp, root, env } = fixture(t);
   const pkg = resolve("node_modules/@playwright/test");
   const imports = `const {test}=require(${JSON.stringify(pkg)});`;
   write("playwright.config.js", "module.exports={testDir:'./tests'}");
   write("tests/register.js", `${imports}test('from helper', async()=>{});`);
-  for (const contents of [
-    "test.skip('inactive',async()=>{});test.fixme('broken',async()=>{});",
-    "test('valid',async()=>{});require('./register.js');",
-  ]) {
+  const reject = (contents: string) => {
     write("tests/cart.spec.js", imports + contents);
     assert.throws(() =>
       execFileSync(
@@ -137,7 +134,21 @@ test("Playwright refuses an all-skipped inventory or tests registered in a helpe
       ),
     );
     assert.equal(existsSync(join(temp, "playwright-tests.json")), false);
-  }
+  };
+  reject("test.skip('inactive',async()=>{});test.fixme('broken',async()=>{});");
+  reject("test('valid',async()=>{});require('./register.js');");
+  await t.test("focused tests and suites would silently suppress ordinary tests", () => {
+    reject("test.only('focus',async()=>{});test('ordinary',async()=>{});");
+    reject(
+      "test('ordinary',async()=>{});test.describe.only('focus',()=>test('nested',async()=>{}));",
+    );
+  });
+  await t.test("a title cannot also select a nested suite in either declaration order", () => {
+    const standalone = "test('open',async()=>{});";
+    const nested = "test.describe('open',()=>test('item',async()=>{}));";
+    reject(standalone + nested);
+    reject(nested + standalone);
+  });
 });
 test("Playwright refuses configured shards and leaves dependency projects to the runner", (t) => {
   const { write, temp, root, env } = fixture(t);

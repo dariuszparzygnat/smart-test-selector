@@ -3,11 +3,20 @@ import { join, relative, sep } from "node:path";
 
 const posix = (file) => file.split(sep).join("/");
 
+// --test-list matches complete title components, including all descendants.
+function hasAncestor(ids, id) {
+  for (let end = id.indexOf(" › "); end !== -1; end = id.indexOf(" › ", end + 3)) {
+    if (ids.has(id.slice(0, end))) return true;
+  }
+  return false;
+}
+
 // Use the native --test-list grammar, without parsing human-facing logs.
 export default class Inventory {
   onBegin(config, suite) {
     // Applying --test-list before sharding would shard the subset again.
-    if (config.shard) return;
+    // --list keeps unfocused tests that execution drops for test.only or describe.only.
+    if (config.shard || suite._getOnlyItems?.().length !== 0) return;
     // Playwright automatically runs dependencies and teardowns when a
     // primary project is selected. They cannot satisfy the selection floor.
     const support = new Set(
@@ -54,12 +63,16 @@ export default class Inventory {
       });
   }
   onEnd(result) {
-    if (
-      result.status !== "passed" ||
-      !this.rows?.length ||
-      new Set(this.rows.map((t) => t.id)).size !== this.rows.length
-    )
-      return { status: "failed" };
+    if (result.status !== "passed" || !this.rows?.length) return { status: "failed" };
+    const ids = new Set(this.rows.map((t) => t.id));
+    if (ids.size !== this.rows.length) return { status: "failed" };
+    // An entry without a project name applies to every project.
+    for (const id of ids) {
+      if (hasAncestor(ids, id)) return { status: "failed" };
+      const unscoped = id.replace(/^\[[^\]]+\] › /, "");
+      if (id !== unscoped && (ids.has(unscoped) || hasAncestor(ids, unscoped)))
+        return { status: "failed" };
+    }
     writeFileSync(
       join(process.env.RUNNER_TEMP, "playwright-tests.json"),
       JSON.stringify(this.rows),

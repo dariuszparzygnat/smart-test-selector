@@ -18,26 +18,26 @@ import { childEnvironment } from "../src/runtime.ts";
 // Exercise the bundled Action on a synthetic PR in a fresh repository.
 // Only this verification script executes the caller's separate fixture step.
 const plans = [
-  ["js", "vitest", "[slug]/route.test.js › from helper"],
-  ["js", "jest", "cart.test.cjs › checkout cart.1"],
-  ["js", "e2e", "tests/cart.e2e.ts › adds items [first] / adds items [second]"],
-  ["js", "playwright", "cart.spec.js › adds > 0"],
-  ["python", "pytest", "test_cart.py::test_add[first item]"],
-  ["go", "go", "example.org/cart › TestAdd"],
-  ["junit", "junit", "probe.CartTest"],
-  ["junit", "gradle", "probe.CartTest"],
-  ["rust", "rust", "cart::tests::adds_items"],
-  ["dotnet", "Xunit", "Probe.CartTests.Quantity"],
-  ["dotnet", "Nunit", "Probe.CartTests.Quantity(1,2)"],
-  ["dotnet", "Mstest", "Probe.CartTests.Quantity"],
-  ["dotnet", "Mtp", "Probe.CartTests.Quantity (1)"],
+  ["js", "vitest", "[slug]/route.test.js › from helper", 4],
+  ["js", "jest", "cart.test.cjs › checkout cart.1", 2],
+  ["js", "e2e", "tests/cart.e2e.ts › adds items [first] / adds items [second]", 6],
+  ["js", "playwright", "cart.spec.js › adds > 0", 4],
+  ["python", "pytest", "test_cart.py::test_add[first item]", 2],
+  ["go", "go", "example.org/cart › TestAdd", 2],
+  ["junit", "junit", "probe.CartTest", 2],
+  ["junit", "gradle", "probe.CartTest", 2],
+  ["rust", "rust", "cart::tests::adds_items", 5],
+  ["dotnet", "Xunit", "Probe.CartTests.Quantity", 3],
+  ["dotnet", "Nunit", "Probe.CartTests.Quantity(1,2)", 4],
+  ["dotnet", "Mstest", "Probe.CartTests.Quantity", 3],
+  ["dotnet", "Mtp", "Probe.CartTests.Quantity (1)", 4],
 ] as const;
 const selected = plans.filter(
   ([group]) => !process.argv[2] || process.argv.slice(2).includes(group),
 );
 assert.ok(selected.length);
 const json = (path: string) => JSON.parse(readFileSync(path, "utf8"));
-for (const [group, runner, title] of selected) {
+for (const [group, runner, title, total] of selected) {
   const temp = realpathSync(mkdtempSync(join(tmpdir(), "selector-runners-")));
   const cwd = join(temp, "test project");
   const profile = group === "dotnet" || group === "junit" ? group : runner;
@@ -174,20 +174,7 @@ for (const [group, runner, title] of selected) {
     assert.equal(values["run-all"], "false");
     assert.equal(report.proposedIds.length, 1);
     assert.equal(report.scores[report.proposedIds[0]], 0.9, JSON.stringify(json(trace).questions));
-    assert.equal(
-      report.total,
-      runner === "vitest"
-        ? 4
-        : runner === "playwright"
-          ? 4
-          : group === "dotnet"
-            ? runner === "Mtp" || runner === "Nunit"
-              ? 4
-              : 3
-            : runner === "rust"
-              ? 5
-              : 2,
-    );
+    assert.equal(report.total, total);
     const args: string[] = json(values["runner-args-file"]);
     const results = join(temp, "results.json");
     switch (runner) {
@@ -265,6 +252,52 @@ for (const [group, runner, title] of selected) {
         rmSync(join(cwd, "vitest.config.mjs"));
         rmSync(join(cwd, "pkg"), { recursive: true, force: true });
         rmSync(join(cwd, "legacy"), { recursive: true, force: true });
+
+        // A shard of six distinct files lists three. Filtering to two of
+        // those files shards again and silently drops one selected file.
+        mkdirSync(join(cwd, "shards"));
+        for (const name of "abcdef") {
+          writeFileSync(
+            join(cwd, `shards/${name}.test.js`),
+            `import {test} from 'vitest'; test('${name}', () => {});`,
+          );
+        }
+        writeFileSync(
+          join(cwd, "vitest.config.mjs"),
+          'export default { test: { shard: "1/2", include: ["shards/*.test.js"] } };',
+        );
+        const shard = invoke({ "INPUT_MIN-TESTS": "2" });
+        const sharded = json(shard.report);
+        assert.equal(sharded.total, 3, JSON.stringify(sharded));
+        assert.equal(sharded.proposedIds.length, 2);
+        assert.equal(shard.reason, "unsafe-filter");
+        assert.equal(shard["run-all"], "true");
+        assert.equal(shard["runner-args-file"], "");
+        assert.equal(shard["selected-tests-file"], "");
+        // The shard can also drop just one of two projects for the same file.
+        const projects =
+          'projects: ["foo", "bar"].map(name => ({test:{name,include:["shards/*.test.js"]}}))';
+        writeFileSync(join(cwd, "vitest.config.mjs"), `export default {test:{${projects}}};`);
+        const both = invoke();
+        assert.equal(both.reason, "subset", JSON.stringify(json(both.report)));
+        js(
+          join(moduleDir, "vitest/vitest.mjs"),
+          "run",
+          "--reporter=json",
+          `--outputFile=${results}`,
+          ...json(both["runner-args-file"]),
+        );
+        assert.equal(json(results).numPassedTests, 2);
+        writeFileSync(
+          join(cwd, "vitest.config.mjs"),
+          `export default {test:{shard:"1/2",${projects}}};`,
+        );
+        const partial = invoke();
+        assert.equal(json(partial.report).proposedIds.length, 1);
+        assert.equal(partial.reason, "unsafe-filter");
+        assert.equal(partial["run-all"], "true");
+        rmSync(join(cwd, "vitest.config.mjs"));
+        rmSync(join(cwd, "shards"), { recursive: true, force: true });
 
         writeFileSync(
           join(cwd, "ci.test.js"),
@@ -375,9 +408,8 @@ for (const [group, runner, title] of selected) {
         break;
       }
       case "e2e": {
-        const { run } = JSON.parse(
-          js(join(moduleDir, "e2e/dist/cli/bin.js"), "run", "--reporter", "json", ...args),
-        );
+        const cli = join(moduleDir, "e2e/dist/cli/bin.js");
+        const { run } = JSON.parse(js(cli, "run", "--reporter", "json", ...args));
         assert.equal(run.summary.passed, 2);
         assert.deepEqual(
           run.results
@@ -385,6 +417,48 @@ for (const [group, runner, title] of selected) {
             .map((r: { titlePath: string[] }) => r.titlePath),
           [["adds items"], ["adds items"]],
         );
+        const file = "tests/flow.e2e.ts";
+        const question = (name: string) => `${file} › ${name} [first] / ${name} [second]`;
+        const consumer = invoke({
+          SCORES: JSON.stringify({ [question("sign in")]: 0.99, [question("checkout")]: 0.9 }),
+        });
+        const chosen = json(consumer.report);
+        assert.equal(chosen.total, 6, JSON.stringify(chosen));
+        assert.deepEqual(chosen.proposedIds, [`${file}:5`]);
+        assert.equal(chosen.scores[`${file}:2`], undefined);
+        // Only the consumer is selected. The runner adds setup for each target.
+        const { run: session } = JSON.parse(
+          js(cli, "run", "--reporter", "json", ...json(consumer["runner-args-file"])),
+        );
+        assert.equal(session.summary.passed, 4);
+        assert.deepEqual(
+          session.results
+            .filter((r: { selected: boolean }) => r.selected)
+            .map((r: { targetId: string; kind: string }) => [r.targetId, r.kind])
+            .sort(),
+          [
+            ["first", "setup"],
+            ["first", "test"],
+            ["second", "setup"],
+            ["second", "test"],
+          ],
+        );
+        const group = invoke({ SCORES: JSON.stringify({ [question("sequence › middle")]: 0.9 }) });
+        const included = json(group.report);
+        assert.equal(included.reason, "subset");
+        assert.deepEqual(included.proposedIds.toSorted(), [`${file}:7`, `${file}:8`, `${file}:9`]);
+        for (const line of [7, 9])
+          assert.deepEqual(included.reasons[`${file}:${line}`], ["run-together"]);
+        const serial = JSON.parse(
+          js(cli, "run", "--reporter", "json", ...json(group["runner-args-file"])),
+        );
+        assert.equal(serial.run.summary.passed, 6);
+        writeFileSync(
+          join(cwd, file),
+          readFileSync(join(cwd, file), "utf8").replace("sign in", "log in"),
+        );
+        commitFiles(file);
+        assert.equal(expectFull({}, "unsafe-change").detail, "shared-test-source");
         break;
       }
       case "playwright": {
@@ -407,6 +481,22 @@ for (const [group, runner, title] of selected) {
           ),
         );
         assert.equal(serial.stats.expected, 2);
+        for (const code of [
+          "test.only('focused', async()=>{});",
+          "test.describe.only('focused', ()=>test('nested', async()=>{}));",
+          "test('open', async()=>{}); test.describe('open', ()=>test('item', async()=>{}));",
+        ]) {
+          writeFileSync(
+            join(cwd, "extra.spec.js"),
+            `import {test} from '@playwright/test'; ${code}`,
+          );
+          expectFull({}, "discovery-failed");
+        }
+        writeFileSync(
+          join(cwd, "extra.spec.js"),
+          "import {test} from '@playwright/test'; test('open', async()=>{}); test.describe('opening', ()=>test('item', async()=>{}));",
+        );
+        assert.equal(invoke().reason, "subset");
         break;
       }
       case "pytest": {
@@ -491,6 +581,14 @@ for (const [group, runner, title] of selected) {
         const GOENV = join(temp, "saved-go-env");
         exec("go", ["env", "-w", "GOFLAGS=-tags=integration"], { GOENV });
         expectFull({ GOENV }, "discovery-environment");
+        writeFileSync(
+          join(cwd, "startup_test.go"),
+          'package cart\nfunc init() { println("TestEnvironment") }\n',
+        );
+        expectFull(
+          { SCORES: JSON.stringify({ "example.org/cart › TestEnvironment": 0.99 }) },
+          "discovery-failed",
+        );
         break;
       }
       case "gradle":

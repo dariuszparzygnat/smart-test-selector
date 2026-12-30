@@ -23212,11 +23212,21 @@ function source(ctx, file) {
   if (!validPath(path) || !validPath(local)) invalid();
   return { path, local };
 }
-function fromLines(ctx, rows, kind) {
+function addProject(projects, file, name) {
+  const names = projects.get(file) ?? /* @__PURE__ */ new Set();
+  names.add(name === void 0 || name === "" ? "" : field(name));
+  projects.set(file, names);
+}
+function fromLines(ctx, rows, runner) {
+  const { kind } = runner;
   const groups = /* @__PURE__ */ new Map();
   for (const row of rows) {
     if (!record(row)) invalid();
     noErrors(row);
+    if (kind === "e2e" && row.kind === "setup") {
+      runner.sharedSources.add(source(ctx, row.file).path);
+      continue;
+    }
     if (kind === "e2e" && row.disposition === "skip") continue;
     const location = kind === "vitest" ? row.location : row.source;
     if (!record(location) || typeof location.line !== "number" || !Number.isSafeInteger(location.line) || location.line < 1)
@@ -23224,25 +23234,35 @@ function fromLines(ctx, rows, kind) {
     const { path, local } = source(ctx, row.file);
     if (/^[-@]|[*?{}!:]/.test(local) || kind === "e2e" && /[[\]]/.test(local)) invalid();
     let title;
+    let serial;
     if (kind === "e2e") {
-      if (row.disposition !== "run" || row.filter !== void 0 || source(ctx, location.file).path !== path || !Array.isArray(row.titlePath) || !row.titlePath.length)
+      if (row.kind !== "test" || row.disposition !== "run" || row.filter !== void 0 || source(ctx, location.file).path !== path || !Array.isArray(row.titlePath) || !row.titlePath.length)
         invalid();
+      if (row.serialId !== void 0) serial = field(row.serialId);
       title = `${row.titlePath.map(field).join(" \u203A ")} [${field(row.target)}]`;
     } else {
+      addProject(runner.projects, local, row.projectName);
       title = field(
         typeof row.name === "string" ? row.name.replace(/[\p{Cc}\u2028\u2029]+/gu, " ") : row.name
       );
     }
     const id = `${local}:${location.line}`;
-    const group = groups.get(id) ?? { id, names: /* @__PURE__ */ new Set(), sourcePath: path };
-    group.names.add(title);
-    groups.set(id, group);
+    const line = groups.get(id) ?? {
+      id,
+      names: /* @__PURE__ */ new Set(),
+      sourcePath: path,
+      group: serial
+    };
+    if (line.group !== serial) invalid();
+    line.names.add(title);
+    groups.set(id, line);
   }
   return normalize(
     JSON.stringify(
-      [...groups.values()].map(({ id, names, sourcePath }) => ({
+      [...groups.values()].map(({ id, names, sourcePath, group }) => ({
         id,
         sourcePath,
+        group,
         name: `${sourcePath} \u203A ${[...names].sort().join(" / ")}`
       }))
     )
@@ -23266,6 +23286,8 @@ var vitest = {
     );
     const rows = JSON.parse(await readBounded(path, maxInventory, [ctx.dir]));
     if (!Array.isArray(rows)) invalid();
+    const projects = /* @__PURE__ */ new Map();
+    const tests = fromLines(ctx, rows, { kind: "vitest", projects });
     const listVitestFiles = async (filters) => {
       if (!/--(?:filesOnly|files-only)\b/.test(options)) invalid();
       const output = join5(ctx.dir, "vitest-files.json");
@@ -23276,13 +23298,20 @@ var vitest = {
       );
       const files = JSON.parse(await readBounded(output, maxInventory, [ctx.dir]));
       if (!Array.isArray(files)) invalid();
-      return files.map((row) => {
+      const matched = /* @__PURE__ */ new Map();
+      for (const row of files) {
         if (!record(row)) invalid();
         noErrors(row);
-        return source(ctx, row.file).local;
-      });
+        addProject(matched, source(ctx, row.file).local, row.projectName);
+      }
+      for (const [file, names] of matched) {
+        const expected = projects.get(file);
+        if (!expected || expected.size !== names.size || [...names].some((name) => !expected.has(name)))
+          invalid();
+      }
+      return [...matched.keys()];
     };
-    return { kind: "vitest", tests: fromLines(ctx, rows, "vitest"), listVitestFiles };
+    return { kind: "vitest", tests, listVitestFiles };
   }
 };
 var e2e = {
@@ -23298,7 +23327,9 @@ var e2e = {
     );
     if (!record(data) || !Array.isArray(data.pairs)) invalid();
     noErrors(data);
-    return { kind: "e2e", tests: fromLines(ctx, data.pairs, "e2e") };
+    const sharedSources = /* @__PURE__ */ new Set();
+    const tests = fromLines(ctx, data.pairs, { kind: "e2e", sharedSources });
+    return { kind: "e2e", tests, sharedSources };
   }
 };
 var jest = {
@@ -23385,14 +23416,16 @@ var playwright = {
 
 // src/adapters/go.ts
 var goName = new RegExp("^(Test|Example|Fuzz)(?!\\p{Ll})[\\p{L}\\p{N}_]*$", "u");
-function goInventory(raw) {
+function listing(raw) {
   const pending = /* @__PURE__ */ new Set();
+  const packages = /* @__PURE__ */ new Set();
   const groups = /* @__PURE__ */ new Map();
   for (const line of raw.trimEnd().split(/\r?\n/)) {
     const event2 = JSON.parse(line);
     if (!record(event2) || event2.Test !== void 0) invalid();
     const pkg = field(event2.Package);
-    if (event2.Action === "start" && !pending.has(pkg)) {
+    if (event2.Action === "start" && !packages.has(pkg)) {
+      packages.add(pkg);
       pending.add(pkg);
       continue;
     }
@@ -23406,11 +23439,19 @@ function goInventory(raw) {
     const name = event2.Output.replace(/\r?\n$/, "");
     if (/^(?:=== RUN|--- (?:PASS|FAIL|SKIP)|RUN)\s/.test(name)) invalid();
     if (!goName.test(name)) continue;
-    const packages = groups.get(name) ?? /* @__PURE__ */ new Set();
-    packages.add(pkg);
-    groups.set(name, packages);
+    const sources = groups.get(name) ?? /* @__PURE__ */ new Set();
+    if (sources.has(pkg)) invalid();
+    sources.add(pkg);
+    groups.set(name, sources);
   }
   if (pending.size) invalid();
+  return { packages, groups };
+}
+function goInventory(raw, noMatch) {
+  const { packages, groups } = listing(raw);
+  const baseline = listing(noMatch);
+  if (baseline.groups.size || baseline.packages.size !== packages.size || [...packages].some((pkg) => !baseline.packages.has(pkg)))
+    invalid();
   return normalize(
     JSON.stringify(
       [...groups].map(([id, pkgs]) => ({ id, name: `${[...pkgs].sort().join(", ")} \u203A ${id}` }))
@@ -23421,8 +23462,9 @@ var go = {
   id: "go",
   detect: ({ files }) => files.includes("go.mod"),
   async list({ run: run2, cwd }) {
-    const raw = await run2("go", ["test", "-json", "-list", "^(Test|Fuzz|Example)", "./..."], cwd);
-    return { kind: "go", tests: goInventory(raw) };
+    const list = (pattern) => run2("go", ["test", "-json", "-list", pattern, "./..."], cwd);
+    const raw = await list("^(Test|Fuzz|Example)");
+    return { kind: "go", tests: goInventory(raw, await list("^$")) };
   }
 };
 
@@ -30349,15 +30391,17 @@ async function checkVitestFiles(ids, { tests, listVitestFiles }) {
     const path = file(test.id);
     if (!selected.has(path)) others.add(path);
   }
+  if (listVitestFiles) {
+    const matched = new Set(await listVitestFiles(ids));
+    if (matched.size !== selected.size || [...selected].some((path) => !matched.has(path)))
+      throw new Error("Ambiguous Vitest filter");
+    return;
+  }
   const filenames = [...others].join("\n").toLocaleLowerCase();
   const collision = [...selected].some(
     (path) => filenames.includes(path.slice(path.lastIndexOf("/") + 1).toLocaleLowerCase())
   );
-  if (!collision) return;
-  if (!listVitestFiles) throw new Error("Ambiguous Vitest filter");
-  const matched = new Set(await listVitestFiles(ids));
-  if (matched.size !== selected.size || [...selected].some((path) => !matched.has(path)))
-    throw new Error("Ambiguous Vitest filter");
+  if (collision) throw new Error("Ambiguous Vitest filter");
 }
 function filterArgs(kind, ids, selectedFile) {
   if (["e2e", "vitest"].includes(kind) && ids.some(
@@ -30550,6 +30594,8 @@ async function select(config2, key, deps = { run, now: Date.now, env: process.en
     data.unmatchedAlways = always.unmatched;
     if (config2.min >= tests.length) return finish("minimum-covers-all");
     failure = "unsafe-change";
+    if (changed.some(({ paths }) => paths.some((path) => inv.sharedSources?.has(path))))
+      throw new UnsafeChange("shared-test-source");
     const { mandatory, production } = evidence(changed, tests, config2.testPaths);
     const must = required(tests, mandatory, config2, always.ids);
     if (must.size === tests.length) return finish("mandatory-all");

@@ -126,6 +126,8 @@ export async function select(
     data.unmatchedAlways = always.unmatched;
     if (config.min >= tests.length) return finish("minimum-covers-all");
     failure = "unsafe-change";
+    if (changed.some(({ paths }) => paths.some((path) => inv.sharedSources?.has(path))))
+      throw new UnsafeChange("shared-test-source");
     const { mandatory, production } = evidence(changed, tests, config.testPaths);
     const must = required(tests, mandatory, config, always.ids);
     if (must.size === tests.length) return finish("mandatory-all");

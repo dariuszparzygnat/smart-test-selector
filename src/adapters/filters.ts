@@ -17,18 +17,21 @@ export async function checkVitestFiles(ids: string[], { tests, listVitestFiles }
     const path = file(test.id);
     if (!selected.has(path)) others.add(path);
   }
-  // test.dir can strip every parent of a filter, even when includes reach
-  // sibling directories. Ask the configured CLI what actually matches if
-  // another path contains the basename. A supplied inventory cannot do so.
+  // Sharding can remove a selected file even when every basename is unique.
+  // Verify the exact set with the project's configuration for every subset.
+  if (listVitestFiles) {
+    const matched = new Set(await listVitestFiles(ids));
+    if (matched.size !== selected.size || [...selected].some((path) => !matched.has(path)))
+      throw new Error("Ambiguous Vitest filter");
+    return;
+  }
+  // A supplied inventory must not launch project code. Guard against
+  // collisions even when test.dir strips every parent of the filter.
   const filenames = [...others].join("\n").toLocaleLowerCase();
   const collision = [...selected].some((path) =>
     filenames.includes(path.slice(path.lastIndexOf("/") + 1).toLocaleLowerCase()),
   );
-  if (!collision) return;
-  if (!listVitestFiles) throw new Error("Ambiguous Vitest filter");
-  const matched = new Set(await listVitestFiles(ids));
-  if (matched.size !== selected.size || [...selected].some((path) => !matched.has(path)))
-    throw new Error("Ambiguous Vitest filter");
+  if (collision) throw new Error("Ambiguous Vitest filter");
 }
 
 // Only data for the caller's existing command. Never emit a program name or shell text.

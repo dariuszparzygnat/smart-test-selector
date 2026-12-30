@@ -229,7 +229,7 @@ test("discovery settings cannot forward arbitrary environment names", () => {
   assert.equal(env.NODE_ENV, undefined);
   assert.equal(env.GITHUB_TOKEN, undefined);
 });
-test("Go groups names across packages and rejects partial listing or runner output", () => {
+test("Go groups names across packages and rejects partial listing or runner output", async (t) => {
   const listing = (pkg: string) =>
     ["start", "output", "pass"]
       .map((Action) =>
@@ -241,15 +241,26 @@ test("Go groups names across packages and rejects partial listing or runner outp
       )
       .join("\n");
   const output = `${listing("b")}\n${listing("a")}`;
-  assert.equal(goInventory(output)[0]?.name, "a, b › TestAdd");
+  const baseline = output.replaceAll("TestAdd", "initializing storage");
+  const parse = (raw: string) => goInventory(raw, baseline);
+  assert.equal(parse(output)[0]?.name, "a, b › TestAdd");
   const info = (Output: string) =>
     output.replace(/\n/, `\n${JSON.stringify({ Action: "output", Package: "b", Output })}\n`);
-  assert.deepEqual(goInventory(info("initializing storage\n")), goInventory(output));
-  assert.deepEqual(goInventory(info("Testing\n")), goInventory(output));
-  assert.throws(() => goInventory(info("partial")));
-  assert.throws(() => goInventory(info("init\nTestHidden\n")));
-  assert.throws(() => goInventory(output.slice(0, output.lastIndexOf("\n"))));
-  assert.throws(() => goInventory(output.replace("TestAdd", "RUN TestAdd")));
+  assert.deepEqual(parse(info("initializing storage\n")), parse(output));
+  assert.deepEqual(parse(info("Testing\n")), parse(output));
+  assert.throws(() => parse(info("partial")));
+  assert.throws(() => parse(info("init\nTestHidden\n")));
+  assert.throws(() => parse(output.slice(0, output.lastIndexOf("\n"))));
+  assert.throws(() => parse(output.replace("TestAdd", "RUN TestAdd")));
+  await t.test("startup output cannot supply a runnable Go test", () => {
+    assert.throws(() => parse(info("TestAdd\n")));
+    assert.throws(() => goInventory(output, baseline.replaceAll('"b"', '"c"')));
+    for (const log of ["TestEnvironment", "FuzzConfig", "ExampleInit"]) {
+      assert.throws(() =>
+        goInventory(info(log + "\n"), baseline.replace("initializing storage", log)),
+      );
+    }
+  });
   assert.throws(() => filterArgs("go", ["TestAdd|.*"], ""));
   assert.throws(() => filterArgs("junit", ["--scan-classpath"], ""));
   assert.deepEqual(filterArgs("go", ["TestABC", "TestA"], ""), ["-run", "^(TestABC|TestA)$"]);
@@ -286,12 +297,13 @@ test("older Jest discovers files without ever trying a test execution command", 
     Unsupported,
   );
 });
-test("e2e rejects missing locations, outside files and ambiguous dispositions", async (t) => {
+test("e2e excludes setup, preserves serial groups and rejects ambiguous rows", async (t) => {
   const { root, write, temp } = fixture(t);
   write("package.json", '{"devDependencies":{"e2e":"*"}}');
   write("node_modules/e2e/package.json", '{"name":"e2e","main":"index.js"}');
   write("node_modules/e2e/index.js", "");
   const row = {
+    kind: "test",
     file: "tests/a.ts",
     source: { file: "tests/a.ts", line: 4 },
     titlePath: ["checkout"],
@@ -303,10 +315,32 @@ test("e2e rejects missing locations, outside files and ambiguous dispositions", 
       assert.deepEqual(args.slice(1), ["list", "--reporter", "json"]);
       return JSON.stringify({ pairs: entries });
     });
-  const inv = await listed([row, { ...row, target: "desktop" }]);
-  assert.equal(inv.tests.length, 1);
-  assert.equal(inv.tests[0]?.id, "tests/a.ts:4");
+  await t.test("session setup cannot satisfy the selection floor", async () => {
+    const setup = {
+      ...row,
+      kind: "setup",
+      titlePath: ["login"],
+      source: { ...row.source, line: 2 },
+    };
+    await assert.rejects(listed([setup]));
+    const inv = await listed([setup, row, { ...row, target: "desktop" }]);
+    assert.equal(inv.tests.length, 1);
+    assert.equal(inv.tests[0]?.id, "tests/a.ts:4");
+    assert.ok(inv.sharedSources?.has("tests/a.ts"));
+  });
+  await t.test("serial groups span lines and reject conflicting membership", async () => {
+    const step = { ...row, serialId: "serial::tests/a.ts::sequence" };
+    const serial = await listed([step, { ...step, source: { ...row.source, line: 5 } }]);
+    assert.deepEqual(
+      serial.tests.map((test) => test.group),
+      [step.serialId, step.serialId],
+    );
+    await assert.rejects(listed([step, { ...step, serialId: "other" }]));
+  });
   for (const bad of [
+    { kind: "unknown" },
+    { serialId: "" },
+    { serialId: "sequence" },
     { source: null },
     { file: "../outside.ts" },
     { disposition: "unknown" },
@@ -662,7 +696,7 @@ test("MTP removes known skipped methods and classes, and refuses an ambiguous sk
   assert.throws(() => parseMtp(payload, ".", new Set(["Probe.Cart.Missing"])));
 });
 
-test("Vitest guards substring collisions in the checkout and under custom test directories", async () => {
+test("Vitest verifies file filters in the checkout and under custom test directories", async (t) => {
   const check = (
     selected: string[],
     rest: string[],
@@ -690,9 +724,18 @@ test("Vitest guards substring collisions in the checkout and under custom test d
     );
     await check([collision], [file], async () => [nested]);
   }
-  await check(["cart.test.ts:4"], ["cart.test.ts:8", "product.test.ts:1"], async () =>
-    assert.fail("Unambiguous selectors do not need another CLI call"),
-  );
+  await check(["cart.test.ts:4"], ["cart.test.ts:8", "product.test.ts:1"]);
+  await t.test("sharding must preserve every selected file even with distinct names", async () => {
+    const distinct = ["cart.test.ts:4", "product.test.ts:1"];
+    await assert.rejects(
+      check(distinct, ["user.test.ts:2"], async () => ["cart.test.ts"]),
+      /Ambiguous Vitest/,
+    );
+    await check(distinct, ["user.test.ts:2"], async (args) => {
+      assert.deepEqual(args, distinct);
+      return ["product.test.ts", "cart.test.ts"];
+    });
+  });
   await check(["[slug]/cart.test.ts:4"], ["admin/cart.test.ts:1"], async (args) => {
     assert.deepEqual(args, ["[slug]/cart.test.ts:4"]);
     return ["[slug]/cart.test.ts"];

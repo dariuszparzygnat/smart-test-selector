@@ -4,14 +4,16 @@ import type { Adapter } from "./types.ts";
 
 export const goName = /^(Test|Example|Fuzz)(?!\p{Ll})[\p{L}\p{N}_]*$/u;
 
-export function goInventory(raw: string) {
+function listing(raw: string) {
   const pending = new Set<string>();
+  const packages = new Set<string>();
   const groups = new Map<string, Set<string>>();
   for (const line of raw.trimEnd().split(/\r?\n/)) {
     const event: unknown = JSON.parse(line);
     if (!record(event) || event.Test !== undefined) invalid();
     const pkg = field(event.Package);
-    if (event.Action === "start" && !pending.has(pkg)) {
+    if (event.Action === "start" && !packages.has(pkg)) {
+      packages.add(pkg);
       pending.add(pkg);
       continue;
     }
@@ -27,11 +29,26 @@ export function goInventory(raw: string) {
     const name = event.Output.replace(/\r?\n$/, "");
     if (/^(?:=== RUN|--- (?:PASS|FAIL|SKIP)|RUN)\s/.test(name)) invalid();
     if (!goName.test(name)) continue;
-    const packages = groups.get(name) ?? new Set<string>();
-    packages.add(pkg);
-    groups.set(name, packages);
+    const sources = groups.get(name) ?? new Set<string>();
+    if (sources.has(pkg)) invalid();
+    sources.add(pkg);
+    groups.set(name, sources);
   }
   if (pending.size) invalid();
+  return { packages, groups };
+}
+export function goInventory(raw: string, noMatch: string) {
+  const { packages, groups } = listing(raw);
+  // init and TestMain can print exactly the same JSON output events as
+  // test names. A no-match listing must be free of those names in every
+  // package. Subtracting them could also remove a genuine test.
+  const baseline = listing(noMatch);
+  if (
+    baseline.groups.size ||
+    baseline.packages.size !== packages.size ||
+    [...packages].some((pkg) => !baseline.packages.has(pkg))
+  )
+    invalid();
   // -run applies to every package. Keep identical names in a single group.
   return normalize(
     JSON.stringify(
@@ -43,7 +60,8 @@ export const go: Adapter = {
   id: "go",
   detect: ({ files }) => files.includes("go.mod"),
   async list({ run, cwd }) {
-    const raw = await run("go", ["test", "-json", "-list", "^(Test|Fuzz|Example)", "./..."], cwd);
-    return { kind: "go", tests: goInventory(raw) };
+    const list = (pattern: string) => run("go", ["test", "-json", "-list", pattern, "./..."], cwd);
+    const raw = await list("^(Test|Fuzz|Example)");
+    return { kind: "go", tests: goInventory(raw, await list("^$")) };
   },
 };

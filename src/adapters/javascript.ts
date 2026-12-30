@@ -39,11 +39,33 @@ function source(ctx: Context, file: unknown) {
   if (!validPath(path) || !validPath(local)) invalid();
   return { path, local };
 }
-function fromLines(ctx: Context, rows: unknown[], kind: "vitest" | "e2e") {
-  const groups = new Map<string, { id: string; names: Set<string>; sourcePath: string }>();
+type Projects = Map<string, Set<string>>;
+function addProject(projects: Projects, file: string, name: unknown) {
+  const names = projects.get(file) ?? new Set<string>();
+  names.add(name === undefined || name === "" ? "" : field(name));
+  projects.set(file, names);
+}
+function fromLines(
+  ctx: Context,
+  rows: unknown[],
+  runner: { kind: "vitest"; projects: Projects } | { kind: "e2e"; sharedSources: Set<string> },
+) {
+  const { kind } = runner;
+  const groups = new Map<
+    string,
+    { id: string; names: Set<string>; sourcePath: string; group?: string }
+  >();
   for (const row of rows) {
     if (!record(row)) invalid();
     noErrors(row);
+    // The runner adds session setup to its consumers. Setup on its own
+    // cannot satisfy a test selection or count towards min-tests.
+    if (kind === "e2e" && row.kind === "setup") {
+      // Consumers can be declared in other files, even when this file
+      // also has ordinary tests with exact line mappings.
+      runner.sharedSources.add(source(ctx, row.file).path);
+      continue;
+    }
     if (kind === "e2e" && row.disposition === "skip") continue;
     const location = kind === "vitest" ? row.location : row.source;
     if (
@@ -56,8 +78,10 @@ function fromLines(ctx: Context, rows: unknown[], kind: "vitest" | "e2e") {
     const { path, local } = source(ctx, row.file);
     if (/^[-@]|[*?{}!:]/.test(local) || (kind === "e2e" && /[[\]]/.test(local))) invalid();
     let title: string;
+    let serial: string | undefined;
     if (kind === "e2e") {
       if (
+        row.kind !== "test" ||
         row.disposition !== "run" ||
         row.filter !== undefined ||
         source(ctx, location.file).path !== path ||
@@ -65,23 +89,33 @@ function fromLines(ctx: Context, rows: unknown[], kind: "vitest" | "e2e") {
         !row.titlePath.length
       )
         invalid();
+      if (row.serialId !== undefined) serial = field(row.serialId);
       title = `${row.titlePath.map(field).join(" › ")} [${field(row.target)}]`;
     } else {
+      addProject(runner.projects, local, row.projectName);
       // Only the display title is normalized. File and line remain exact.
       title = field(
         typeof row.name === "string" ? row.name.replace(/[\p{Cc}\u2028\u2029]+/gu, " ") : row.name,
       );
     }
     const id = `${local}:${location.line}`;
-    const group = groups.get(id) ?? { id, names: new Set<string>(), sourcePath: path };
-    group.names.add(title);
-    groups.set(id, group);
+    const line = groups.get(id) ?? {
+      id,
+      names: new Set<string>(),
+      sourcePath: path,
+      group: serial,
+    };
+    // One file:line filter cannot express conflicting serial memberships.
+    if (line.group !== serial) invalid();
+    line.names.add(title);
+    groups.set(id, line);
   }
   return normalize(
     JSON.stringify(
-      [...groups.values()].map(({ id, names, sourcePath }) => ({
+      [...groups.values()].map(({ id, names, sourcePath, group }) => ({
         id,
         sourcePath,
+        group,
         name: `${sourcePath} › ${[...names].sort().join(" / ")}`,
       })),
     ),
@@ -106,6 +140,8 @@ export const vitest: Adapter = {
     );
     const rows: unknown = JSON.parse(await readBounded(path, maxInventory, [ctx.dir]));
     if (!Array.isArray(rows)) invalid();
+    const projects: Projects = new Map();
+    const tests = fromLines(ctx, rows, { kind: "vitest", projects });
     const listVitestFiles = async (filters: string[]) => {
       if (!/--(?:filesOnly|files-only)\b/.test(options)) invalid();
       const output = join(ctx.dir, "vitest-files.json");
@@ -116,13 +152,26 @@ export const vitest: Adapter = {
       );
       const files: unknown = JSON.parse(await readBounded(output, maxInventory, [ctx.dir]));
       if (!Array.isArray(files)) invalid();
-      return files.map((row) => {
+      const matched: Projects = new Map();
+      for (const row of files) {
         if (!record(row)) invalid();
         noErrors(row);
-        return source(ctx, row.file).local;
-      });
+        addProject(matched, source(ctx, row.file).local, row.projectName);
+      }
+      // The same path may run under several projects. A second sharding
+      // pass can drop one project while the set of paths stays unchanged.
+      for (const [file, names] of matched) {
+        const expected = projects.get(file);
+        if (
+          !expected ||
+          expected.size !== names.size ||
+          [...names].some((name) => !expected.has(name))
+        )
+          invalid();
+      }
+      return [...matched.keys()];
     };
-    return { kind: "vitest", tests: fromLines(ctx, rows, "vitest"), listVitestFiles };
+    return { kind: "vitest", tests, listVitestFiles };
   },
 };
 export const e2e: Adapter = {
@@ -138,7 +187,9 @@ export const e2e: Adapter = {
     );
     if (!record(data) || !Array.isArray(data.pairs)) invalid();
     noErrors(data);
-    return { kind: "e2e", tests: fromLines(ctx, data.pairs, "e2e") };
+    const sharedSources = new Set<string>();
+    const tests = fromLines(ctx, data.pairs, { kind: "e2e", sharedSources });
+    return { kind: "e2e", tests, sharedSources };
   },
 };
 export const jest: Adapter = {

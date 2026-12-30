@@ -22,6 +22,7 @@ export type Inventory = {
   tests: TestCase[];
   kind: FilterKind;
   pytestConfig?: string;
+  sharedSources?: ReadonlySet<string>;
   listVitestFiles?: (filters: string[]) => Promise<string[]>;
 };
 export interface Adapter {
