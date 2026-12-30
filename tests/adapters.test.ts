@@ -347,6 +347,29 @@ test("e2e excludes setup, preserves serial groups and rejects ambiguous rows", a
     );
     await assert.rejects(listed([step, { ...step, serialId: "other" }]));
   });
+  await t.test(
+    "a nested e2e invocation resolves setup and tests from the nearest config",
+    async () => {
+      write("e2e.config.ts", "");
+      write("web/e2e.config.mjs", "");
+      write("web/tests/a.ts", "");
+      const inv = await inventory(
+        config({ framework: "e2e", "working-directory": "web/tests" }),
+        root,
+        temp,
+        temp,
+        async (_node, _args, cwd) => {
+          assert.equal(cwd, join(root, "web/tests"));
+          return JSON.stringify({
+            pairs: [{ ...row, kind: "setup", source: { file: "sessions.ts", line: 2 } }, row],
+          });
+        },
+      );
+      assert.equal(inv.tests[0]?.id, "tests/a.ts:4");
+      assert.equal(inv.tests[0]?.sourcePath, "web/tests/a.ts");
+      assert.deepEqual(inv.sharedSources, new Set(["web/tests/a.ts", "web/sessions.ts"]));
+    },
+  );
   for (const bad of [
     { kind: "unknown" },
     { serialId: "" },
@@ -710,12 +733,12 @@ test("Vitest verifies file filters in the checkout and under custom test directo
   const check = (
     selected: string[],
     rest: string[],
-    listVitestFiles?: Inventory["listVitestFiles"],
+    listVitestLocations?: Inventory["listVitestLocations"],
   ) =>
     checkVitestFiles(selected, {
       kind: "vitest",
       tests: normalize(JSON.stringify([...selected, ...rest])),
-      listVitestFiles,
+      listVitestLocations,
     });
   for (const [file, collision] of [
     ["cart.test.ts:4", "legacy/cart.test.ts:2"],
@@ -726,37 +749,70 @@ test("Vitest verifies file filters in the checkout and under custom test directo
     ["pkg/cart.test.ts:4", "legacy/cart.test.ts:2"],
   ] as const) {
     await assert.rejects(check([file], [collision]), /Ambiguous Vitest/);
-    const nested = collision.slice(0, collision.indexOf(":"));
-    const actual = [file.slice(0, file.indexOf(":")), nested];
     await assert.rejects(
-      check([file], [collision], async () => actual),
+      check([file], [collision], async () => [file, collision]),
       /Ambiguous Vitest/,
     );
-    await check([collision], [file], async () => [nested]);
+    await check([collision], [file], async () => [collision]);
   }
   await check(["cart.test.ts:4"], ["cart.test.ts:8", "product.test.ts:1"]);
   await t.test("sharding must preserve every selected file even with distinct names", async () => {
     const distinct = ["cart.test.ts:4", "product.test.ts:1"];
     await assert.rejects(
-      check(distinct, ["user.test.ts:2"], async () => ["cart.test.ts"]),
+      check(distinct, ["user.test.ts:2"], async () => ["cart.test.ts:4"]),
       /Ambiguous Vitest/,
     );
     await check(distinct, ["user.test.ts:2"], async (args) => {
       assert.deepEqual(args, distinct);
-      return ["product.test.ts", "cart.test.ts"];
+      return ["product.test.ts:1", "cart.test.ts:4"];
     });
   });
   await check(["[slug]/cart.test.ts:4"], ["admin/cart.test.ts:1"], async (args) => {
     assert.deepEqual(args, ["[slug]/cart.test.ts:4"]);
-    return ["[slug]/cart.test.ts"];
+    return ["[slug]/cart.test.ts:4"];
   });
-  for (const mismatch of [[], ["wrong.test.ts"]]) {
+  for (const mismatch of [[], ["wrong.test.ts:4"], ["pkg/cart.test.ts:5"]]) {
     await assert.rejects(
       check(["pkg/cart.test.ts:4"], ["legacy/cart.test.ts:2"], async () => mismatch),
       /Ambiguous Vitest/,
     );
   }
   await assert.rejects(check(["cart.test.ts:4"], ["../other.test.ts:1"]));
+});
+test("Vitest refuses extra tasks and project-specific lines in a shared file", async (t) => {
+  const { root, write, temp } = fixture(t);
+  write("package.json", '{"devDependencies":{"vitest":"*"}}');
+  write("node_modules/vitest/package.json", '{"name":"vitest"}');
+  const file = "shared.test.ts";
+  const task = (projectName: string, line: number, name: string) => ({
+    file,
+    projectName,
+    location: { line },
+    name,
+  });
+  const common = [task("foo", 2, "common"), task("bar", 2, "common")];
+  const onlyFoo = task("foo", 3, "foo only");
+  let filtered = common;
+  const inv = await inventory(config(), root, temp, temp, async (_node, args) => {
+    if (args.includes("--help"))
+      return args.includes("list") ? "--includeTaskLocation --staticParse" : "  list [filters]";
+    const output = args.find((arg) => arg.startsWith("--json="))?.slice(7);
+    assert.ok(output);
+    assert.ok(args.includes("--includeTaskLocation") && args.includes("--no-static-parse"));
+    const rows = args.some((arg) => arg.startsWith(`${file}:`)) ? filtered : [...common, onlyFoo];
+    writeFileSync(output, JSON.stringify(rows));
+    return "";
+  });
+  const check = (line: number) => checkVitestFiles([`${file}:${line}`], inv);
+  await check(2);
+  filtered = [onlyFoo];
+  await assert.rejects(check(3));
+  filtered = [...common, onlyFoo];
+  await assert.rejects(check(2));
+  filtered = [task("foo", 2, "common"), task("foo", 2, "common")];
+  await assert.rejects(check(2));
+  filtered = [task("foo", 2, "different"), task("bar", 2, "common")];
+  await assert.rejects(check(2));
 });
 test("Vitest file verification shares the command budget without charging provider latency", async (t) => {
   const { write, commit, env } = fixture(t);
@@ -781,16 +837,17 @@ test("Vitest file verification shares the command budget without charging provid
         budgets.push(timeout);
         time += 100;
         if (args.includes("--help"))
-          return args.includes("list") ? "--includeTaskLocation --filesOnly" : "  list [filters]";
+          return args.includes("list") ? "--includeTaskLocation" : "  list [filters]";
         const output = args.find((arg) => arg.startsWith("--json="))?.slice(7);
         assert.ok(output);
-        const rows = args.includes("--filesOnly")
-          ? [{ file: selected }]
-          : [selected, "legacy/cart.test.js"].map((file) => ({
-              file,
-              name: "cart",
-              location: { line: 3 },
-            }));
+        const files = args.includes(`${selected}:3`)
+          ? [selected]
+          : [selected, "legacy/cart.test.js"];
+        const rows = files.map((file) => ({
+          file,
+          name: "cart",
+          location: { line: 3 },
+        }));
         writeFileSync(output, JSON.stringify(rows));
         return "";
       },

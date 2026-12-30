@@ -5,8 +5,8 @@ import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { parse } from "yaml";
 import { parseInputs } from "../src/config.ts";
-import { normalize } from "../src/discovery.ts";
-import { fixture } from "./helpers.ts";
+import { inventory as discoverInventory, normalize } from "../src/discovery.ts";
+import { config, fixture } from "./helpers.ts";
 
 const yaml = (file: string) => parse(readFileSync(file, "utf8"));
 test("action contract matches the runtime defaults and consumer workflows", () => {
@@ -150,7 +150,7 @@ test("Playwright refuses unsafe test lists", async (t) => {
     reject(nested + standalone);
   });
 });
-test("Playwright refuses configured shards and leaves dependency projects to the runner", (t) => {
+test("Playwright refuses configured shards and leaves dependency projects to the runner", async (t) => {
   const { write, temp, root, env } = fixture(t);
   const pkg = resolve("node_modules/@playwright/test");
   const reporter = "--reporter=" + resolve("dist/playwright-inventory.mjs");
@@ -162,12 +162,11 @@ test("Playwright refuses configured shards and leaves dependency projects to the
       stdio: "pipe",
     });
   const inventory = join(temp, "playwright-tests.json");
-  for (const name of ["prepare", "clean", "cart", "other"]) {
-    write(
-      name + ".spec.js",
-      "const {test}=require(" + JSON.stringify(pkg) + ");test('" + name + "',async()=>{});",
-    );
-  }
+  const registration = (name: string) =>
+    `const {test}=require(${JSON.stringify(pkg)});test('${name}',async()=>{});`;
+  for (const name of ["clean", "cart", "other"]) write(`${name}.spec.js`, registration(name));
+  write("auth.js", registration("authenticate"));
+  write("prepare.spec.js", `${registration("prepare")}require("./auth.js");`);
   write("playwright.config.js", "module.exports = { shard: {current: 1, total: 2} };");
   assert.throws(() => list(reporter));
   assert.equal(existsSync(inventory), false);
@@ -180,7 +179,24 @@ test("Playwright refuses configured shards and leaves dependency projects to the
   ] };`,
   );
   list(reporter);
-  const ids = normalize(readFileSync(inventory, "utf8")).map((test) => test.id);
+  const load = (directory: string) =>
+    discoverInventory(
+      config({ "tests-file": inventory, "working-directory": directory }),
+      root,
+      temp,
+      temp,
+      async () => assert.fail("file inventory must stay offline"),
+    );
+  const exported = await load(".");
+  await t.test("exported Playwright support specs and their helpers stay protected", async () => {
+    assert.deepEqual(
+      exported.sharedSources,
+      new Set(["prepare.spec.js", "auth.js", "clean.spec.js"]),
+    );
+    write("nested/marker.js", "");
+    await assert.rejects(load("nested"), /Invalid or incomplete inventory/);
+  });
+  const ids = exported.tests.map((test) => test.id);
   assert.deepEqual(ids, ["[web] › cart.spec.js › cart", "[web] › other.spec.js › other"]);
   const selected = join(temp, "selected.txt");
   writeFileSync(selected, ids[0] + "\n");

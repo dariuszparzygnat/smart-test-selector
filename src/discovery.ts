@@ -10,6 +10,7 @@ import {
   workingDir,
 } from "./runtime.ts";
 import { adapterFor } from "./adapters/index.ts";
+import { playwrightExport } from "./adapters/javascript.ts";
 import { checkPytestRoots } from "./adapters/pytest.ts";
 import { type Inventory, posixRelative, Unsupported } from "./adapters/types.ts";
 import { invalid, normalize, validPath } from "./inventory.ts";
@@ -88,11 +89,13 @@ export async function inventory(
   if (config.file) {
     const path = resolve(cwd, config.file);
     if (!isAbsolute(config.file) && !inside(root, path)) invalid();
-    const tests = normalize(
-      await readBounded(path, maxInventory, isAbsolute(config.file) ? [temp] : [root]),
-      false,
-      config.framework === "pytest" ? "collection" : "id",
-    );
+    const raw = await readBounded(path, maxInventory, isAbsolute(config.file) ? [temp] : [root]);
+    const exported = playwrightExport(raw, root, cwd);
+    if (exported) {
+      if (!["auto", "custom", "playwright"].includes(config.framework)) invalid();
+      return { kind: config.framework === "playwright" ? "playwright" : "custom", ...exported };
+    }
+    const tests = normalize(raw, false, config.framework === "pytest" ? "collection" : "id");
     if (config.framework === "pytest") checkPytestRoots(tests, cwd);
     if (config.framework === "jest") return jestInventory(config.jestInventory, tests, cwd, root);
     // A file can contain arbitrary native IDs. Only apply a known filter when explicitly requested.

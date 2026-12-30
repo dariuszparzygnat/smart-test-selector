@@ -23183,7 +23183,7 @@ var pytest = {
 
 // src/adapters/javascript.ts
 import { createRequire } from "node:module";
-import { accessSync, constants as constants4 } from "node:fs";
+import { accessSync, constants as constants4, existsSync as existsSync3 } from "node:fs";
 import { delimiter, dirname, isAbsolute as isAbsolute3, join as join5, resolve as resolve4 } from "node:path";
 function projectNode(path = process.env.PATH) {
   for (const dir of path?.split(delimiter) ?? []) {
@@ -23212,10 +23212,13 @@ function source(ctx, file) {
   if (!validPath(path) || !validPath(local)) invalid();
   return { path, local };
 }
-function addProject(projects, file, name) {
-  const names = projects.get(file) ?? /* @__PURE__ */ new Set();
-  names.add(name === void 0 || name === "" ? "" : field(name));
-  projects.set(file, names);
+function e2eRoot({ cwd, root }) {
+  for (let dir = cwd; ; dir = dirname(dir)) {
+    if (["ts", "mts", "js", "mjs"].some((ext) => existsSync3(join5(dir, `e2e.config.${ext}`))))
+      return dir;
+    if (dir === root || existsSync3(join5(dir, ".git"))) return cwd;
+    if (dirname(dir) === dir) invalid();
+  }
 }
 function fromLines(ctx, rows, runner) {
   const { kind } = runner;
@@ -23229,6 +23232,7 @@ function fromLines(ctx, rows, runner) {
       invalid();
     const { path, local } = source(ctx, row.file);
     if (/^[-@]|[*?{}!:]/.test(local) || kind === "e2e" && /[[\]]/.test(local)) invalid();
+    const id = `${local}:${location.line}`;
     let title;
     let serial;
     if (kind === "e2e") {
@@ -23243,12 +23247,15 @@ function fromLines(ctx, rows, runner) {
       if (row.serialId !== void 0) serial = field(row.serialId);
       title = `${row.titlePath.map(field).join(" \u203A ")} [${field(row.target)}]`;
     } else {
-      addProject(runner.projects, local, row.projectName);
-      title = field(
-        typeof row.name === "string" ? row.name.replace(/[\p{Cc}\u2028\u2029]+/gu, " ") : row.name
-      );
+      if (typeof row.name !== "string") invalid();
+      title = field(row.name.replace(/[\p{Cc}\u2028\u2029]+/gu, " "));
+      const project = row.projectName === void 0 || row.projectName === "" ? "" : field(row.projectName);
+      const byProject = runner.tasks.get(id) ?? /* @__PURE__ */ new Map();
+      const names = byProject.get(project) ?? [];
+      names.push(row.name);
+      byProject.set(project, names);
+      runner.tasks.set(id, byProject);
     }
-    const id = `${local}:${location.line}`;
     const line = groups.get(id) ?? {
       id,
       names: /* @__PURE__ */ new Set(),
@@ -23274,52 +23281,57 @@ var vitest = {
   id: "vitest",
   detect: detect("vitest"),
   async list(ctx) {
-    const path = join5(ctx.dir, "vitest.json");
     const bin = cli(ctx.cwd, "vitest", "vitest.mjs");
     const help = await ctx.run(projectNode(), [bin, "--help"], ctx.cwd);
     if (!/^\s*list\s/m.test(help)) throw new Unsupported();
     const options = await ctx.run(projectNode(), [bin, "list", "--help"], ctx.cwd);
     if (!/--includeTaskLocation\b/.test(options)) throw new Unsupported();
     const dynamic = /--(?:staticParse|static-parse)\b/.test(options) ? ["--no-static-parse"] : [];
-    await ctx.run(
-      projectNode(),
-      [bin, "list", ...dynamic, "--includeTaskLocation", `--json=${path}`],
-      ctx.cwd
-    );
-    const rows = JSON.parse(await readBounded(path, maxInventory, [ctx.dir]));
-    if (!Array.isArray(rows)) invalid();
-    const projects = /* @__PURE__ */ new Map();
-    const tests = fromLines(ctx, rows, { kind: "vitest", projects });
-    const listVitestFiles = async (filters) => {
-      if (!/--(?:filesOnly|files-only)\b/.test(options)) invalid();
-      const output = join5(ctx.dir, "vitest-files.json");
+    const collect = async (filters) => {
+      const output = join5(ctx.dir, filters.length ? "vitest-selected.json" : "vitest.json");
       await ctx.run(
         projectNode(),
-        [bin, "list", "--filesOnly", `--json=${output}`, ...filters],
+        [bin, "list", ...dynamic, "--includeTaskLocation", `--json=${output}`, ...filters],
         ctx.cwd
       );
-      const files = JSON.parse(await readBounded(output, maxInventory, [ctx.dir]));
-      if (!Array.isArray(files)) invalid();
-      const matched = /* @__PURE__ */ new Map();
-      for (const row of files) {
-        if (!record(row)) invalid();
-        noErrors(row);
-        addProject(matched, source(ctx, row.file).local, row.projectName);
-      }
-      for (const [file, names] of matched) {
-        const expected = projects.get(file);
-        if (!expected || expected.size !== names.size || [...names].some((name) => !expected.has(name)))
+      const rows = JSON.parse(await readBounded(output, maxInventory, [ctx.dir]));
+      if (!Array.isArray(rows)) invalid();
+      const tasks2 = /* @__PURE__ */ new Map();
+      const tests2 = fromLines(ctx, rows, { kind: "vitest", tasks: tasks2 });
+      return { tests: tests2, tasks: tasks2 };
+    };
+    const { tests, tasks } = await collect([]);
+    const projects = /* @__PURE__ */ new Map();
+    for (const [id, byProject] of tasks) {
+      const file = id.slice(0, id.lastIndexOf(":"));
+      const names = projects.get(file) ?? /* @__PURE__ */ new Set();
+      for (const name of byProject.keys()) names.add(name);
+      projects.set(file, names);
+    }
+    const listVitestLocations = async (filters) => {
+      const { tasks: matched } = await collect(filters);
+      for (const [id, actual] of matched) {
+        const file = id.slice(0, id.lastIndexOf(":"));
+        const expected = tasks.get(id);
+        if (!expected || expected.size !== projects.get(file)?.size || expected.size !== actual.size)
           invalid();
+        for (const [project, names] of expected) {
+          const found = actual.get(project);
+          if (!found || found.length !== names.length) invalid();
+          found.sort();
+          if (names.toSorted().some((name, i) => name !== found[i])) invalid();
+        }
       }
       return [...matched.keys()];
     };
-    return { kind: "vitest", tests, listVitestFiles };
+    return { kind: "vitest", tests, listVitestLocations };
   }
 };
 var e2e = {
   id: "e2e",
   detect: detect("e2e"),
   async list(ctx) {
+    const cwd = e2eRoot(ctx);
     const data = JSON.parse(
       await ctx.run(
         projectNode(),
@@ -23330,7 +23342,7 @@ var e2e = {
     if (!record(data) || !Array.isArray(data.pairs)) invalid();
     noErrors(data);
     const sharedSources = /* @__PURE__ */ new Set();
-    const tests = fromLines(ctx, data.pairs, { kind: "e2e", sharedSources });
+    const tests = fromLines({ ...ctx, cwd }, data.pairs, { kind: "e2e", sharedSources });
     return { kind: "e2e", tests, sharedSources };
   }
 };
@@ -23396,6 +23408,18 @@ var jest = {
     return { kind: "jest", tests: normalize(JSON.stringify(tests)) };
   }
 };
+function playwrightExport(raw, root, cwd) {
+  if (!raw.trimStart().startsWith("{")) return;
+  const data = JSON.parse(raw);
+  if (!record(data) || data.format !== "playwright-v1") return;
+  noErrors(data);
+  if (data.directory !== void 0 && data.directory !== posixRelative(root, cwd)) invalid();
+  if (!Array.isArray(data.tests) || !Array.isArray(data.sharedSources)) invalid();
+  const tests = normalize(JSON.stringify(data.tests));
+  for (const test of tests) test.sourcePath = source({ root, cwd }, test.sourcePath).path;
+  const sharedSources = new Set(data.sharedSources.map((file) => source({ root, cwd }, file).path));
+  return { tests, sharedSources };
+}
 var playwright = {
   id: "playwright",
   detect: detect("playwright"),
@@ -23408,9 +23432,10 @@ var playwright = {
       [bin, "test", "--list", `--reporter=${asset("playwright-inventory.mjs")}`],
       ctx.cwd
     );
-    const tests = normalize(
-      await readBounded(join5(ctx.dir, "playwright-tests.json"), maxInventory, [ctx.dir])
-    );
+    const raw = await readBounded(join5(ctx.dir, "playwright-tests.json"), maxInventory, [ctx.dir]);
+    const exported = playwrightExport(raw, ctx.root, ctx.cwd);
+    if (exported) return { kind: "playwright", ...exported };
+    const tests = normalize(raw);
     for (const test of tests) test.sourcePath = source(ctx, test.sourcePath).path;
     return { kind: "playwright", tests };
   }
@@ -23857,11 +23882,13 @@ async function inventory(config2, root, temp, dir, execute, env = process.env) {
   if (config2.file) {
     const path = resolve7(cwd, config2.file);
     if (!isAbsolute5(config2.file) && !inside(root, path)) invalid();
-    const tests = normalize(
-      await readBounded(path, maxInventory, isAbsolute5(config2.file) ? [temp] : [root]),
-      false,
-      config2.framework === "pytest" ? "collection" : "id"
-    );
+    const raw = await readBounded(path, maxInventory, isAbsolute5(config2.file) ? [temp] : [root]);
+    const exported = playwrightExport(raw, root, cwd);
+    if (exported) {
+      if (!["auto", "custom", "playwright"].includes(config2.framework)) invalid();
+      return { kind: config2.framework === "playwright" ? "playwright" : "custom", ...exported };
+    }
+    const tests = normalize(raw, false, config2.framework === "pytest" ? "collection" : "id");
     if (config2.framework === "pytest") checkPytestRoots(tests, cwd);
     if (config2.framework === "jest") return jestInventory(config2.jestInventory, tests, cwd, root);
     const kind = config2.framework === "auto" || config2.framework === "custom" || config2.framework === "dotnet" ? "custom" : config2.framework;
@@ -30381,23 +30408,23 @@ async function context(run2, root, rev, changed, production) {
 }
 
 // src/adapters/filters.ts
-async function checkVitestFiles(ids, { tests, listVitestFiles }) {
+async function checkVitestFiles(ids, { tests, listVitestLocations }) {
   const file = (id) => {
     const path = /^([^:]+):[1-9]\d*$/.exec(id)?.[1];
     if (!path || !validPath(path)) throw new Error("Invalid Vitest location");
     return path;
   };
+  if (listVitestLocations) {
+    const matched = new Set(await listVitestLocations(ids));
+    if (matched.size !== ids.length || ids.some((id) => !matched.has(id)))
+      throw new Error("Ambiguous Vitest filter");
+    return;
+  }
   const selected = new Set(ids.map(file));
   const others = /* @__PURE__ */ new Set();
   for (const test of tests) {
     const path = file(test.id);
     if (!selected.has(path)) others.add(path);
-  }
-  if (listVitestFiles) {
-    const matched = new Set(await listVitestFiles(ids));
-    if (matched.size !== selected.size || [...selected].some((path) => !matched.has(path)))
-      throw new Error("Ambiguous Vitest filter");
-    return;
   }
   const filenames = [...others].join("\n").toLocaleLowerCase();
   const collision = [...selected].some(

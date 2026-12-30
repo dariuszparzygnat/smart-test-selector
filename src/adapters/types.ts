@@ -23,7 +23,7 @@ export type Inventory = {
   kind: FilterKind;
   pytestConfig?: string;
   sharedSources?: ReadonlySet<string>;
-  listVitestFiles?: (filters: string[]) => Promise<string[]>;
+  listVitestLocations?: (filters: string[]) => Promise<string[]>;
 };
 export interface Adapter {
   id: string;

@@ -299,6 +299,49 @@ for (const [group, runner, title, total] of selected) {
         rmSync(join(cwd, "vitest.config.mjs"));
         rmSync(join(cwd, "shards"), { recursive: true, force: true });
 
+        // Both projects load this file. Only one registers the test on line 3.
+        // Filtering line 5 also loads a suite with an extra test on line 6.
+        writeFileSync(
+          join(cwd, "vitest.config.mjs"),
+          'export default {test:{projects:["foo","bar"].map(name=>({test:{name,env:{MODE_NAME:name},include:["shared.test.js"]}}))}};',
+        );
+        writeFileSync(
+          join(cwd, "shared.test.js"),
+          [
+            "import { test, describe } from 'vitest';",
+            "test('common',()=>{});",
+            "if(process.env.MODE_NAME==='foo') test('foo',()=>{});",
+            "if(process.env.MODE_NAME==='bar') test('bar',()=>{});",
+            "test('another',()=>{}); describe('suite',()=>{",
+            "  test('nested',()=>{});",
+            "});",
+          ].join("\n"),
+        );
+        const choose = (name: string) =>
+          invoke({ SCORES: JSON.stringify({ [`shared.test.js › ${name}`]: 0.9 }) });
+        for (const [name, line] of [
+          ["foo", 3],
+          ["another", 5],
+        ] as const) {
+          const unsafe = choose(name);
+          assert.deepEqual(json(unsafe.report).proposedIds, [`shared.test.js:${line}`]);
+          assert.equal(unsafe.reason, "unsafe-filter");
+          assert.equal(unsafe["run-all"], "true");
+          assert.equal(unsafe["runner-args-file"], "");
+        }
+        const common = choose("common");
+        assert.equal(common.reason, "subset");
+        js(
+          join(moduleDir, "vitest/vitest.mjs"),
+          "run",
+          "--reporter=json",
+          `--outputFile=${results}`,
+          ...json(common["runner-args-file"]),
+        );
+        assert.equal(json(results).numPassedTests, 2);
+        rmSync(join(cwd, "shared.test.js"));
+        rmSync(join(cwd, "vitest.config.mjs"));
+
         writeFileSync(
           join(cwd, "ci.test.js"),
           [
@@ -453,6 +496,11 @@ for (const [group, runner, title, total] of selected) {
           js(cli, "run", "--reporter", "json", ...json(group["runner-args-file"])),
         );
         assert.equal(serial.run.summary.passed, 6);
+        const nested = { INPUT_FRAMEWORK: "e2e", "INPUT_WORKING-DIRECTORY": "tests" };
+        const scoped = invoke(nested);
+        assert.equal(scoped.reason, "subset");
+        assert.deepEqual(json(scoped["runner-args-file"]), ["tests/cart.e2e.ts:2"]);
+        assert.equal(json(scoped.report).scores["tests/cart.e2e.ts:2"], 0.9);
         // The setup is imported from a file outside the test directory.
         // Neither the declaration nor the importing spec may enter scoring.
         const before = readFileSync(trace, "utf8");
@@ -461,6 +509,10 @@ for (const [group, runner, title, total] of selected) {
         const afterSetup = commitFiles("sessions.ts");
         for (const INPUT_MODE of ["select", "shadow"]) {
           assert.equal(expectFull({ INPUT_MODE }, "unsafe-change").detail, "shared-test-source");
+          assert.equal(
+            expectFull({ ...nested, INPUT_MODE }, "unsafe-change").detail,
+            "shared-test-source",
+          );
         }
         writeFileSync(
           join(cwd, file),
@@ -510,6 +562,60 @@ for (const [group, runner, title, total] of selected) {
           "import {test} from '@playwright/test'; test('open', async()=>{}); test.describe('opening', ()=>test('item', async()=>{}));",
         );
         assert.equal(invoke().reason, "subset");
+        // Custom project matches identify test code even without spec/test filenames.
+        writeFileSync(
+          join(cwd, "playwright.config.js"),
+          `export default { projects: [
+          {name:"prepare",testMatch:"**/auth.js",teardown:"cleanup"},
+          {name:"cleanup",testMatch:"**/logout.js"},
+          {name:"web",testMatch:"**/cart.spec.js",dependencies:["prepare"]},
+          {name:"api",testMatch:"**/extra.spec.js"},
+        ] };`,
+        );
+        const support = ["auth.js", "logout.js"];
+        for (const path of support) {
+          writeFileSync(
+            join(cwd, path),
+            `import {test as setup} from "@playwright/test";
+setup("${path}", async () => {
+  const version = 1;
+});
+`,
+          );
+        }
+        let previous = commitFiles("playwright.config.js", "extra.spec.js", ...support);
+        const before = readFileSync(trace, "utf8");
+        for (const path of support) {
+          const file = join(cwd, path);
+          writeFileSync(file, readFileSync(file, "utf8").replace("version = 1", "version = 2"));
+          const head = commitFiles(path);
+          const inputs = {
+            INPUT_BASE: previous,
+            SCORES: JSON.stringify({ "[api] › extra.spec.js › open": 0.9 }),
+          };
+          assert.equal(expectFull(inputs, "unsafe-change").detail, "shared-test-source");
+          const inventory = join(temp, "playwright-tests.json");
+          exec(
+            process.execPath,
+            [
+              join(moduleDir, "@playwright/test/cli.js"),
+              "test",
+              "--list",
+              `--reporter=${resolve("examples/playwright-inventory.mjs")}`,
+            ],
+            { RUNNER_TEMP: temp },
+          );
+          assert.equal(
+            expectFull(
+              { ...inputs, INPUT_MODE: "shadow", "INPUT_TESTS-FILE": inventory },
+              "unsafe-change",
+            ).detail,
+            "shared-test-source",
+          );
+          rmSync(inventory);
+          previous = head;
+        }
+        assert.equal(readFileSync(trace, "utf8"), before);
         break;
       }
       case "pytest": {

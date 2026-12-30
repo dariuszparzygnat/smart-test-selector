@@ -1,5 +1,5 @@
 import { createRequire } from "node:module";
-import { accessSync, constants } from "node:fs";
+import { accessSync, constants, existsSync } from "node:fs";
 import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import { asset } from "../assets.ts";
 import { field, invalid, normalize, noErrors, validPath } from "../inventory.ts";
@@ -32,23 +32,28 @@ function cli(cwd: string, pkg: string, entry: string) {
   if (pkg === "e2e") return join(dirname(local.resolve("e2e")), "cli/bin.js");
   return join(dirname(local.resolve(`${pkg}/package.json`)), entry);
 }
-function source(ctx: Context, file: unknown) {
+function source(ctx: Pick<Context, "root" | "cwd">, file: unknown) {
   const absolute = resolve(ctx.cwd, field(file));
   const path = posixRelative(ctx.root, absolute);
   const local = posixRelative(ctx.cwd, absolute);
   if (!validPath(path) || !validPath(local)) invalid();
   return { path, local };
 }
-type Projects = Map<string, Set<string>>;
-function addProject(projects: Projects, file: string, name: unknown) {
-  const names = projects.get(file) ?? new Set<string>();
-  names.add(name === undefined || name === "" ? "" : field(name));
-  projects.set(file, names);
+// e2e reports locations and accepts selectors relative to the closest config,
+// even when the CLI is invoked below it. Discovery stops at a Git boundary.
+function e2eRoot({ cwd, root }: Context) {
+  for (let dir = cwd; ; dir = dirname(dir)) {
+    if (["ts", "mts", "js", "mjs"].some((ext) => existsSync(join(dir, `e2e.config.${ext}`))))
+      return dir;
+    if (dir === root || existsSync(join(dir, ".git"))) return cwd;
+    if (dirname(dir) === dir) invalid();
+  }
 }
+type VitestTasks = Map<string, Map<string, string[]>>;
 function fromLines(
   ctx: Context,
   rows: unknown[],
-  runner: { kind: "vitest"; projects: Projects } | { kind: "e2e"; sharedSources: Set<string> },
+  runner: { kind: "vitest"; tasks: VitestTasks } | { kind: "e2e"; sharedSources: Set<string> },
 ) {
   const { kind } = runner;
   const groups = new Map<
@@ -69,6 +74,7 @@ function fromLines(
       invalid();
     const { path, local } = source(ctx, row.file);
     if (/^[-@]|[*?{}!:]/.test(local) || (kind === "e2e" && /[[\]]/.test(local))) invalid();
+    const id = `${local}:${location.line}`;
     let title: string;
     let serial: string | undefined;
     if (kind === "e2e") {
@@ -92,13 +98,17 @@ function fromLines(
       if (row.serialId !== undefined) serial = field(row.serialId);
       title = `${row.titlePath.map(field).join(" › ")} [${field(row.target)}]`;
     } else {
-      addProject(runner.projects, local, row.projectName);
       // Only the display title is normalized. File and line remain exact.
-      title = field(
-        typeof row.name === "string" ? row.name.replace(/[\p{Cc}\u2028\u2029]+/gu, " ") : row.name,
-      );
+      if (typeof row.name !== "string") invalid();
+      title = field(row.name.replace(/[\p{Cc}\u2028\u2029]+/gu, " "));
+      const project =
+        row.projectName === undefined || row.projectName === "" ? "" : field(row.projectName);
+      const byProject = runner.tasks.get(id) ?? new Map<string, string[]>();
+      const names = byProject.get(project) ?? [];
+      names.push(row.name);
+      byProject.set(project, names);
+      runner.tasks.set(id, byProject);
     }
-    const id = `${local}:${location.line}`;
     const line = groups.get(id) ?? {
       id,
       names: new Set<string>(),
@@ -125,7 +135,6 @@ export const vitest: Adapter = {
   id: "vitest",
   detect: detect("vitest"),
   async list(ctx) {
-    const path = join(ctx.dir, "vitest.json");
     const bin = cli(ctx.cwd, "vitest", "vitest.mjs");
     const help = await ctx.run(projectNode(), [bin, "--help"], ctx.cwd);
     if (!/^\s*list\s/m.test(help)) throw new Unsupported();
@@ -133,51 +142,57 @@ export const vitest: Adapter = {
     if (!/--includeTaskLocation\b/.test(options)) throw new Unsupported();
     // Vitest 3 and 4.0 always collect dynamically and reject this newer flag.
     const dynamic = /--(?:staticParse|static-parse)\b/.test(options) ? ["--no-static-parse"] : [];
-    await ctx.run(
-      projectNode(),
-      [bin, "list", ...dynamic, "--includeTaskLocation", `--json=${path}`],
-      ctx.cwd,
-    );
-    const rows: unknown = JSON.parse(await readBounded(path, maxInventory, [ctx.dir]));
-    if (!Array.isArray(rows)) invalid();
-    const projects: Projects = new Map();
-    const tests = fromLines(ctx, rows, { kind: "vitest", projects });
-    const listVitestFiles = async (filters: string[]) => {
-      if (!/--(?:filesOnly|files-only)\b/.test(options)) invalid();
-      const output = join(ctx.dir, "vitest-files.json");
+    const collect = async (filters: string[]) => {
+      const output = join(ctx.dir, filters.length ? "vitest-selected.json" : "vitest.json");
       await ctx.run(
         projectNode(),
-        [bin, "list", "--filesOnly", `--json=${output}`, ...filters],
+        [bin, "list", ...dynamic, "--includeTaskLocation", `--json=${output}`, ...filters],
         ctx.cwd,
       );
-      const files: unknown = JSON.parse(await readBounded(output, maxInventory, [ctx.dir]));
-      if (!Array.isArray(files)) invalid();
-      const matched: Projects = new Map();
-      for (const row of files) {
-        if (!record(row)) invalid();
-        noErrors(row);
-        addProject(matched, source(ctx, row.file).local, row.projectName);
-      }
-      // The same path may run under several projects. A second sharding
-      // pass can drop one project while the set of paths stays unchanged.
-      for (const [file, names] of matched) {
-        const expected = projects.get(file);
+      const rows: unknown = JSON.parse(await readBounded(output, maxInventory, [ctx.dir]));
+      if (!Array.isArray(rows)) invalid();
+      const tasks: VitestTasks = new Map();
+      const tests = fromLines(ctx, rows, { kind: "vitest", tasks });
+      return { tests, tasks };
+    };
+    const { tests, tasks } = await collect([]);
+    const projects = new Map<string, Set<string>>();
+    for (const [id, byProject] of tasks) {
+      const file = id.slice(0, id.lastIndexOf(":"));
+      const names = projects.get(file) ?? new Set<string>();
+      for (const name of byProject.keys()) names.add(name);
+      projects.set(file, names);
+    }
+    const listVitestLocations = async (filters: string[]) => {
+      // The same line can be absent in a second project, or select extra
+      // descendants of a describe. Compare the actual filtered tasks.
+      const { tasks: matched } = await collect(filters);
+      for (const [id, actual] of matched) {
+        const file = id.slice(0, id.lastIndexOf(":"));
+        const expected = tasks.get(id);
         if (
           !expected ||
-          expected.size !== names.size ||
-          [...names].some((name) => !expected.has(name))
+          expected.size !== projects.get(file)?.size ||
+          expected.size !== actual.size
         )
           invalid();
+        for (const [project, names] of expected) {
+          const found = actual.get(project);
+          if (!found || found.length !== names.length) invalid();
+          found.sort();
+          if (names.toSorted().some((name, i) => name !== found[i])) invalid();
+        }
       }
       return [...matched.keys()];
     };
-    return { kind: "vitest", tests, listVitestFiles };
+    return { kind: "vitest", tests, listVitestLocations };
   },
 };
 export const e2e: Adapter = {
   id: "e2e",
   detect: detect("e2e"),
   async list(ctx) {
+    const cwd = e2eRoot(ctx);
     const data: unknown = JSON.parse(
       await ctx.run(
         projectNode(),
@@ -188,7 +203,7 @@ export const e2e: Adapter = {
     if (!record(data) || !Array.isArray(data.pairs)) invalid();
     noErrors(data);
     const sharedSources = new Set<string>();
-    const tests = fromLines(ctx, data.pairs, { kind: "e2e", sharedSources });
+    const tests = fromLines({ ...ctx, cwd }, data.pairs, { kind: "e2e", sharedSources });
     return { kind: "e2e", tests, sharedSources };
   },
 };
@@ -264,6 +279,20 @@ export const jest: Adapter = {
     return { kind: "jest", tests: normalize(JSON.stringify(tests)) };
   },
 };
+// The reporter uses a tagged object when it needs to retain source paths
+// for support projects. Both native and file-only discovery consume it.
+export function playwrightExport(raw: string, root: string, cwd: string) {
+  if (!raw.trimStart().startsWith("{")) return;
+  const data: unknown = JSON.parse(raw);
+  if (!record(data) || data.format !== "playwright-v1") return;
+  noErrors(data);
+  if (data.directory !== undefined && data.directory !== posixRelative(root, cwd)) invalid();
+  if (!Array.isArray(data.tests) || !Array.isArray(data.sharedSources)) invalid();
+  const tests = normalize(JSON.stringify(data.tests));
+  for (const test of tests) test.sourcePath = source({ root, cwd }, test.sourcePath).path;
+  const sharedSources = new Set(data.sharedSources.map((file) => source({ root, cwd }, file).path));
+  return { tests, sharedSources };
+}
 export const playwright: Adapter = {
   id: "playwright",
   detect: detect("playwright"),
@@ -276,9 +305,10 @@ export const playwright: Adapter = {
       [bin, "test", "--list", `--reporter=${asset("playwright-inventory.mjs")}`],
       ctx.cwd,
     );
-    const tests = normalize(
-      await readBounded(join(ctx.dir, "playwright-tests.json"), maxInventory, [ctx.dir]),
-    );
+    const raw = await readBounded(join(ctx.dir, "playwright-tests.json"), maxInventory, [ctx.dir]);
+    const exported = playwrightExport(raw, ctx.root, ctx.cwd);
+    if (exported) return { kind: "playwright", ...exported };
+    const tests = normalize(raw);
     for (const test of tests) test.sourcePath = source(ctx, test.sourcePath).path;
     return { kind: "playwright", tests };
   },

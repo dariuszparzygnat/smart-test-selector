@@ -5,25 +5,25 @@ import type { FilterKind, Inventory } from "./types.ts";
 
 // Vitest first matches filenames by case-insensitive substring. It only
 // restricts lines for exact paths, so an extra matched file runs in full.
-export async function checkVitestFiles(ids: string[], { tests, listVitestFiles }: Inventory) {
+export async function checkVitestFiles(ids: string[], { tests, listVitestLocations }: Inventory) {
   const file = (id: string) => {
     const path = /^([^:]+):[1-9]\d*$/.exec(id)?.[1];
     if (!path || !validPath(path)) throw new Error("Invalid Vitest location");
     return path;
   };
+  // Sharding can remove a file and a suite declaration can add lines.
+  // Check exact locations on every native selection, even with unique names.
+  if (listVitestLocations) {
+    const matched = new Set(await listVitestLocations(ids));
+    if (matched.size !== ids.length || ids.some((id) => !matched.has(id)))
+      throw new Error("Ambiguous Vitest filter");
+    return;
+  }
   const selected = new Set(ids.map(file));
   const others = new Set<string>();
   for (const test of tests) {
     const path = file(test.id);
     if (!selected.has(path)) others.add(path);
-  }
-  // Sharding can remove a selected file even when every basename is unique.
-  // Verify the exact set with the project's configuration for every subset.
-  if (listVitestFiles) {
-    const matched = new Set(await listVitestFiles(ids));
-    if (matched.size !== selected.size || [...selected].some((path) => !matched.has(path)))
-      throw new Error("Ambiguous Vitest filter");
-    return;
   }
   // A supplied inventory must not launch project code. Guard against
   // collisions even when test.dir strips every parent of the filter.

@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { realpathSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 
 const posix = (file) => file.split(sep).join("/");
@@ -24,12 +24,19 @@ export default class Inventory {
         [...project.dependencies, project.teardown].filter(Boolean),
       ),
     );
+    this.sharedSources = new Set();
     const groups = new Map();
     this.rows = suite
       .allTests()
-      .filter(
-        (test) => test.expectedStatus !== "skipped" && !support.has(test.parent.project().name),
-      )
+      .filter((test) => {
+        if (!support.has(test.parent.project().name)) return test.expectedStatus !== "skipped";
+        // A custom testMatch can point at an ordinary-looking source file.
+        // Keep both the loaded spec and any helper declaring the hook.
+        const [, , spec] = test.titlePath();
+        this.sharedSources.add(posix(relative(process.cwd(), join(config.rootDir, spec))));
+        this.sharedSources.add(posix(relative(process.cwd(), test.location.file)));
+        return false;
+      })
       .map((test) => {
         const [, project, spec, ...titles] = test.titlePath();
         // --test-list filters both the loaded spec and the test's declaration.
@@ -73,9 +80,21 @@ export default class Inventory {
       if (id !== unscoped && (ids.has(unscoped) || hasAncestor(ids, unscoped)))
         return { status: "failed" };
     }
+    // Exported paths are relative to the listing step. Keep that directory
+    // relative to the checkout so a different runner can verify it too.
+    const inventory = this.sharedSources.size
+      ? {
+          format: "playwright-v1",
+          directory: process.env.GITHUB_WORKSPACE
+            ? posix(relative(realpathSync(process.env.GITHUB_WORKSPACE), process.cwd()))
+            : undefined,
+          tests: this.rows,
+          sharedSources: [...this.sharedSources],
+        }
+      : this.rows;
     writeFileSync(
       join(process.env.RUNNER_TEMP, "playwright-tests.json"),
-      JSON.stringify(this.rows),
+      JSON.stringify(inventory),
       { flag: "wx", mode: 0o600 },
     );
   }
