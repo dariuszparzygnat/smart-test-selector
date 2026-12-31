@@ -3,6 +3,13 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
+#if MAP_SOURCES
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+#endif
 
 // Read metadata only. Never instantiate attributes, test classes or fixtures.
 static class SelectorSkips
@@ -145,11 +152,83 @@ static class SelectorSkips
         return false;
     }
 
+    // Bind sequence points to method tokens, including the original method
+    // behind async MoveNext. Partial classes can span many unrelated files.
+    static Dictionary<int, string> SourceFiles(string dll)
+    {
+        using var pe = new PEReader(File.OpenRead(dll));
+        var symbols = Path.ChangeExtension(dll, ".pdb");
+        if (!pe.TryOpenAssociatedPortablePdb(dll, path =>
+            path == symbols ? File.OpenRead(path) : null, out var provider, out _))
+            throw new InvalidDataException("Matching portable symbols required");
+        using (provider)
+        {
+            var result = new Dictionary<int, string>();
+            var reader = provider.GetMetadataReader();
+            foreach (var handle in reader.MethodDebugInformation)
+            {
+                var info = reader.GetMethodDebugInformation(handle);
+                var method = info.GetStateMachineKickoffMethod();
+                var token = MetadataTokens.GetToken(method.IsNil ? handle.ToDefinitionHandle() : method);
+                foreach (var point in info.GetSequencePoints())
+                {
+                    if (point.IsHidden) continue;
+                    var document = reader.GetDocument(point.Document);
+                    var path = reader.GetString(document.Name);
+                    result[token] = result.TryGetValue(token, out var previous) && previous != path
+                        ? null : path;
+                }
+            }
+            return result;
+        }
+    }
+
+#if MAP_SOURCES
+    // Compare declarations, not just executable lines. A new InlineData row,
+    // a renamed method or a changed Fact attribute must retain the whole ID.
+    static Dictionary<string, string> Declarations(string file)
+    {
+        var result = new Dictionary<string, string>();
+        var root = CSharpSyntaxTree.ParseText(File.ReadAllText(file)).GetRoot();
+        if (root.ContainsDiagnostics || root.ContainsDirectives) return result;
+        foreach (var method in root.DescendantNodes().OfType<MethodDeclarationSyntax>())
+        {
+            var types = method.Ancestors().OfType<ClassDeclarationSyntax>().Reverse().ToArray();
+            if (types.Length == 0 || method.Parent is not ClassDeclarationSyntax ||
+                types.Any(type => type.TypeParameterList != null ||
+                    type.Parent is not (ClassDeclarationSyntax or BaseNamespaceDeclarationSyntax or CompilationUnitSyntax)))
+                continue;
+            var nested = string.Join("+", types.Select(type => type.Identifier.ValueText));
+            var names = method.Ancestors().OfType<BaseNamespaceDeclarationSyntax>()
+                .Reverse().Select(ns => ns.Name.ToString()).Append(nested);
+            var id = string.Join(".", names.Append(method.Identifier.ValueText));
+            // Ambiguous overloads stay mandatory, as do edits to class-level
+            // attributes, modifiers or base types.
+            var declaration = string.Join("\0", types.Select(type => type.AttributeLists.ToString() +
+                type.Modifiers.ToString() + type.BaseList?.ToString()).Append(method.ToString()));
+            if (!result.TryAdd(id, declaration)) result[id] = null;
+        }
+        return result;
+    }
+#endif
+
     static void Main(string[] args)
     {
+#if MAP_SOURCES
+        if (args[0] == "--compare")
+        {
+            var before = Declarations(args[1]);
+            foreach (var (name, declaration) in Declarations(args[2]))
+                if (declaration != null && before.TryGetValue(name, out var old) && old == declaration)
+                    Console.WriteLine("same:" + name);
+            Console.WriteLine("complete");
+            return;
+        }
+#endif
+        var sources = args[1] == "sources" ? SourceFiles(args[0]) : null;
         var framework = Path.GetDirectoryName(typeof(object).Assembly.Location);
         var files = Directory.GetFiles(framework, "*.dll")
-            .Concat(args.Skip(1).SelectMany(path => Directory.GetFiles(path, "*.dll")))
+            .Concat(args.Skip(2).SelectMany(path => Directory.GetFiles(path, "*.dll")))
             .Concat(Directory.GetFiles(Path.GetDirectoryName(args[0]), "*.dll"));
         using var context = new MetadataLoadContext(new PathAssemblyResolver(files));
         var assembly = context.LoadFromAssemblyPath(args[0]);
@@ -166,6 +245,14 @@ static class SelectorSkips
                                           BindingFlags.Instance | BindingFlags.Static);
             foreach (var method in methods)
             {
+                if (sources != null && method.Module == assembly.ManifestModule &&
+                    method.IsPublic && sources.TryGetValue(method.MetadataToken, out var path) && path != null)
+                {
+                    var fullName = type.FullName + "." + method.Name;
+                    if ((fullName + path).IndexOfAny(new[] { '\t', '\r', '\n' }) >= 0)
+                        throw new InvalidDataException("Invalid source record");
+                    Console.WriteLine("file:" + fullName + "\t" + path);
+                }
                 bool conditional = false;
                 void CustomFact() => conditional = true;
                 bool disabled = Disabled(method.CustomAttributes, CustomFact) || InheritedMethodSkip(method, CustomFact);

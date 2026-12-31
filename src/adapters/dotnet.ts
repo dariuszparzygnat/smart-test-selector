@@ -1,5 +1,5 @@
-import { copyFile, readdir, realpath, stat } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { copyFile, mkdtemp, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { isAbsolute, join, resolve } from "node:path";
 import { normalize, invalid, field, noErrors, validPath, type TestCase } from "../inventory.ts";
 import { asset } from "../assets.ts";
 import { inside, maxInventory, readBounded, record } from "../runtime.ts";
@@ -49,8 +49,13 @@ async function assembly(ctx: Context) {
 // VSTest's FQN list and MTP's JSON both include disabled tests without a
 // reliable skip bit. Derived attributes can come from referenced assemblies,
 // so searching the test DLL for known strings cannot exclude them.
-async function methodFlags(ctx: Context, dll: string) {
+async function methodFlags(ctx: Context, dll: string, mapSources: boolean) {
   if ((await stat(dll)).size > 64 * 1024 * 1024) invalid();
+  if (mapSources) {
+    const pdb = `${dll.slice(0, -4)}.pdb`;
+    const info = await stat(pdb);
+    if (!info.isFile() || info.size > 64 * 1024 * 1024 || (await realpath(pdb)) !== pdb) invalid();
+  }
 
   // Compile only the bundled metadata reader in the private temp directory.
   // No project evaluation, restore, test assembly execution or NuGet access.
@@ -83,12 +88,23 @@ async function methodFlags(ctx: Context, dll: string) {
   const compiler = join(sdkDir, "Roslyn", "bincore", "csc");
   const support = "System.Reflection.MetadataLoadContext.dll";
   await copyFile(join(sdkDir, support), join(ctx.dir, support));
+  const analysis: string[] = [];
+  if (mapSources) {
+    analysis.push("-define:MAP_SOURCES");
+    for (const name of ["Microsoft.CodeAnalysis.dll", "Microsoft.CodeAnalysis.CSharp.dll"]) {
+      await copyFile(join(sdkDir, "Roslyn", "bincore", name), join(ctx.dir, name));
+      analysis.push(`-r:${name}`);
+    }
+  }
   const libraries = [
     "System.Private.CoreLib",
     "System.Runtime",
     "System.Console",
     "System.Linq",
     "System.Collections",
+    "System.Reflection.Metadata",
+    "System.Collections.Immutable",
+    "System.Threading",
   ];
   const shared = join(runtime[2], runtime[1]);
   await dotnet(
@@ -98,28 +114,60 @@ async function methodFlags(ctx: Context, dll: string) {
     "-nostdlib",
     "-out:SelectorSkips.dll",
     `-r:${support}`,
+    ...analysis,
     ...libraries.map((lib) => `-r:${join(shared, `${lib}.dll`)}`),
     asset("SelectorSkips.cs"),
   );
-  const text = await dotnet(
-    "exec",
-    "--runtimeconfig",
-    `${compiler}.runtimeconfig.json`,
-    "SelectorSkips.dll",
-    dll,
-    ...frameworks.values(),
-  );
+  const reader = (...args: string[]) =>
+    dotnet(
+      "exec",
+      "--runtimeconfig",
+      `${compiler}.runtimeconfig.json`,
+      "SelectorSkips.dll",
+      ...args,
+    );
+  const text = await reader(dll, mapSources ? "sources" : "flags", ...frameworks.values());
   const lines = text.trimEnd().split(/\r?\n/);
   if (lines.pop() !== "complete") invalid();
   const disabled = new Set<string>();
   const conditional = new Set<string>();
+  const sources = new Map<string, string | undefined>();
   for (const line of lines) {
+    if (mapSources && line.startsWith("file:")) {
+      const [method, file, ...rest] = line.slice(5).split("\t");
+      if (!method || !file || rest.length || !isAbsolute(file)) invalid();
+      const source = posixRelative(ctx.root, file);
+      // An overloaded method in different files cannot be mapped by FQN.
+      sources.set(
+        method,
+        validPath(source) && (!sources.has(method) || sources.get(method) === source)
+          ? source
+          : undefined,
+      );
+      continue;
+    }
     if (!/^(skip|keep):/.test(line)) invalid();
     const method = field(line.slice(5));
     if (disabled.has(method) || conditional.has(method)) invalid();
     (line.startsWith("skip:") ? disabled : conditional).add(method);
   }
-  return { disabled, conditional };
+  // Only the SDK parser reads these snapshots. Never compile them or put
+  // source text in process arguments, logs, the report or the scoring state.
+  const unchangedMethods = async (before: string, after: string) => {
+    const dir = await mkdtemp(join(ctx.dir, "compare-"));
+    try {
+      const base = join(dir, "base.txt");
+      const head = join(dir, "head.txt");
+      await writeFile(base, before, { mode: 0o600, flag: "wx" });
+      await writeFile(head, after, { mode: 0o600, flag: "wx" });
+      const lines = (await reader("--compare", base, head)).trimEnd().split(/\r?\n/);
+      if (lines.pop() !== "complete" || lines.some((line) => !line.startsWith("same:"))) invalid();
+      return new Set(lines.map((line) => field(line.slice(5))));
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  };
+  return { disabled, conditional, sources, unchangedMethods };
 }
 
 function skipFilter(disabled: Set<string>, conditional: Set<string>) {
@@ -191,7 +239,12 @@ export const dotnet: Adapter = {
   detect: ({ files }) => files.some((p) => p.endsWith(".csproj")),
   async list(ctx) {
     const { dll, kind } = await assembly(ctx);
-    const { disabled, conditional } = await methodFlags(ctx, dll);
+    const mapSources = kind === "vstest" && ctx.config.mandatoryTestPaths.length > 0;
+    const { disabled, conditional, sources, unchangedMethods } = await methodFlags(
+      ctx,
+      dll,
+      mapSources,
+    );
     if (kind === "mtp") {
       const raw = await ctx.run("dotnet", [dll, "--list-tests", "json", "--no-banner"], ctx.cwd);
       return { kind: "mtp", tests: parseMtp(raw, ctx.root, disabled, conditional) };
@@ -210,7 +263,11 @@ export const dotnet: Adapter = {
     if (ids.some((id) => !id.includes("."))) invalid();
     const filter = skipFilter(disabled, conditional);
     const tests = filter.finish(ids.filter((id) => filter.include(id.split("(")[0] ?? "", id)));
+    for (const test of tests) {
+      if (mapSources) test.sourcePath = sources.get(test.id.split("(")[0] ?? "");
+      if (ctx.config.scoreConditional) delete test.conditional;
+    }
     validateVstest(tests);
-    return { kind: "vstest", tests };
+    return { kind: "vstest", tests, ...(mapSources && { unchangedMethods }) };
   },
 };

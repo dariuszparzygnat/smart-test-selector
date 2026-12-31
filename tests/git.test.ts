@@ -6,6 +6,7 @@ import {
   changes,
   context,
   evidence,
+  refineChangedTests,
   checkCheckout,
   event,
   sensitive,
@@ -42,7 +43,7 @@ test("diverged PR head uses merge base, multi-commit change, actual merge uses p
   assert.ok(pr);
   const endpoints = await revisions(run, root, config(), pr);
   assert.deepEqual(endpoints, { base: common, head });
-  const changed = await changes(run, root, endpoints, []);
+  const changed = await changes(run, root, endpoints, config());
   assert.deepEqual(changed, [
     { paths: ["Sources/deleted.swift"], status: "D" },
     { paths: ["Sources/old name.swift", "Sources/new name.swift"], status: "R" },
@@ -52,7 +53,10 @@ test("diverged PR head uses merge base, multi-commit change, actual merge uses p
   assert.match(patch, /-let gone/);
   assert.match(patch, /\+let mapped/);
   assert.doesNotMatch(patch, /unrelated/);
-  await assert.rejects(changes(run, root, endpoints, ["**/old*"]), UnsafeChange);
+  await assert.rejects(
+    changes(run, root, endpoints, config({ "force-full-paths": "**/old*" })),
+    UnsafeChange,
+  );
   git("switch", "-q", "trunk");
   await assert.rejects(revisions(run, root, config(), pr));
   git("merge", "--no-ff", "-qm", "synthetic", "feature");
@@ -140,7 +144,11 @@ test("conservative broad, sensitive and unrecognized defaults", async () => {
     "Sources/\nfoo.ts",
   ]) {
     const fake = async () => `:100644 100644 a b M\0${path}\0`;
-    await assert.rejects(changes(fake, ".", { base: "a", head: "b" }, []), UnsafeChange, path);
+    await assert.rejects(
+      changes(fake, ".", { base: "a", head: "b" }, config()),
+      UnsafeChange,
+      path,
+    );
   }
 });
 test("score-only rules cannot approve sensitive paths, unrelated infrastructure or half a rename", async () => {
@@ -158,11 +166,123 @@ test("score-only rules cannot approve sensitive paths, unrelated infrastructure 
     "src/Generated.swift",
   ]) {
     const raw = async () => `:100644 100644 a b M\0${path}\0`;
-    await assert.rejects(changes(raw, ".", rev, [], ["**"]), /protected-path/, path);
+    await assert.rejects(
+      changes(raw, ".", rev, config({ "score-only-paths": "**" })),
+      /protected-path/,
+      path,
+    );
   }
   const rename = async () => ":100644 100644 a b R100\0src/Cart.swift\0docs/Cart.md\0";
-  await assert.rejects(changes(rename, ".", rev, [], ["docs/**"]), /mixed-rename/);
-  await assert.rejects(changes(rename, ".", rev, ["src/**"], ["docs/**"]), /force-full-path/);
+  await assert.rejects(
+    changes(rename, ".", rev, config({ "score-only-paths": "docs/**" })),
+    /mixed-rename/,
+  );
+  await assert.rejects(
+    changes(
+      rename,
+      ".",
+      rev,
+      config({ "force-full-paths": "src/**", "score-only-paths": "docs/**" }),
+    ),
+    /force-full-path/,
+  );
+});
+test("reviewed exceptions cannot hide protected paths, mapped tests or cross-scope renames", async () => {
+  const settings = config({
+    "working-directory": "Api.Tests",
+    "share-code-paths": "Api",
+    "documentation-paths": "docs/**",
+    "mandatory-test-paths": "Api.Tests/**/*.cs",
+    "exclude-directories": "mobile",
+  });
+  const inspect = (paths: string[]) =>
+    changes(
+      async () => `:100644 100644 a b ${paths.length === 2 ? "R100" : "M"}\0${paths.join("\0")}\0`,
+      ".",
+      { base: "a", head: "b" },
+      settings,
+    );
+  for (const path of [
+    "docs/setup.cs",
+    "docs/credentials.md",
+    "docs/.hidden.png",
+    "docs/project.yml",
+    "Api.Tests/TestHelper.cs",
+    "Api.Tests/AssemblyInfo.cs",
+    "mobile/.github/run.yml",
+  ])
+    await assert.rejects(inspect([path]), /protected-path/, path);
+  for (const pair of [
+    ["Api/Main.cs", "mobile/Main.cs"],
+    ["Api.Tests/CartTests.cs", "Api/Cart.cs"],
+    ["docs/Notes.md", "Api/Cart.cs"],
+  ])
+    await assert.rejects(inspect(pair), /mixed-rename/);
+  const sourcePath = "mobile/CartTests.cs";
+  const ignored = await inspect([sourcePath]);
+  assert.throws(() => evidence(ignored, [{ id: "ID", name: "ID", sourcePath }]), /mixed-source/);
+  const renamed = await inspect(["Api.Tests/Old.cs", "Api.Tests/New.cs"]);
+  const mapped = [{ id: "ID", name: "ID", sourcePath: "Api.Tests/New.cs" }];
+  assert.ok(evidence(renamed, mapped).mandatory.has("ID"));
+  assert.throws(
+    () => evidence([{ paths: ["Api.Tests/New.cs"], status: "D", rule: "mandatory-test" }], mapped),
+    /unmapped-test/,
+  );
+  for (const excluded of [
+    ".",
+    ".github",
+    "Api",
+    "Api/src",
+    "Api.Tests",
+    "Api.Tests/**",
+    "../other",
+  ])
+    assert.throws(
+      () =>
+        config({
+          "working-directory": "Api.Tests",
+          "share-code-paths": "Api",
+          "exclude-directories": excluded,
+        }),
+      /exclude-directories/,
+    );
+});
+test("native method comparisons only remove proven unchanged IDs from the edited file", async (t) => {
+  const { root, commit, write } = fixture(t);
+  const path = "Api.Tests/Partial.cs";
+  write(path, "old");
+  const base = commit();
+  write(path, "new");
+  write("Api.Tests/Added.cs", "added");
+  const rev = { base, head: commit() };
+  const diff = await changes(run, root, rev, config({ "mandatory-test-paths": "Api.Tests/**" }));
+  const tests = ["Same", "Edited", "Added"].map((id) => ({
+    id,
+    name: id,
+    sourcePath: id === "Added" ? "Api.Tests/Added.cs" : path,
+  }));
+  for (const [result, expected] of [
+    [
+      ["Same", "Added"],
+      ["Edited", "Added"],
+    ],
+    [
+      ["Same", "Edited"],
+      ["Same", "Edited", "Added"],
+    ],
+    [[], ["Same", "Edited", "Added"]],
+    [null, ["Same", "Edited", "Added"]],
+  ] as const) {
+    const { mandatory } = evidence(diff, tests);
+    let seen: string[] = [];
+    await refineChangedTests(run, root, rev, diff, tests, mandatory, async (old, current) => {
+      seen = [old, current];
+      if (!result) throw new Error("Cannot compare");
+      return new Set<string>(result);
+    });
+    assert.deepEqual(seen, ["old", "new"]);
+    assert.deepEqual(mandatory, new Set(expected));
+  }
 });
 test("mapped changes select all tests in that source and withhold bodies, pathspecs are literal", async (t) => {
   const { root, env, write, commit } = fixture(t);
@@ -171,7 +291,7 @@ test("mapped changes select all tests in that source and withhold bodies, pathsp
   write("src/[a].ts", "export const x=2\n");
   write("Tests/SessionTests.py", "PRIVATE_TEST_BODY");
   const head = commit();
-  const changed = await changes(run, root, { base, head }, []);
+  const changed = await changes(run, root, { base, head }, config());
   const tests = ["X", "Y"].map((id) => ({ id, name: id, sourcePath: "Tests/SessionTests.py" }));
   const { mandatory, production } = evidence(changed, tests);
   assert.deepEqual([...mandatory], ["X", "Y"]);
@@ -215,7 +335,7 @@ test("the provider boundary checks literal folders, both rename paths and all ot
   rmSync(join(root, original));
   write(renamed, `${body}export const updated = true;\n`);
   const head = commit();
-  assert.deepEqual(await changes(run, root, { base, head }, []), [
+  assert.deepEqual(await changes(run, root, { base, head }, config()), [
     { status: "R", paths: [original, renamed] },
   ]);
   const file = join(temp, "tests.json");

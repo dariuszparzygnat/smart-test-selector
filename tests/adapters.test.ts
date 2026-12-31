@@ -28,6 +28,14 @@ test("provider-specific defaults, bounded timeout, strict adapter options", () =
     { framework: "jest", "list-command": "bad" },
     { "dotnet-assembly": "../Test.dll" },
     { "dotnet-runner": "legacy" },
+    { "dotnet-score-conditional": "true" },
+    { framework: "dotnet", "dotnet-runner": "vstest", "dotnet-score-conditional": "yes" },
+    {
+      framework: "dotnet",
+      "dotnet-runner": "vstest",
+      "dotnet-score-conditional": "true",
+      "tests-file": "list",
+    },
     { framework: "pytest", "dotnet-assembly": "Test.dll" },
   ])
     assert.throws(() => config(values));
@@ -126,7 +134,7 @@ test("fix filename false positives without exposing tests or generated code", as
       async () => `:100644 100644 a b M\0${path}\0`,
       ".",
       { base: "a", head: "b" },
-      [],
+      config(),
     );
     assert.deepEqual(evidence(changed, []).production, [path]);
   }
@@ -1072,7 +1080,7 @@ test("Vitest file verification shares the command budget without charging provid
     },
   );
 });
-test("Swift and C# test edits always request everything, including mapped MTP and NUnit IDs", () => {
+test("Swift and C# test edits default to a full run, including mapped MTP and NUnit IDs", () => {
   for (const [path, id] of [
     ["Tests/CartTests.swift", "CartTests/CartTests/testOpens()"],
     ["Tests/Helpers.SWIFT", "CartTests/OtherTests/testHelper()"],

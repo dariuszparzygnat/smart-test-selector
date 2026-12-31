@@ -22347,7 +22347,7 @@ function warning(message, properties = {}) {
 }
 
 // src/action.ts
-import { mkdtemp, realpath as realpath5 } from "node:fs/promises";
+import { mkdtemp as mkdtemp2, realpath as realpath5 } from "node:fs/promises";
 import { join as join9 } from "node:path";
 
 // src/runtime.ts
@@ -23006,8 +23006,8 @@ var xcode = {
 };
 
 // src/adapters/dotnet.ts
-import { copyFile as copyFile2, readdir as readdir3, realpath as realpath2, stat as stat3 } from "node:fs/promises";
-import { join as join3, resolve as resolve2 } from "node:path";
+import { copyFile as copyFile2, mkdtemp, readdir as readdir3, realpath as realpath2, rm as rm2, stat as stat3, writeFile as writeFile2 } from "node:fs/promises";
+import { isAbsolute as isAbsolute3, join as join3, resolve as resolve2 } from "node:path";
 
 // src/assets.ts
 import { fileURLToPath } from "node:url";
@@ -23054,8 +23054,13 @@ async function assembly(ctx) {
   if (kind === "mtp" ? !mtp : !vstest) throw new Unsupported();
   return { dll, kind };
 }
-async function methodFlags(ctx, dll) {
+async function methodFlags(ctx, dll, mapSources) {
   if ((await stat3(dll)).size > 64 * 1024 * 1024) invalid();
+  if (mapSources) {
+    const pdb = `${dll.slice(0, -4)}.pdb`;
+    const info = await stat3(pdb);
+    if (!info.isFile() || info.size > 64 * 1024 * 1024 || await realpath2(pdb) !== pdb) invalid();
+  }
   const dotnet2 = (...args) => ctx.run("dotnet", args, ctx.dir);
   const sdks = await dotnet2("--list-sdks");
   const sdk = [...sdks.matchAll(/^(\d+\.\d+\.\d+) \[(.+)\]\r?$/gm)].at(-1);
@@ -23081,12 +23086,23 @@ async function methodFlags(ctx, dll) {
   const compiler = join3(sdkDir, "Roslyn", "bincore", "csc");
   const support = "System.Reflection.MetadataLoadContext.dll";
   await copyFile2(join3(sdkDir, support), join3(ctx.dir, support));
+  const analysis = [];
+  if (mapSources) {
+    analysis.push("-define:MAP_SOURCES");
+    for (const name of ["Microsoft.CodeAnalysis.dll", "Microsoft.CodeAnalysis.CSharp.dll"]) {
+      await copyFile2(join3(sdkDir, "Roslyn", "bincore", name), join3(ctx.dir, name));
+      analysis.push(`-r:${name}`);
+    }
+  }
   const libraries = [
     "System.Private.CoreLib",
     "System.Runtime",
     "System.Console",
     "System.Linq",
-    "System.Collections"
+    "System.Collections",
+    "System.Reflection.Metadata",
+    "System.Collections.Immutable",
+    "System.Threading"
   ];
   const shared = join3(runtime2[2], runtime2[1]);
   await dotnet2(
@@ -23096,28 +23112,54 @@ async function methodFlags(ctx, dll) {
     "-nostdlib",
     "-out:SelectorSkips.dll",
     `-r:${support}`,
+    ...analysis,
     ...libraries.map((lib) => `-r:${join3(shared, `${lib}.dll`)}`),
     asset("SelectorSkips.cs")
   );
-  const text = await dotnet2(
+  const reader = (...args) => dotnet2(
     "exec",
     "--runtimeconfig",
     `${compiler}.runtimeconfig.json`,
     "SelectorSkips.dll",
-    dll,
-    ...frameworks2.values()
+    ...args
   );
+  const text = await reader(dll, mapSources ? "sources" : "flags", ...frameworks2.values());
   const lines = text.trimEnd().split(/\r?\n/);
   if (lines.pop() !== "complete") invalid();
   const disabled = /* @__PURE__ */ new Set();
   const conditional = /* @__PURE__ */ new Set();
+  const sources = /* @__PURE__ */ new Map();
   for (const line of lines) {
+    if (mapSources && line.startsWith("file:")) {
+      const [method2, file, ...rest] = line.slice(5).split("	");
+      if (!method2 || !file || rest.length || !isAbsolute3(file)) invalid();
+      const source2 = posixRelative(ctx.root, file);
+      sources.set(
+        method2,
+        validPath(source2) && (!sources.has(method2) || sources.get(method2) === source2) ? source2 : void 0
+      );
+      continue;
+    }
     if (!/^(skip|keep):/.test(line)) invalid();
     const method = field(line.slice(5));
     if (disabled.has(method) || conditional.has(method)) invalid();
     (line.startsWith("skip:") ? disabled : conditional).add(method);
   }
-  return { disabled, conditional };
+  const unchangedMethods = async (before, after) => {
+    const dir = await mkdtemp(join3(ctx.dir, "compare-"));
+    try {
+      const base = join3(dir, "base.txt");
+      const head = join3(dir, "head.txt");
+      await writeFile2(base, before, { mode: 384, flag: "wx" });
+      await writeFile2(head, after, { mode: 384, flag: "wx" });
+      const lines2 = (await reader("--compare", base, head)).trimEnd().split(/\r?\n/);
+      if (lines2.pop() !== "complete" || lines2.some((line) => !line.startsWith("same:"))) invalid();
+      return new Set(lines2.map((line) => field(line.slice(5))));
+    } finally {
+      await rm2(dir, { recursive: true, force: true });
+    }
+  };
+  return { disabled, conditional, sources, unchangedMethods };
 }
 function skipFilter(disabled, conditional) {
   const unmatched = /* @__PURE__ */ new Set([...disabled, ...conditional]);
@@ -23170,7 +23212,12 @@ var dotnet = {
   detect: ({ files }) => files.some((p2) => p2.endsWith(".csproj")),
   async list(ctx) {
     const { dll, kind } = await assembly(ctx);
-    const { disabled, conditional } = await methodFlags(ctx, dll);
+    const mapSources = kind === "vstest" && ctx.config.mandatoryTestPaths.length > 0;
+    const { disabled, conditional, sources, unchangedMethods } = await methodFlags(
+      ctx,
+      dll,
+      mapSources
+    );
     if (kind === "mtp") {
       const raw = await ctx.run("dotnet", [dll, "--list-tests", "json", "--no-banner"], ctx.cwd);
       return { kind: "mtp", tests: parseMtp(raw, ctx.root, disabled, conditional) };
@@ -23186,8 +23233,12 @@ var dotnet = {
     if (ids.some((id) => !id.includes("."))) invalid();
     const filter = skipFilter(disabled, conditional);
     const tests = filter.finish(ids.filter((id) => filter.include(id.split("(")[0] ?? "", id)));
+    for (const test of tests) {
+      if (mapSources) test.sourcePath = sources.get(test.id.split("(")[0] ?? "");
+      if (ctx.config.scoreConditional) delete test.conditional;
+    }
     validateVstest(tests);
-    return { kind: "vstest", tests };
+    return { kind: "vstest", tests, ...mapSources && { unchangedMethods } };
   }
 };
 
@@ -23262,10 +23313,10 @@ var pytest = {
 // src/adapters/javascript.ts
 import { createRequire } from "node:module";
 import { accessSync, constants as constants4, existsSync as existsSync3 } from "node:fs";
-import { delimiter, dirname, isAbsolute as isAbsolute3, join as join5, resolve as resolve4 } from "node:path";
+import { delimiter, dirname, isAbsolute as isAbsolute4, join as join5, resolve as resolve4 } from "node:path";
 function projectNode(path = process.env.PATH) {
   for (const dir of path?.split(delimiter) ?? []) {
-    if (!isAbsolute3(dir)) continue;
+    if (!isAbsolute4(dir)) continue;
     const bin = join5(dir, process.platform === "win32" ? "node.exe" : "node");
     try {
       accessSync(bin, constants4.X_OK);
@@ -23808,7 +23859,7 @@ async function adapterFor(config2, cwd) {
 }
 
 // src/config.ts
-import { isAbsolute as isAbsolute4 } from "node:path";
+import { isAbsolute as isAbsolute5 } from "node:path";
 function requireInput(valid, message) {
   if (!valid) throw new ConfigurationError(message);
 }
@@ -23819,12 +23870,12 @@ function repositoryGlob(rule) {
   if (rule.endsWith("/") || !parts.length) parts.push("**");
   return parts.join("/");
 }
-function codeDirectory(value) {
-  if (value === ".") return value;
+function literalDirectory(value, key) {
+  if (value === "." && key === "share-code-paths") return value;
   const dir = value.replace(/^\.\//, "").replace(/\/$/, "");
   requireInput(
     validPath(dir) && !/[*?{}!]/.test(dir),
-    "share-code-paths requires literal repository-relative directories, one per line"
+    `${key} requires literal repository-relative directories, one per line`
   );
   return dir;
 }
@@ -23835,6 +23886,7 @@ function parseInputs(read) {
   const mode = input("mode", "shadow");
   const force = input("force-full", "false");
   const experimental = input("allow-experimental", "false");
+  const scoreConditional = input("dotnet-score-conditional", "false");
   const threshold = input("threshold", "0.40");
   const min = input("min-tests", "10");
   const provider = input("provider", "jev");
@@ -23866,6 +23918,10 @@ function parseInputs(read) {
     "jest-inventory requires framework jest, tests-file and a value of names or files"
   );
   const command = input("list-command");
+  requireInput(
+    scoreConditional === "false" || scoreConditional === "true" && framework === "dotnet" && platform2 === "vstest" && !file && !command,
+    "dotnet-score-conditional requires native VSTest discovery and a boolean value"
+  );
   const base = input("base");
   const head = input("head");
   const xcode2 = {
@@ -23895,7 +23951,7 @@ function parseInputs(read) {
   );
   requireInput(backend?.validateModel(model) === true, `Invalid model for provider ${provider}`);
   requireInput(
-    !isAbsolute4(workingDirectory) && !workingDirectory.split(/[\\/]/).includes(".."),
+    !isAbsolute5(workingDirectory) && !workingDirectory.split(/[\\/]/).includes(".."),
     "working-directory must be relative and inside the workspace"
   );
   for (const ref of [base, head]) {
@@ -23922,11 +23978,11 @@ function parseInputs(read) {
     "Use native dotnet discovery or specify framework dotnet and dotnet-runner with tests-file"
   );
   requireInput(
-    !classpath || ["auto", "junit"].includes(framework) && !file && !command && !assembly2 && platform2 === "auto" && !Object.values(xcode2).some(Boolean) && !isAbsolute4(classpath) && !classpath.split(/[\\/]/).includes(".."),
+    !classpath || ["auto", "junit"].includes(framework) && !file && !command && !assembly2 && platform2 === "auto" && !Object.values(xcode2).some(Boolean) && !isAbsolute5(classpath) && !classpath.split(/[\\/]/).includes(".."),
     "junit-classpath-file requires a relative path with native JUnit discovery"
   );
   requireInput(
-    !assembly2 || /\.dll$/i.test(assembly2) && !isAbsolute4(assembly2) && !assembly2.split(/[\\/]/).includes(".."),
+    !assembly2 || /\.dll$/i.test(assembly2) && !isAbsolute5(assembly2) && !assembly2.split(/[\\/]/).includes(".."),
     "dotnet-assembly must be a relative DLL path"
   );
   requireInput(
@@ -23947,9 +24003,26 @@ function parseInputs(read) {
       !/^[-@]|[\r\n\0]/.test(value),
       "Use single-line Xcode values without leading - or @"
     );
+  const codeDirectories = patterns("share-code-paths").map(
+    (dir) => literalDirectory(dir, "share-code-paths")
+  );
+  const excludedDirectories = patterns("exclude-directories").map(
+    (dir) => literalDirectory(dir, "exclude-directories")
+  );
+  for (const dir of excludedDirectories)
+    requireInput(
+      !/(?:^|\/)\./.test(dir) && [workingDirectory, ...codeDirectories].every(
+        (included) => !inside(dir, included) && !inside(included, dir)
+      ),
+      "exclude-directories must be separate from working-directory and share-code-paths"
+    );
   return {
     extraEnv,
-    codeDirectories: patterns("share-code-paths").map(codeDirectory),
+    codeDirectories,
+    excludedDirectories,
+    documentationPaths: patterns("documentation-paths").map(repositoryGlob),
+    mandatoryTestPaths: patterns("mandatory-test-paths").map(repositoryGlob),
+    scoreConditional: scoreConditional === "true",
     allowExperimental: experimental === "true",
     testPaths: patterns("test-paths").map(repositoryGlob),
     scoreOnlyPaths: patterns("score-only-paths").map(repositoryGlob),
@@ -23978,7 +24051,7 @@ function parseInputs(read) {
 
 // src/discovery.ts
 import { realpath as realpath4, stat as stat5 } from "node:fs/promises";
-import { isAbsolute as isAbsolute5, resolve as resolve7 } from "node:path";
+import { isAbsolute as isAbsolute6, resolve as resolve7 } from "node:path";
 var IncompatibleEnvironment = class extends Unsupported {
 };
 var AmbiguousJestInventory = class extends Unsupported {
@@ -24024,8 +24097,8 @@ async function inventory(config2, root, temp, dir, execute, env = process.env) {
   const cwd = await workingDir(root, config2.workingDirectory);
   if (config2.file) {
     const path = resolve7(cwd, config2.file);
-    if (!isAbsolute5(config2.file) && !inside(root, path)) invalid();
-    const raw = await readBounded(path, maxInventory, isAbsolute5(config2.file) ? [temp] : [root]);
+    if (!isAbsolute6(config2.file) && !inside(root, path)) invalid();
+    const raw = await readBounded(path, maxInventory, isAbsolute6(config2.file) ? [temp] : [root]);
     const exported = playwrightExport(raw, root, cwd);
     if (exported) {
       if (!["auto", "custom", "playwright"].includes(config2.framework)) invalid();
@@ -32066,7 +32139,10 @@ async function unmatchedPaths(run2, root, changed, config2) {
   const tests = missing(config2.testPaths);
   const full = missing(config2.fullPaths);
   const scoreOnly = missing(config2.scoreOnlyPaths);
-  if (!tests.length && !full.length && !scoreOnly.length) return;
+  const docs = missing(config2.documentationPaths);
+  const mandatory = missing(config2.mandatoryTestPaths);
+  if (!tests.length && !full.length && !scoreOnly.length && !docs.length && !mandatory.length)
+    return;
   let tracked;
   try {
     tracked = (await run2("git", ["ls-files", "--cached", "-z"], root, 8 * 1024 * 1024, 1e4)).split("\0");
@@ -32078,10 +32154,12 @@ async function unmatchedPaths(run2, root, changed, config2) {
   return {
     "test-paths": unmatched(tests),
     "force-full-paths": unmatched(full),
-    ...config2.scoreOnlyPaths.length && { "score-only-paths": unmatched(scoreOnly) }
+    ...config2.scoreOnlyPaths.length && { "score-only-paths": unmatched(scoreOnly) },
+    ...config2.documentationPaths.length && { "documentation-paths": unmatched(docs) },
+    ...config2.mandatoryTestPaths.length && { "mandatory-test-paths": unmatched(mandatory) }
   };
 }
-async function changes(run2, root, rev, globs, scoreOnlyGlobs = []) {
+async function changes(run2, root, rev, config2) {
   const raw = await run2(
     "git",
     [...diff, "--raw", "--no-abbrev", "-z", rev.base, rev.head, "--"],
@@ -32093,8 +32171,33 @@ async function changes(run2, root, rev, globs, scoreOnlyGlobs = []) {
   const tokens = raw.split("\0");
   if (tokens.pop() !== "") throw new UnsafeChange();
   const result = [];
-  const rules = globs.map(pathRule);
-  const scoreOnlyRules = scoreOnlyGlobs.map(pathRule);
+  const rules = config2.fullPaths.map(pathRule);
+  const scoreOnlyRules = config2.scoreOnlyPaths.map(pathRule);
+  const documentation = config2.documentationPaths.map(pathRule);
+  const mandatoryTests = config2.mandatoryTestPaths.map(pathRule);
+  const classify = (path) => {
+    if (!validPath(path)) throw new UnsafeChange("unsafe-path");
+    if (rules.some((match) => match(path))) throw new UnsafeChange("force-full-path");
+    if (scoreOnlyRules.some((match) => match(path))) {
+      if (!eligibleForScoreOnly(path)) throw new UnsafeChange("protected-path");
+      return "score-only";
+    }
+    if (mandatoryTests.some((match) => match(path))) {
+      if (broad(path) || !looksLikeTest(path)) throw new UnsafeChange("protected-path");
+      return "mandatory-test";
+    }
+    if (documentation.some((match) => match(path))) {
+      if (!/\.(?:md|png|jpe?g|webp)$/i.test(path) || !eligibleForScoreOnly(path))
+        throw new UnsafeChange("protected-path");
+      return "omit";
+    }
+    if (config2.excludedDirectories.some((dir) => path.startsWith(`${dir}/`))) {
+      if (sensitivePath.test(path) || /(?:^|\/)\./.test(path))
+        throw new UnsafeChange("protected-path");
+      return "omit";
+    }
+    if (broad(path)) throw new UnsafeChange("protected-path");
+  };
   for (let i2 = 0; i2 < tokens.length; ) {
     const header = tokens[i2++] ?? "";
     const match = /^:(?:100(?:644|755)|000000) (?:100(?:644|755)|000000) [0-9a-f]+ [0-9a-f]+ ([AMD]|R\d+)$/.exec(
@@ -32105,17 +32208,9 @@ async function changes(run2, root, rev, globs, scoreOnlyGlobs = []) {
     const paths = tokens.slice(i2, i2 + (status === "R" ? 2 : 1));
     i2 += paths.length;
     if (paths.length !== (status === "R" ? 2 : 1)) throw new UnsafeChange();
-    let scoreOnly = 0;
-    for (const path of paths) {
-      if (!validPath(path)) throw new UnsafeChange("unsafe-path");
-      if (rules.some((match2) => match2(path))) throw new UnsafeChange("force-full-path");
-      if (scoreOnlyRules.some((match2) => match2(path))) {
-        if (!eligibleForScoreOnly(path)) throw new UnsafeChange("protected-path");
-        scoreOnly++;
-      } else if (broad(path)) throw new UnsafeChange("protected-path");
-    }
-    if (scoreOnly && scoreOnly !== paths.length) throw new UnsafeChange("mixed-rename");
-    result.push(scoreOnly ? { paths, status, scoreOnly: true } : { paths, status });
+    const [rule, ...rest] = paths.map(classify);
+    if (rest.some((other) => other !== rule)) throw new UnsafeChange("mixed-rename");
+    result.push({ paths, status, ...rule && { rule } });
   }
   return result;
 }
@@ -32157,25 +32252,47 @@ function evidence(changed, tests, testPaths = []) {
   }
   const mandatory = /* @__PURE__ */ new Set();
   const production = [];
-  for (const { paths, status, scoreOnly } of changed) {
-    if (scoreOnly) continue;
+  const complete = tests.every((test) => test.sourcePath);
+  for (const { paths, status, rule } of changed) {
+    if (rule === "score-only") continue;
+    if (rule === "omit") {
+      if (paths.some((path) => index.has(path) || rules.some((match) => match(path))))
+        throw new UnsafeChange("mixed-source");
+      continue;
+    }
     if (paths.some((p2) => index.has(p2) && !testFile(p2))) throw new UnsafeChange("mixed-source");
     if (paths.some(testFile)) {
-      if (paths.some(
+      if (rule !== "mandatory-test" && paths.some(
         (path) => /\.(swift|cs|java|kts?|go|rb|php|scala|dart|mm?|c|cc|cpp|h|hpp)$/i.test(path)
       ))
         throw new UnsafeChange("shared-test-source");
       const ids = index.get(paths.at(-1) ?? "");
-      if (status === "D" || !ids || status === "R" && !testFile(paths[0] ?? ""))
+      if (status === "D" || !ids || status === "R" && !testFile(paths[0] ?? "") || rule === "mandatory-test" && !complete)
         throw new UnsafeChange("unmapped-test");
       for (const id of ids) mandatory.add(id);
     } else production.push(...paths);
   }
   for (const file of production) {
-    if (changed.some((c2) => c2.paths.some((p2) => p2.startsWith(`${file}/`))))
+    if (changed.some((c2) => c2.paths.some((p2) => p2.startsWith(`${file}/`) || file.startsWith(`${p2}/`))))
       throw new UnsafeChange();
   }
   return { mandatory, production };
+}
+async function refineChangedTests(run2, root, rev, changes2, tests, mandatory, unchangedMethods) {
+  for (const { status, paths, rule } of changes2) {
+    const path = paths[0];
+    if (rule !== "mandatory-test" || status !== "M" || !path?.endsWith(".cs")) continue;
+    const ids = tests.filter((test) => test.sourcePath === path).map((test) => test.id);
+    if (ids.length < 2) continue;
+    const snapshot = (sha2) => run2("git", ["cat-file", "blob", `${sha2}:${path}`], root, 1024 * 1024, 1e4);
+    try {
+      const same = await unchangedMethods(await snapshot(rev.base), await snapshot(rev.head));
+      if (ids.some((id) => !same.has(id))) {
+        for (const id of ids) if (same.has(id)) mandatory.delete(id);
+      }
+    } catch {
+    }
+  }
 }
 async function checkTestReferences(run2, root, head, paths) {
   const groups = [
@@ -32342,9 +32459,11 @@ async function checkSetupSources(run2, root, head, paths) {
   }
 }
 async function context(run2, root, rev, changed, production) {
-  const paths = changed.flatMap((c2) => c2.paths);
-  const localOnly = changed.some((c2) => c2.scoreOnly);
-  const checked = localOnly ? changed.filter((c2) => !c2.scoreOnly).flatMap((c2) => c2.paths) : paths;
+  const scoped = changed.filter((c2) => c2.rule !== "omit");
+  const paths = scoped.flatMap((c2) => c2.paths);
+  const grantPaths = scoped.filter((c2) => c2.rule !== "mandatory-test").flatMap((c2) => c2.paths);
+  const localOnly = changed.some((c2) => c2.rule === "score-only");
+  const checked = localOnly ? scoped.filter((c2) => c2.rule !== "score-only").flatMap((c2) => c2.paths) : paths;
   await checkSetupSources(run2, root, rev.head, checked);
   const sources = new Set(production);
   await checkTestReferences(
@@ -32353,7 +32472,7 @@ async function context(run2, root, rev, changed, production) {
     rev.head,
     checked.filter((p2) => !sources.has(p2))
   );
-  if (!production.length) return { paths, patch: "", localOnly };
+  if (!production.length) return { paths, grantPaths, patch: "", localOnly };
   const markers = "^[[:space:]]*(#\\[.*(test|bench)|mod tests[[:space:]]*\\{|@(Test|Suite|ParameterizedTest|RepeatedTest|Theory|RunWith|org[.]junit[.])|(async[[:space:]]+)?def test_|\\[(Fact|Test|Theory))|(^|[^[:alnum:]_$.])(describe|it|test)([.][[:alnum:]_]+)*[[:space:]]*[(`]|^[[:space:]]*>>>[[:space:]]|import[.]meta[.]vitest|XCTestCase|@generated|auto-generated|Code generated .* DO NOT EDIT";
   const mixed = await run2(
     "git",
@@ -32392,7 +32511,7 @@ async function context(run2, root, rev, changed, production) {
     patch
   ) || sensitivePatch(patch))
     throw new UnsafeChange("unsafe-patch");
-  return { paths, patch, localOnly };
+  return { paths, grantPaths, patch, localOnly };
 }
 
 // src/adapters/filters.ts
@@ -32606,8 +32725,10 @@ var outcomes = {
   "git-unavailable": "Check the tested revision, event and fetch-depth: 0. Supply base outside PRs.",
   "invalid-test-paths": "Check test-paths for absolute paths, parent directories or backslashes. Use repository-relative globs with forward slashes.",
   "invalid-score-only-paths": "Check score-only-paths for absolute paths, parent directories or backslashes. Use repository-relative globs with forward slashes.",
+  "invalid-documentation-paths": "Use repository-relative globs for documentation-paths.",
+  "invalid-mandatory-test-paths": "Use repository-relative globs for mandatory-test-paths.",
   "invalid-force-full-paths": "Check force-full-paths for absolute paths, parent directories or backslashes. Use repository-relative globs with forward slashes.",
-  "empty-diff": "No changed paths.",
+  "empty-diff": "No changed paths in scope.",
   "unsafe-change": "Broad, sensitive, oversized or unmapped change. Check test source mappings and path rules.",
   "ambiguous-framework": "Several runners or build products match. Choose framework, working-directory or dotnet-assembly.",
   "ambiguous-jest-inventory": "Specify jest-inventory as names or files for a Jest tests-file.",
@@ -32625,8 +32746,8 @@ var outcomes = {
   shadow: "Preview only. Run the full suite.",
   subset: "Validated subset available."
 };
-function scoringChange({ paths, patch, localOnly }, directories) {
-  if (!localOnly && patch && paths.every((path) => directories.some((dir) => dir === "." || path.startsWith(`${dir}/`))))
+function scoringChange({ paths, grantPaths, patch, localOnly }, directories) {
+  if (!localOnly && patch && grantPaths.every((path) => directories.some((dir) => dir === "." || path.startsWith(`${dir}/`))))
     return { paths, code: "production-diff", patch };
   return { paths, code: "paths-only" };
 }
@@ -32637,7 +32758,7 @@ async function select(config2, key, deps = { run, now: Date.now, env: process.en
   const root = await realpath5(env.GITHUB_WORKSPACE);
   const temp = await realpath5(env.RUNNER_TEMP);
   if (inside(root, temp)) throw new Error("RUNNER_TEMP inside workspace");
-  const dir = await mkdtemp(join9(temp, "smart-test-selector-"));
+  const dir = await mkdtemp2(join9(temp, "smart-test-selector-"));
   const data = {
     reason: "git-unavailable",
     metrics: { requests: 0, elapsedMs: 0 },
@@ -32662,12 +32783,14 @@ async function select(config2, key, deps = { run, now: Date.now, env: process.en
       throw new ConfigurationError("Do not put the API key in list-command");
     if (config2.testPaths.includes("")) return finish("invalid-test-paths");
     if (config2.scoreOnlyPaths.includes("")) return finish("invalid-score-only-paths");
+    if (config2.documentationPaths.includes("")) return finish("invalid-documentation-paths");
+    if (config2.mandatoryTestPaths.includes("")) return finish("invalid-mandatory-test-paths");
     if (config2.fullPaths.includes("")) return finish("invalid-force-full-paths");
     const rev = await revisions(run2, root, config2, pr);
     data.revisions = rev;
     await checkCheckout(run2, root, rev.head);
-    const changed = await changes(run2, root, rev, config2.fullPaths, config2.scoreOnlyPaths);
-    if (!changed.length) return finish("empty-diff");
+    const changed = await changes(run2, root, rev, config2);
+    if (changed.every((change2) => change2.rule === "omit")) return finish("empty-diff");
     data.unmatchedPaths = await unmatchedPaths(run2, root, changed, config2);
     failure = "discovery-failed";
     const inv = await inventory(config2, root, temp, dir, run2, env);
@@ -32687,6 +32810,8 @@ async function select(config2, key, deps = { run, now: Date.now, env: process.en
     if (changed.some(({ paths }) => paths.some((path) => inv.sharedSources?.has(path))))
       throw new UnsafeChange("shared-test-source");
     const { mandatory, production } = evidence(changed, tests, config2.testPaths);
+    if (inv.unchangedMethods)
+      await refineChangedTests(run2, root, rev, changed, tests, mandatory, inv.unchangedMethods);
     const must = required(candidates, mandatory, config2, always.ids);
     if (must.size === candidates.length) return finish("mandatory-all");
     if (kind === "xcode") await checkSwiftTraits(run2, root, rev.head);
@@ -32718,7 +32843,7 @@ async function select(config2, key, deps = { run, now: Date.now, env: process.en
     for (const test of tests) {
       if (!test.conditional) continue;
       proposal.ids.push(test.id);
-      proposal.reasons[test.id] = ["conditional"];
+      proposal.reasons[test.id] = mandatory.has(test.id) ? ["conditional", "changed-test"] : ["conditional"];
     }
     if (kind === "pytest") {
       const selected = new Set(proposal.ids);
@@ -32773,7 +32898,7 @@ async function select(config2, key, deps = { run, now: Date.now, env: process.en
 }
 
 // src/output.ts
-import { realpath as realpath6, rename as rename2, writeFile as writeFile2 } from "node:fs/promises";
+import { realpath as realpath6, rename as rename2, writeFile as writeFile3 } from "node:fs/promises";
 import { join as join11 } from "node:path";
 
 // src/selection.ts
@@ -32788,7 +32913,7 @@ function selectionRef(dir, runner, cwd, head, content) {
 // src/output.ts
 async function atomic(dir, name, text) {
   const path = join11(dir, name);
-  await writeFile2(`${path}.tmp`, text, { encoding: "utf8", mode: 384, flag: "wx" });
+  await writeFile3(`${path}.tmp`, text, { encoding: "utf8", mode: 384, flag: "wx" });
   await rename2(`${path}.tmp`, path);
   return path;
 }
@@ -32802,6 +32927,9 @@ async function publish(config2, dir, d2) {
     throw new Error("Invalid decision");
   const reduction = (count) => Number((100 * (1 - count / (total ?? count))).toFixed(2));
   const proposed = proposal?.ids.length;
+  const changedCount = proposal?.ids.filter(
+    (id) => proposal.reasons[id]?.includes("changed-test")
+  ).length;
   const effective = selected?.length ?? total;
   const proposedPct = proposed ? reduction(proposed) : void 0;
   const pct = selected ? reduction(selected.length) : 0;
@@ -32816,6 +32944,7 @@ async function publish(config2, dir, d2) {
       runnerTier: d2.runnerTier ?? null,
       inventorySource: config2.file ? "file" : config2.command ? "command" : "native",
       allowExperimental: config2.allowExperimental,
+      dotnetScoreConditional: config2.scoreConditional,
       codeContext: d2.codeContext ?? null,
       detail: d2.detail ?? null,
       unmatchedAlways: d2.unmatchedAlways ?? null,
@@ -32895,7 +33024,7 @@ async function publish(config2, dir, d2) {
     warning(`${reason} \u2014 ${outcomes[reason]}`);
   const summary2 = [
     `### Smart Test Selector \xB7 ${config2.provider} \xB7 ${d2.runner ?? config2.framework}${d2.runnerTier ? ` (${d2.runnerTier})` : ""}`,
-    `**${reason}** \u2014 ${outcomes[reason]} ${d2.detail ?? ""}` + (d2.codeContext ? ` Scoring context \u2014 ${d2.codeContext}.` : ""),
+    `**${reason}** \u2014 ${outcomes[reason]} ${d2.detail ?? ""}` + (d2.codeContext ? ` Scoring context \u2014 ${d2.codeContext}.` : "") + (changedCount ? ` The proposal includes ${changedCount} mandatory IDs from changed test files.` : "") + (d2.runner === "vstest" ? " Counts are unique VSTest IDs. One ID can run multiple cases." : ""),
     "Inventory | Proposed | Effective | Scoring requests | Selection time",
     "--- | --- | --- | --- | ---",
     [

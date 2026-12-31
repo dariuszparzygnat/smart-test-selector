@@ -17,6 +17,7 @@ import {
   checkSwiftTraits,
   unmatchedPaths,
   evidence,
+  refineChangedTests,
   context,
   type Revisions,
 } from "./git.ts";
@@ -49,9 +50,11 @@ export const outcomes = {
     "Check test-paths for absolute paths, parent directories or backslashes. Use repository-relative globs with forward slashes.",
   "invalid-score-only-paths":
     "Check score-only-paths for absolute paths, parent directories or backslashes. Use repository-relative globs with forward slashes.",
+  "invalid-documentation-paths": "Use repository-relative globs for documentation-paths.",
+  "invalid-mandatory-test-paths": "Use repository-relative globs for mandatory-test-paths.",
   "invalid-force-full-paths":
     "Check force-full-paths for absolute paths, parent directories or backslashes. Use repository-relative globs with forward slashes.",
-  "empty-diff": "No changed paths.",
+  "empty-diff": "No changed paths in scope.",
   "unsafe-change":
     "Broad, sensitive, oversized or unmapped change. Check test source mappings and path rules.",
   "ambiguous-framework":
@@ -92,16 +95,16 @@ export type Decision = {
 };
 type Dependencies = { run: Run; score?: Scorer; now: () => number; env: NodeJS.ProcessEnv };
 
-// One unapproved path withholds the entire patch, including both sides
-// of a rename. Construct a fresh object before crossing the provider boundary.
+// Only explicitly reviewed, mapped test paths are exempt from the folder
+// grant. Construct a fresh object before crossing the provider boundary.
 function scoringChange(
-  { paths, patch, localOnly }: Awaited<ReturnType<typeof context>>,
+  { paths, grantPaths, patch, localOnly }: Awaited<ReturnType<typeof context>>,
   directories: string[],
 ): ChangeContext {
   if (
     !localOnly &&
     patch &&
-    paths.every((path) => directories.some((dir) => dir === "." || path.startsWith(`${dir}/`)))
+    grantPaths.every((path) => directories.some((dir) => dir === "." || path.startsWith(`${dir}/`)))
   )
     return { paths, code: "production-diff", patch };
   return { paths, code: "paths-only" };
@@ -143,12 +146,14 @@ export async function select(
       throw new ConfigurationError("Do not put the API key in list-command");
     if (config.testPaths.includes("")) return finish("invalid-test-paths");
     if (config.scoreOnlyPaths.includes("")) return finish("invalid-score-only-paths");
+    if (config.documentationPaths.includes("")) return finish("invalid-documentation-paths");
+    if (config.mandatoryTestPaths.includes("")) return finish("invalid-mandatory-test-paths");
     if (config.fullPaths.includes("")) return finish("invalid-force-full-paths");
     const rev = await revisions(run, root, config, pr);
     data.revisions = rev;
     await checkCheckout(run, root, rev.head);
-    const changed = await changes(run, root, rev, config.fullPaths, config.scoreOnlyPaths);
-    if (!changed.length) return finish("empty-diff");
+    const changed = await changes(run, root, rev, config);
+    if (changed.every((change) => change.rule === "omit")) return finish("empty-diff");
     data.unmatchedPaths = await unmatchedPaths(run, root, changed, config);
     failure = "discovery-failed";
     const inv = await inventory(config, root, temp, dir, run, env);
@@ -170,6 +175,8 @@ export async function select(
     if (changed.some(({ paths }) => paths.some((path) => inv.sharedSources?.has(path))))
       throw new UnsafeChange("shared-test-source");
     const { mandatory, production } = evidence(changed, tests, config.testPaths);
+    if (inv.unchangedMethods)
+      await refineChangedTests(run, root, rev, changed, tests, mandatory, inv.unchangedMethods);
     const must = required(candidates, mandatory, config, always.ids);
     if (must.size === candidates.length) return finish("mandatory-all");
     if (kind === "xcode") await checkSwiftTraits(run, root, rev.head);
@@ -205,7 +212,9 @@ export async function select(
     for (const test of tests) {
       if (!test.conditional) continue;
       proposal.ids.push(test.id);
-      proposal.reasons[test.id] = ["conditional"];
+      proposal.reasons[test.id] = mandatory.has(test.id)
+        ? ["conditional", "changed-test"]
+        : ["conditional"];
     }
     if (kind === "pytest") {
       const selected = new Set(proposal.ids);

@@ -1319,6 +1319,61 @@ public class ConditionalTests {
           });
           assert.match(enabled, /Passed .*ConditionalTests.Conditional/);
           expectFull({ INPUT_BASE: customBase, "INPUT_MIN-TESTS": "4" }, "minimum-covers-all");
+          // A separate partial declaration exercises portable PDB mapping,
+          // including an async method whose sequence points live on MoveNext.
+          const partial = "CheckoutTests.cs";
+          writeFileSync(
+            cart,
+            readFileSync(cart, "utf8").replace("class CartTests", "partial class CartTests"),
+          );
+          const before = `
+namespace Probe;
+public partial class CartTests {
+    public class Nested { [Xunit.Fact] public void Unchanged() { } }
+    [Xunit.Fact] public void Edited() { Xunit.Assert.True(true); }
+    [Xunit.Theory, Xunit.InlineData(1)] public void MoreRows(int n) { }
+}`;
+          writeFileSync(join(cwd, partial), before);
+          const partialBase = commitFiles("CartTests.cs", partial);
+          writeFileSync(
+            join(cwd, partial),
+            before
+              .replace("True(true)", "False(false)")
+              .replace("InlineData(1)", "InlineData(1), Xunit.InlineData(2)")
+              .replace(
+                /}$/,
+                `
+    [Xunit.Fact] public async System.Threading.Tasks.Task NewAsync() {
+        await System.Threading.Tasks.Task.Yield();
+    }
+}`,
+              ),
+          );
+          writeFileSync(join(cwd, "Session.ts"), "const ttl=400\n");
+          commitFiles(partial, "Session.ts");
+          exec("dotnet", ["build", "--no-restore", "-v:q"]);
+          const mixed = invoke({
+            INPUT_BASE: partialBase,
+            INPUT_FRAMEWORK: "dotnet",
+            "INPUT_DOTNET-RUNNER": "vstest",
+            "INPUT_DOTNET-SCORE-CONDITIONAL": "true",
+            "INPUT_MANDATORY-TEST-PATHS": "*.cs",
+          });
+          const mapped = json(mixed.report);
+          assert.equal(mixed.reason, "subset", JSON.stringify(mapped));
+          assert.deepEqual(mapped.proposedIds, [
+            "Probe.CartTests.Quantity",
+            "Probe.CartTests.Edited",
+            "Probe.CartTests.MoreRows",
+            "Probe.CartTests.NewAsync",
+          ]);
+          assert.equal(mapped.scores["Probe.ConditionalTests.Conditional"], 0.1);
+          assert.deepEqual(mapped.reasons["Probe.CartTests.NewAsync"], ["changed-test"]);
+          const actual = selectedRun(["--logger", "console;verbosity=detailed"], mixed.selection);
+          assert.match(actual, /Passed:\s*6\b/);
+          assert.match(actual, /Passed .*NewAsync/);
+          assert.doesNotMatch(actual, /Passed .*(Opens|Unchanged)/);
+          assert.doesNotMatch(readFileSync(trace, "utf8"), /Assert\.False|InlineData|Task\.Yield/);
           const project = "App.Tests/Probe.Tests.csproj";
           const source = "App.Tests/BasketTests.cs";
           mkdirSync(join(cwd, "App.Tests"));

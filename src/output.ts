@@ -31,6 +31,9 @@ export async function publish(config: Config, dir: string, d: Decision) {
     throw new Error("Invalid decision");
   const reduction = (count: number) => Number((100 * (1 - count / (total ?? count))).toFixed(2));
   const proposed = proposal?.ids.length;
+  const changedCount = proposal?.ids.filter((id) =>
+    proposal.reasons[id]?.includes("changed-test"),
+  ).length;
   const effective = selected?.length ?? total;
   const proposedPct = proposed ? reduction(proposed) : undefined;
   const pct = selected ? reduction(selected.length) : 0;
@@ -45,6 +48,7 @@ export async function publish(config: Config, dir: string, d: Decision) {
       runnerTier: d.runnerTier ?? null,
       inventorySource: config.file ? "file" : config.command ? "command" : "native",
       allowExperimental: config.allowExperimental,
+      dotnetScoreConditional: config.scoreConditional,
       codeContext: d.codeContext ?? null,
       detail: d.detail ?? null,
       unmatchedAlways: d.unmatchedAlways ?? null,
@@ -125,7 +129,13 @@ export async function publish(config: Config, dir: string, d: Decision) {
   const summary = [
     `### Smart Test Selector · ${config.provider} · ${d.runner ?? config.framework}${d.runnerTier ? ` (${d.runnerTier})` : ""}`,
     `**${reason}** — ${outcomes[reason]} ${d.detail ?? ""}` +
-      (d.codeContext ? ` Scoring context — ${d.codeContext}.` : ""),
+      (d.codeContext ? ` Scoring context — ${d.codeContext}.` : "") +
+      (changedCount
+        ? ` The proposal includes ${changedCount} mandatory IDs from changed test files.`
+        : "") +
+      (d.runner === "vstest"
+        ? " Counts are unique VSTest IDs. One ID can run multiple cases."
+        : ""),
     "Inventory | Proposed | Effective | Scoring requests | Selection time",
     "--- | --- | --- | --- | ---",
     [

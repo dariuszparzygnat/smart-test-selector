@@ -31,6 +31,9 @@ inputs:
   dotnet-runner:
     description: auto, vstest or mtp. With a dotnet tests-file specify vstest or mtp to enable native filters.
     default: auto
+  dotnet-score-conditional:
+    description: Rank conditional xUnit groups with other tests during native VSTest discovery. By default all conditional groups are kept.
+    default: 'false'
   junit-classpath-file:
     description: Optional module-relative file containing the test runtime dependency classpath
   scheme:
@@ -54,7 +57,7 @@ inputs:
     description: shadow for preview or select for a usable subset
     default: shadow
   share-code-paths:
-    description: Optional literal repository folders, one per line. Only share a production diff if every changed path is covered. Empty keeps code local and runs all tests.
+    description: Literal repository folders eligible for production diffs, one per line. Empty keeps code local and runs all tests.
   allow-experimental:
     description: Permit a validated subset on experimental runners in select mode. Does not override full-suite events or paths-only scoring.
     default: 'false'
@@ -70,6 +73,12 @@ inputs:
     description: One mandatory exact test ID or glob per line
   test-paths:
     description: Additional test paths, one repository-relative glob per line. Shared test changes can require a full run. See the supported languages in the README.
+  mandatory-test-paths:
+    description: Reviewed test-only globs, one per line. Include changed C# methods with native VSTest or all tests in edited files. Requires complete source mappings.
+  documentation-paths:
+    description: Reviewed Markdown and screenshot globs to omit from selection and scoring, one per line.
+  exclude-directories:
+    description: Literal unrelated project directories to omit from this job, one per line. Must be separate from working-directory and shared code.
   score-only-paths:
     description: Optional repository globs for reviewed documentation, images, project.yml and test sources. A match permits paths-only scoring and requires the full suite. One per line.
   force-full-paths:

@@ -28,6 +28,7 @@ export type Inventory = {
   sharedSources?: ReadonlySet<string>;
   requiredProjects?: string[][];
   listVitestLocations?: (filters: string[]) => Promise<string[]>;
+  unchangedMethods?: (before: string, after: string) => Promise<Set<string>>;
 };
 export interface Adapter {
   id: string;

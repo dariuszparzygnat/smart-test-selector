@@ -1,4 +1,4 @@
-import { extraVariables } from "./runtime.ts";
+import { extraVariables, inside } from "./runtime.ts";
 import { providerFor } from "./providers/index.ts";
 import { frameworks } from "./adapters/index.ts";
 import { isAbsolute } from "node:path";
@@ -22,12 +22,12 @@ function repositoryGlob(rule: string) {
 
 // Sharing is a positive grant. Never expand globs, bracket expressions
 // or an empty entry into permission for some other directory.
-function codeDirectory(value: string) {
-  if (value === ".") return value;
+function literalDirectory(value: string, key: string) {
+  if (value === "." && key === "share-code-paths") return value;
   const dir = value.replace(/^\.\//, "").replace(/\/$/, "");
   requireInput(
     validPath(dir) && !/[*?{}!]/.test(dir),
-    "share-code-paths requires literal repository-relative directories, one per line",
+    `${key} requires literal repository-relative directories, one per line`,
   );
   return dir;
 }
@@ -43,6 +43,7 @@ export function parseInputs(read: (key: string) => string) {
   const mode = input("mode", "shadow");
   const force = input("force-full", "false");
   const experimental = input("allow-experimental", "false");
+  const scoreConditional = input("dotnet-score-conditional", "false");
   const threshold = input("threshold", "0.40");
   const min = input("min-tests", "10");
   const provider = input("provider", "jev");
@@ -75,6 +76,15 @@ export function parseInputs(read: (key: string) => string) {
     "jest-inventory requires framework jest, tests-file and a value of names or files",
   );
   const command = input("list-command");
+  requireInput(
+    scoreConditional === "false" ||
+      (scoreConditional === "true" &&
+        framework === "dotnet" &&
+        platform === "vstest" &&
+        !file &&
+        !command),
+    "dotnet-score-conditional requires native VSTest discovery and a boolean value",
+  );
   const base = input("base");
   const head = input("head");
   const xcode = {
@@ -174,9 +184,27 @@ export function parseInputs(read: (key: string) => string) {
       !/^[-@]|[\r\n\0]/.test(value),
       "Use single-line Xcode values without leading - or @",
     );
+  const codeDirectories = patterns("share-code-paths").map((dir) =>
+    literalDirectory(dir, "share-code-paths"),
+  );
+  const excludedDirectories = patterns("exclude-directories").map((dir) =>
+    literalDirectory(dir, "exclude-directories"),
+  );
+  for (const dir of excludedDirectories)
+    requireInput(
+      !/(?:^|\/)\./.test(dir) &&
+        [workingDirectory, ...codeDirectories].every(
+          (included) => !inside(dir, included) && !inside(included, dir),
+        ),
+      "exclude-directories must be separate from working-directory and share-code-paths",
+    );
   return {
     extraEnv,
-    codeDirectories: patterns("share-code-paths").map(codeDirectory),
+    codeDirectories,
+    excludedDirectories,
+    documentationPaths: patterns("documentation-paths").map(repositoryGlob),
+    mandatoryTestPaths: patterns("mandatory-test-paths").map(repositoryGlob),
+    scoreConditional: scoreConditional === "true",
     allowExperimental: experimental === "true",
     testPaths: patterns("test-paths").map(repositoryGlob),
     scoreOnlyPaths: patterns("score-only-paths").map(repositoryGlob),

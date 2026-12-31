@@ -168,6 +168,97 @@ test("reviewed mixed changes reach Jev without hunks or executable filters", (t)
   assert.equal(sensitive.trace, "");
 });
 
+test("mixed PRs share only approved production hunks and run the union with edited files", (t) => {
+  const edited = "Api.Tests/PartialTests.cs";
+  const added = "Api.Tests/NewTests.cs";
+  const { invoke, write, commit, inventory } = setup(t, edited);
+  write("src/Api.cs", "public class Api {}");
+  const base = commit();
+  write("src/Api.cs", "public class Api { public int Limit => 5; }");
+  write(edited, "PRIVATE_TEST_BODY edited");
+  write(added, "PRIVATE_TEST_BODY added");
+  write("docs/cart.md", "PRIVATE_TEST_BODY");
+  write("docs/cart.png", Buffer.from([1, 0, 2]));
+  write(".agents/skills/design/SKILL.md", "PRIVATE_TEST_BODY");
+  write("ios/project.yml", "PRIVATE_TEST_BODY");
+  write("ios/Tests/CartTests.swift", "PRIVATE_TEST_BODY");
+  write("ios/Cart.swift", "PRIVATE_TEST_BODY".repeat(3000));
+  const settings = {
+    INPUT_BASE: base,
+    INPUT_HEAD: commit(),
+    INPUT_MODE: "select",
+    INPUT_FRAMEWORK: "dotnet",
+    "INPUT_DOTNET-RUNNER": "vstest",
+    "INPUT_WORKING-DIRECTORY": "Api.Tests",
+    "INPUT_ALLOW-EXPERIMENTAL": "true",
+    "INPUT_SHARE-CODE-PATHS": "src",
+    "INPUT_DOCUMENTATION-PATHS": "docs/**\n.agents/skills/**/SKILL.md",
+    "INPUT_MANDATORY-TEST-PATHS": "Api.Tests/**/*.cs",
+    "INPUT_EXCLUDE-DIRECTORIES": "ios",
+    "INPUT_ALWAYS-INCLUDE": "",
+    "INPUT_MIN-TESTS": "1",
+    SCORES: JSON.stringify({
+      "App.Other.Selected": 0.9,
+      "App.Cart.Existing": 0.8,
+      "App.New.Zero": 0,
+    }),
+  };
+  const cases = [
+    { id: "App.Other.Selected", sourcePath: "Api.Tests/Other.cs" },
+    { id: "App.Other.Unrelated", sourcePath: "Api.Tests/Other.cs" },
+    { id: "App.Cart.Existing", sourcePath: edited },
+    { id: "App.Cart.Low", sourcePath: edited },
+    { id: "App.New.Zero", sourcePath: added },
+  ];
+  writeFileSync(inventory, JSON.stringify(cases));
+  const { get, report, trace, summary } = invoke(settings);
+  const { state } = JSON.parse(trace).request;
+  assert.equal(state.code_withheld, false);
+  assert.deepEqual(state.changed_paths, [added, edited, "src/Api.cs"]);
+  assert.match(state.patch, /Limit => 5/);
+  assert.doesNotMatch(state.patch, /Api\.Tests|SKILL|docs|ios/);
+  assert.equal(get("reason"), "subset");
+  assert.equal(get("run-all"), "false");
+  assert.equal(get("selected-count"), "4");
+  assert.ok(get("selection"));
+  assert.match(summary, /3 mandatory IDs/);
+  assert.match(summary, /unique VSTest IDs/);
+  assert.deepEqual(report.reasons["App.Cart.Existing"], ["changed-test", "above-threshold"]);
+  assert.deepEqual(report.reasons["App.Cart.Low"], ["changed-test"]);
+  assert.deepEqual(report.reasons["App.New.Zero"], ["changed-test"]);
+  assert.deepEqual(
+    new Set(JSON.parse(get("selected-tests"))),
+    new Set(["App.Other.Selected", "App.Cart.Existing", "App.Cart.Low", "App.New.Zero"]),
+  );
+  assert.doesNotMatch(read(get("dotnet-settings-file")), /Unrelated/);
+  assert.equal(invoke({ ...settings, INPUT_MODE: "shadow" }).get("reason"), "shadow");
+  const withheld = invoke({ ...settings, "INPUT_SHARE-CODE-PATHS": "other" });
+  assert.equal(withheld.get("reason"), "code-withheld");
+  assert.equal(JSON.parse(withheld.trace).request.state.patch, undefined);
+  for (const [extra, expected] of [
+    [{ "INPUT_FORCE-FULL-PATHS": "ios/**" }, "unsafe-change"],
+    [{ "INPUT_FORCE-FULL-PATHS": "docs/**" }, "unsafe-change"],
+    [{ "INPUT_FORCE-FULL-PATHS": edited }, "unsafe-change"],
+    [{ "INPUT_MANDATORY-TEST-PATHS": "../**" }, "invalid-mandatory-test-paths"],
+    [{ "INPUT_DOCUMENTATION-PATHS": "/docs/**" }, "invalid-documentation-paths"],
+  ] as const) {
+    const result = invoke({ ...settings, ...extra });
+    assert.equal(result.get("reason"), expected);
+    assert.equal(result.trace, "");
+  }
+  for (const rows of [
+    cases.map((c) => c.id),
+    cases.slice(0, -1),
+    [...cases, "App.Other.Unknown"],
+  ]) {
+    writeFileSync(inventory, JSON.stringify(rows));
+    const result = invoke(settings);
+    assert.equal(result.get("run-all"), "true");
+    assert.equal(result.report.detail, "unmapped-test");
+    assert.equal(result.trace, "");
+  }
+});
+
 test("score-only rules leave eligible production changes selectable", (t) => {
   const { invoke } = setup(t);
   const { get, trace } = invoke({

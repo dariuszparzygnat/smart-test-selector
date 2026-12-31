@@ -9,7 +9,11 @@ export { sensitive };
 
 export type Revisions = { base: string; head: string };
 export type PullRequest = Revisions & { merge?: string };
-export type Change = { paths: string[]; status: string; scoreOnly?: true };
+export type Change = {
+  paths: string[];
+  status: string;
+  rule?: "score-only" | "omit" | "mandatory-test";
+};
 import { resolve as resolvePath } from "node:path";
 export class UnsafeChange extends Error {
   readonly code: string;
@@ -153,7 +157,10 @@ export async function unmatchedPaths(run: Run, root: string, changed: Change[], 
   const tests = missing(config.testPaths);
   const full = missing(config.fullPaths);
   const scoreOnly = missing(config.scoreOnlyPaths);
-  if (!tests.length && !full.length && !scoreOnly.length) return;
+  const docs = missing(config.documentationPaths);
+  const mandatory = missing(config.mandatoryTestPaths);
+  if (!tests.length && !full.length && !scoreOnly.length && !docs.length && !mandatory.length)
+    return;
   let tracked: string[];
   try {
     tracked = (
@@ -171,14 +178,15 @@ export async function unmatchedPaths(run: Run, root: string, changed: Change[], 
     "test-paths": unmatched(tests),
     "force-full-paths": unmatched(full),
     ...(config.scoreOnlyPaths.length && { "score-only-paths": unmatched(scoreOnly) }),
+    ...(config.documentationPaths.length && { "documentation-paths": unmatched(docs) }),
+    ...(config.mandatoryTestPaths.length && { "mandatory-test-paths": unmatched(mandatory) }),
   };
 }
 export async function changes(
   run: Run,
   root: string,
   rev: Revisions,
-  globs: string[],
-  scoreOnlyGlobs: string[] = [],
+  config: Config,
 ): Promise<Change[]> {
   const raw = await run(
     "git",
@@ -191,8 +199,33 @@ export async function changes(
   const tokens = raw.split("\0");
   if (tokens.pop() !== "") throw new UnsafeChange();
   const result: Change[] = [];
-  const rules = globs.map(pathRule);
-  const scoreOnlyRules = scoreOnlyGlobs.map(pathRule);
+  const rules = config.fullPaths.map(pathRule);
+  const scoreOnlyRules = config.scoreOnlyPaths.map(pathRule);
+  const documentation = config.documentationPaths.map(pathRule);
+  const mandatoryTests = config.mandatoryTestPaths.map(pathRule);
+  const classify = (path: string): Change["rule"] => {
+    if (!validPath(path)) throw new UnsafeChange("unsafe-path");
+    if (rules.some((match) => match(path))) throw new UnsafeChange("force-full-path");
+    if (scoreOnlyRules.some((match) => match(path))) {
+      if (!eligibleForScoreOnly(path)) throw new UnsafeChange("protected-path");
+      return "score-only";
+    }
+    if (mandatoryTests.some((match) => match(path))) {
+      if (broad(path) || !looksLikeTest(path)) throw new UnsafeChange("protected-path");
+      return "mandatory-test";
+    }
+    if (documentation.some((match) => match(path))) {
+      if (!/\.(?:md|png|jpe?g|webp)$/i.test(path) || !eligibleForScoreOnly(path))
+        throw new UnsafeChange("protected-path");
+      return "omit";
+    }
+    if (config.excludedDirectories.some((dir) => path.startsWith(`${dir}/`))) {
+      if (sensitivePath.test(path) || /(?:^|\/)\./.test(path))
+        throw new UnsafeChange("protected-path");
+      return "omit";
+    }
+    if (broad(path)) throw new UnsafeChange("protected-path");
+  };
   for (let i = 0; i < tokens.length; ) {
     const header = tokens[i++] ?? "";
     const match =
@@ -204,18 +237,10 @@ export async function changes(
     const paths = tokens.slice(i, i + (status === "R" ? 2 : 1));
     i += paths.length;
     if (paths.length !== (status === "R" ? 2 : 1)) throw new UnsafeChange();
-    let scoreOnly = 0;
-    for (const path of paths) {
-      if (!validPath(path)) throw new UnsafeChange("unsafe-path");
-      if (rules.some((match) => match(path))) throw new UnsafeChange("force-full-path");
-      if (scoreOnlyRules.some((match) => match(path))) {
-        if (!eligibleForScoreOnly(path)) throw new UnsafeChange("protected-path");
-        scoreOnly++;
-      } else if (broad(path)) throw new UnsafeChange("protected-path");
-    }
     // Never hide the production side of a rename from local checks.
-    if (scoreOnly && scoreOnly !== paths.length) throw new UnsafeChange("mixed-rename");
-    result.push(scoreOnly ? { paths, status, scoreOnly: true } : { paths, status });
+    const [rule, ...rest] = paths.map(classify);
+    if (rest.some((other) => other !== rule)) throw new UnsafeChange("mixed-rename");
+    result.push({ paths, status, ...(rule && { rule }) });
   }
   return result;
 }
@@ -285,8 +310,14 @@ export function evidence(changed: Change[], tests: TestCase[], testPaths: string
   }
   const mandatory = new Set<string>();
   const production: string[] = [];
-  for (const { paths, status, scoreOnly } of changed) {
-    if (scoreOnly) continue;
+  const complete = tests.every((test) => test.sourcePath);
+  for (const { paths, status, rule } of changed) {
+    if (rule === "score-only") continue;
+    if (rule === "omit") {
+      if (paths.some((path) => index.has(path) || rules.some((match) => match(path))))
+        throw new UnsafeChange("mixed-source");
+      continue;
+    }
     // A runner can collect doctests or inline tests from production files.
     // A source mapping alone cannot justify withholding the production diff.
     if (paths.some((p) => index.has(p) && !testFile(p))) throw new UnsafeChange("mixed-source");
@@ -294,23 +325,60 @@ export function evidence(changed: Change[], tests: TestCase[], testPaths: string
       // Helpers, inherited cases and assembly hooks can affect tests in
       // other files, even when the runner reports exact case locations.
       if (
+        rule !== "mandatory-test" &&
         paths.some((path) =>
           /\.(swift|cs|java|kts?|go|rb|php|scala|dart|mm?|c|cc|cpp|h|hpp)$/i.test(path),
         )
       )
         throw new UnsafeChange("shared-test-source");
       const ids = index.get(paths.at(-1) ?? "");
-      if (status === "D" || !ids || (status === "R" && !testFile(paths[0] ?? "")))
+      if (
+        status === "D" ||
+        !ids ||
+        (status === "R" && !testFile(paths[0] ?? "")) ||
+        (rule === "mandatory-test" && !complete)
+      )
         throw new UnsafeChange("unmapped-test");
       for (const id of ids) mandatory.add(id);
     } else production.push(...paths);
   }
   // A file replaced by a directory can make a literal Git pathspec recursive.
   for (const file of production) {
-    if (changed.some((c) => c.paths.some((p) => p.startsWith(`${file}/`))))
+    if (
+      changed.some((c) => c.paths.some((p) => p.startsWith(`${file}/`) || file.startsWith(`${p}/`)))
+    )
       throw new UnsafeChange();
   }
   return { mandatory, production };
+}
+
+// Start with complete file coverage. Only drop a method when the adapter
+// proves that its declaration is unchanged and identifies changed tests in
+// the same file. Helper-only edits still keep every test mapped to that file.
+export async function refineChangedTests(
+  run: Run,
+  root: string,
+  rev: Revisions,
+  changes: Change[],
+  tests: TestCase[],
+  mandatory: Set<string>,
+  unchangedMethods: (before: string, after: string) => Promise<Set<string>>,
+) {
+  for (const { status, paths, rule } of changes) {
+    const path = paths[0];
+    if (rule !== "mandatory-test" || status !== "M" || !path?.endsWith(".cs")) continue;
+    const ids = tests.filter((test) => test.sourcePath === path).map((test) => test.id);
+    if (ids.length < 2) continue;
+    const snapshot = (sha: string) =>
+      run("git", ["cat-file", "blob", `${sha}:${path}`], root, 1024 * 1024, 10_000);
+    try {
+      const same = await unchangedMethods(await snapshot(rev.base), await snapshot(rev.head));
+      if (ids.some((id) => !same.has(id)))
+        for (const id of ids) if (same.has(id)) mandatory.delete(id);
+    } catch {
+      // Parsing, toolchain or size limitations leave the file mandatory.
+    }
+  }
 }
 
 // An imported test module can also supply fixtures, registrations or helpers
@@ -507,9 +575,13 @@ export async function context(
   changed: Change[],
   production: string[],
 ) {
-  const paths = changed.flatMap((c) => c.paths);
-  const localOnly = changed.some((c) => c.scoreOnly);
-  const checked = localOnly ? changed.filter((c) => !c.scoreOnly).flatMap((c) => c.paths) : paths;
+  const scoped = changed.filter((c) => c.rule !== "omit");
+  const paths = scoped.flatMap((c) => c.paths);
+  const grantPaths = scoped.filter((c) => c.rule !== "mandatory-test").flatMap((c) => c.paths);
+  const localOnly = changed.some((c) => c.rule === "score-only");
+  const checked = localOnly
+    ? scoped.filter((c) => c.rule !== "score-only").flatMap((c) => c.paths)
+    : paths;
   await checkSetupSources(run, root, rev.head, checked);
   const sources = new Set(production);
   await checkTestReferences(
@@ -518,7 +590,7 @@ export async function context(
     rev.head,
     checked.filter((p) => !sources.has(p)),
   );
-  if (!production.length) return { paths, patch: "", localOnly };
+  if (!production.length) return { paths, grantPaths, patch: "", localOnly };
   // Check for embedded tests and generated sources even when the changed
   // hunk only contains an assertion or a string literal.
   const markers =
@@ -565,5 +637,5 @@ export async function context(
     sensitivePatch(patch)
   )
     throw new UnsafeChange("unsafe-patch");
-  return { paths, patch, localOnly };
+  return { paths, grantPaths, patch, localOnly };
 }

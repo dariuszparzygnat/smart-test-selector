@@ -26,10 +26,12 @@ jobs:
         with:
           api-key: ${{ secrets.JEV_API_KEY }}
           mode: shadow
-          # Optional after reviewing the path names. No patch or filters on a match.
-          score-only-paths: |
+          # Review these optional paths before enabling production diff sharing.
+          documentation-paths: |
             docs/**/*.md
-            Example.Tests/**/*.cs
+            docs/screenshots/**/*.png
+          # With matching portable symbols, include new and modified C# methods.
+          mandatory-test-paths: Example.Tests/**/*Tests.cs
           discovery-timeout: '180'
           framework: dotnet
           dotnet-runner: vstest
