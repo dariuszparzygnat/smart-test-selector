@@ -7,7 +7,7 @@ Only the repository owner decides whether to distribute privately, tag or publis
 Hold the release if any of these checks fail. No runner needs to be stable to release the guarded Action.
 
 - [ ] Verify that push and merge queue events bypass scoring and selection with an explicit base, a key and both opt-ins. Require the complete suite in the merge queue when available. Run it on pushes to the protected branch as well.
-- [ ] Inspect offline request traces for both modes. Confirm that only explicit folder grants can enable a production diff, every path must qualify, test bodies stay excluded and paths-only proposals never emit filters. Check the [data disclosure](README.md#what-leaves-the-runner) against the actual requests.
+- [ ] Inspect offline request traces for both modes. Confirm that only explicit folder grants can enable a production diff, every path must qualify, test bodies stay excluded and paths-only proposals never emit filters. Check the [data disclosure](README-LLM.md#what-leaves-the-runner) against the actual requests.
 - [ ] Verify the [tier check](src/policy.ts) for auto detection, explicit runners, supplied files and custom commands. Experimental selection requires a separate explicit opt-in. Confirm that shadow and every fallback publish no executable selection.
 
 ## Runner promotion
@@ -16,7 +16,7 @@ All runners begin experimental. Choose the first two or three pilots by access t
 
 Before collecting evidence, record the runner and filter type, inventory source, runner versions, scoring context, model, selection policy, repository cohort and failure classification process. For each group, require **zero missed reproducible or unexplained failures across at least 100 distinct held-out failing PRs from at least two real repositories**. A single missed failing ID counts even if other selected tests failed. Compare a validated proper subset to a complete run on the same revision and configuration. Exclude tuning runs, passing PRs, confirmed flaky-only PRs, duplicates and fallbacks from the denominator. Preserve any miss across reruns and report all exclusions. Unresolved inventory gaps and incomplete evidence block promotion.
 
-Keep paths-only results separate. Runner promotion alone never authorizes paths-only selection. Use the [audit procedure](README.md#evaluate-before-rollout) and publish only approved aggregate evidence in a reviewed change to the stable native runner list. Repeat validation after material changes. A new missed failure calls for a return to shadow and investigation.
+Keep paths-only results separate. Runner promotion alone never authorizes paths-only selection. Use the [audit procedure](README-LLM.md#evaluate-before-rollout) and publish only approved aggregate evidence in a reviewed change to the stable native runner list. Repeat validation after material changes. A new missed failure calls for a return to shadow and investigation.
 
 ## Verify the candidate
 

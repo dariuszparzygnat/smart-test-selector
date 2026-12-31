@@ -11,8 +11,10 @@ import { inventory as discoverInventory, normalize } from "../src/discovery.ts";
 import { config, fixture } from "./helpers.ts";
 
 const yaml = (file: string) => parse(readFileSync(file, "utf8"));
+
 test("action contract matches the runtime defaults and consumer workflows", () => {
   const action = yaml("action.yml");
+  const readme = readFileSync("README.md", "utf8");
   assert.deepEqual(action.runs, { using: "node24", main: "dist/index.js" });
   const keys = new Set<string>();
   const defaults = parseInputs((k) => {
@@ -35,7 +37,9 @@ test("action contract matches the runtime defaults and consumer workflows", () =
     "dotnet",
     "junit",
   ]) {
-    const doc = yaml(`examples/${name}.yml`);
+    const path = `examples/${name}.yml`;
+    assert.ok(readme.includes(`](${path})`), `Missing README link to ${path}`);
+    const doc = yaml(path);
     assert.deepEqual(doc.on, {
       pull_request: null,
       merge_group: { types: ["checks_requested"] },
@@ -187,29 +191,51 @@ test("mandatory Playwright project and route rules survive a real filtered run",
     assert.equal(result.stats.skipped, 0);
   }
 });
-test("README tables and snippets agree with the metadata", () => {
-  const readme = readFileSync("README.md", "utf8");
+
+test("the full reference documents every selector input and output", () => {
+  const reference = readFileSync("README-LLM.md", "utf8");
   const manifest = yaml("action.yml");
   for (const [section, fields] of [
     ["Inputs", manifest.inputs],
     ["Outputs", manifest.outputs],
   ] as const) {
-    const block = readme.split(`## ${section}\n`)[1]?.split("\n## ")[0] ?? "";
+    const block = reference.split(`## ${section}\n`)[1]?.split("\n## ")[0] ?? "";
     const documented = [...block.matchAll(/^\| `([a-z-]+)` \|/gm)].map((m) => m[1]);
     assert.deepEqual(documented, Object.keys(fields));
   }
-  for (const match of readme.matchAll(/```(yaml|json)\n([\s\S]*?)\n```/g)) {
-    const snippet = String(match[2]);
-    if (match[1] === "json") normalize(snippet);
-    else {
+});
+
+for (const file of ["README.md", "README-LLM.md"]) {
+  test(`${file} defaults and snippets agree with the Action metadata`, () => {
+    const doc = readFileSync(file, "utf8");
+    const selector = yaml("action.yml");
+    const runner = yaml("run/action.yml");
+    for (const [, key, value] of doc.matchAll(/^\| `([a-z-]+)` \| `'?([^'`]+)'?` \| /gm)) {
+      assert.ok(key && key in selector.inputs, key);
+      assert.equal(value, selector.inputs[key].default, key);
+    }
+    for (const [, output] of doc.matchAll(/steps\.selector\.outputs\.([a-z-]+)/g)) {
+      assert.ok(output && output in selector.outputs, output);
+    }
+    for (const match of doc.matchAll(/```(yaml|json)\n([\s\S]*?)\n```/g)) {
+      const snippet = String(match[2]);
+      if (match[1] === "json") {
+        normalize(snippet);
+        continue;
+      }
       const data = parse(snippet);
       for (const step of Array.isArray(data) ? data : [data]) {
-        if (step.with) parseInputs((k) => step.with[k] ?? "");
+        if (step.with) {
+          const action = step.uses?.includes("/run@") ? runner : selector;
+          for (const key of Object.keys(step.with)) assert.ok(key in action.inputs, key);
+          if (action === selector) parseInputs((k) => step.with[k] ?? "");
+        }
         if (step.run) execFileSync("/bin/bash", ["-n", "-c", step.run]);
       }
     }
-  }
-});
+  });
+}
+
 test("Playwright refuses unsafe test lists", async (t) => {
   const { write, temp, root, env } = fixture(t);
   const pkg = resolve("node_modules/@playwright/test");

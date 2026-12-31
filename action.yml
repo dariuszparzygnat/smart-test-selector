@@ -72,7 +72,7 @@ inputs:
   always-include:
     description: One mandatory exact test ID or glob per line
   test-paths:
-    description: Additional test paths, one repository-relative glob per line. Shared test changes can require a full run. See the supported languages in the README.
+    description: Additional test paths, one repository-relative glob per line. Shared test changes can require a full run. See "Changed test files" in README-LLM.md.
   mandatory-test-paths:
     description: Reviewed test-only globs, one per line. Include changed C# methods with native VSTest or all tests in edited files. Requires complete source mappings.
   documentation-paths:
