@@ -39,6 +39,10 @@ jobs:
           derived-data-path: ${{ runner.temp }}/DerivedData
           analysis: names
           mode: shadow
+          # Optional after reviewing the path names. No patch or filters on a match.
+          score-only-paths: |
+            docs/**/*.md
+            ExampleAppTests/**/*.swift
           threshold: '0.40'
           min-tests: '10'
           always-include: |

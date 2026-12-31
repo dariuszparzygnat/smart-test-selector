@@ -26,6 +26,10 @@ jobs:
         with:
           api-key: ${{ secrets.JEV_API_KEY }}
           mode: shadow
+          # Optional after reviewing the path names. No patch or filters on a match.
+          score-only-paths: |
+            docs/**/*.md
+            Example.Tests/**/*.cs
           discovery-timeout: '180'
           framework: dotnet
           dotnet-runner: vstest

@@ -9,7 +9,7 @@ export { sensitive };
 
 export type Revisions = { base: string; head: string };
 export type PullRequest = Revisions & { merge?: string };
-export type Change = { paths: string[]; status: string };
+export type Change = { paths: string[]; status: string; scoreOnly?: true };
 import { resolve as resolvePath } from "node:path";
 export class UnsafeChange extends Error {
   readonly code: string;
@@ -152,7 +152,8 @@ export async function unmatchedPaths(run: Run, root: string, changed: Change[], 
       .filter(({ match }) => !paths.some(match));
   const tests = missing(config.testPaths);
   const full = missing(config.fullPaths);
-  if (!tests.length && !full.length) return;
+  const scoreOnly = missing(config.scoreOnlyPaths);
+  if (!tests.length && !full.length && !scoreOnly.length) return;
   let tracked: string[];
   try {
     tracked = (
@@ -166,13 +167,18 @@ export async function unmatchedPaths(run: Run, root: string, changed: Change[], 
   tracked.pop();
   const unmatched = (rules: typeof tests) =>
     rules.filter(({ match }) => !tracked.some(match)).map(({ index }) => index);
-  return { "test-paths": unmatched(tests), "force-full-paths": unmatched(full) };
+  return {
+    "test-paths": unmatched(tests),
+    "force-full-paths": unmatched(full),
+    ...(config.scoreOnlyPaths.length && { "score-only-paths": unmatched(scoreOnly) }),
+  };
 }
 export async function changes(
   run: Run,
   root: string,
   rev: Revisions,
   globs: string[],
+  scoreOnlyGlobs: string[] = [],
 ): Promise<Change[]> {
   const raw = await run(
     "git",
@@ -186,6 +192,7 @@ export async function changes(
   if (tokens.pop() !== "") throw new UnsafeChange();
   const result: Change[] = [];
   const rules = globs.map(pathRule);
+  const scoreOnlyRules = scoreOnlyGlobs.map(pathRule);
   for (let i = 0; i < tokens.length; ) {
     const header = tokens[i++] ?? "";
     const match =
@@ -197,22 +204,44 @@ export async function changes(
     const paths = tokens.slice(i, i + (status === "R" ? 2 : 1));
     i += paths.length;
     if (paths.length !== (status === "R" ? 2 : 1)) throw new UnsafeChange();
+    let scoreOnly = 0;
     for (const path of paths) {
       if (!validPath(path)) throw new UnsafeChange("unsafe-path");
       if (rules.some((match) => match(path))) throw new UnsafeChange("force-full-path");
-      if (broad(path)) throw new UnsafeChange("protected-path");
+      if (scoreOnlyRules.some((match) => match(path))) {
+        if (!eligibleForScoreOnly(path)) throw new UnsafeChange("protected-path");
+        scoreOnly++;
+      } else if (broad(path)) throw new UnsafeChange("protected-path");
     }
-    result.push({ paths, status });
+    // Never hide the production side of a rename from local checks.
+    if (scoreOnly && scoreOnly !== paths.length) throw new UnsafeChange("mixed-rename");
+    result.push(scoreOnly ? { paths, status, scoreOnly: true } : { paths, status });
   }
   return result;
+}
+
+const sourceExtension =
+  /\.(?:swift|m|mm|h|c|cc|cpp|hpp|py|[cm]?js|jsx|[cm]?ts|tsx|css|scss|vue|svelte|razor|java|kt|kts|cs|go|rb|php|scala|dart|rs)$/i;
+const sensitivePath =
+  /secret|credential|private[-_]?key|api[-_]?key|password|provision|entitlement/i;
+
+// Even an overly broad opt-in cannot approve arbitrary manifests, hidden
+// configuration, credentials or workflows. Only names leave the checkout.
+function eligibleForScoreOnly(path: string) {
+  if (sensitivePath.test(path)) return false;
+  if (/(?:^|\/)\./.test(path)) return /^\.agents\/skills\/[^./][^/]*\/SKILL\.md$/.test(path);
+  return (
+    /\.(?:md|mdx|png|jpe?g|webp)$/i.test(path) ||
+    /(?:^|\/)project\.ya?ml$/i.test(path) ||
+    (sourceExtension.test(path) && looksLikeTest(path))
+  );
 }
 
 // Unknown extensions and infrastructure changes are deliberately ineligible.
 function broad(path: string) {
   return (
-    !/\.(?:swift|m|mm|h|c|cc|cpp|hpp|py|[cm]?js|jsx|[cm]?ts|tsx|css|scss|vue|svelte|razor|java|kt|kts|cs|go|rb|php|scala|dart|rs)$/i.test(
-      path,
-    ) ||
+    !sourceExtension.test(path) ||
+    sensitivePath.test(path) ||
     /(^|\/)(?:\.|__?(?:mocks|snapshots|fixtures)__?|node_modules|pods|vendor|build|buildSrc|build-logic|dist|generated|coverage|scripts?|ci|fastlane|support|sharedtests?|test(?:helpers?|support|utils?|data|resources)|fixtures?|snapshots?|mocks?)(?:\/|$)/i.test(
       path,
     ) ||
@@ -220,7 +249,7 @@ function broad(path: string) {
       path,
     ) ||
     /(?:^|\/)\./.test(path) ||
-    /(?:secret|credential|private[-_]?key|api[-_]?key|password|provision|entitlement|snapshot|fixture|generated|\.g\.|\.gen\.|\.pb\.|\.min\.|\.designer\.|\.config\.|buildsettings|base[-_]?test|test[-_]?(?:base|setup|helper|support|utils|environment)|global[-_]?(?:setup|teardown)|(?:setup|teardown)[-_.]?(?:tests|jest|vitest|playwright)|(?:jest|vitest|playwright)[-_.]?(?:setup|teardown))/i.test(
+    /(?:snapshot|fixture|generated|\.g\.|\.gen\.|\.pb\.|\.min\.|\.designer\.|\.config\.|buildsettings|base[-_]?test|test[-_]?(?:base|setup|helper|support|utils|environment)|global[-_]?(?:setup|teardown)|(?:setup|teardown)[-_.]?(?:tests|jest|vitest|playwright)|(?:jest|vitest|playwright)[-_.]?(?:setup|teardown))/i.test(
       path,
     ) ||
     /(^|\/)(?:package(?:@[^/]*)?|conftest|setup|teardown|bootstrap|gradlew|dependencies|.*\.gradle|.*\.lock|globalusings|.*\.setup|.*\.teardown)\./i.test(
@@ -256,7 +285,8 @@ export function evidence(changed: Change[], tests: TestCase[], testPaths: string
   }
   const mandatory = new Set<string>();
   const production: string[] = [];
-  for (const { paths, status } of changed) {
+  for (const { paths, status, scoreOnly } of changed) {
+    if (scoreOnly) continue;
     // A runner can collect doctests or inline tests from production files.
     // A source mapping alone cannot justify withholding the production diff.
     if (paths.some((p) => index.has(p) && !testFile(p))) throw new UnsafeChange("mixed-source");
@@ -478,15 +508,17 @@ export async function context(
   production: string[],
 ) {
   const paths = changed.flatMap((c) => c.paths);
-  await checkSetupSources(run, root, rev.head, paths);
+  const localOnly = changed.some((c) => c.scoreOnly);
+  const checked = localOnly ? changed.filter((c) => !c.scoreOnly).flatMap((c) => c.paths) : paths;
+  await checkSetupSources(run, root, rev.head, checked);
   const sources = new Set(production);
   await checkTestReferences(
     run,
     root,
     rev.head,
-    paths.filter((p) => !sources.has(p)),
+    checked.filter((p) => !sources.has(p)),
   );
-  if (!production.length) return { paths, patch: "" };
+  if (!production.length) return { paths, patch: "", localOnly };
   // Check for embedded tests and generated sources even when the changed
   // hunk only contains an assertion or a string literal.
   const markers =
@@ -523,7 +555,8 @@ export async function context(
     "--",
     ...production,
   ];
-  const patch = await run("git", args, root, 24_000, 10_000);
+  // A larger local scan is only for changes that cannot send any patch.
+  const patch = await run("git", args, root, localOnly ? 128 * 1024 : 24_000, 10_000);
   if (
     !patch ||
     /Binary files |GIT binary patch|\0|^[-+].*(?:@generated|auto-generated|do not edit|code generated|XCTestCase|@Test\b|\bdef test_|(?<![.$])\b(?:describe|test|it)(?:\.\w+)*\s*[(`])/im.test(
@@ -532,5 +565,5 @@ export async function context(
     sensitivePatch(patch)
   )
     throw new UnsafeChange("unsafe-patch");
-  return { paths, patch };
+  return { paths, patch, localOnly };
 }

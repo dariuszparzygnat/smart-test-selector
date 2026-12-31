@@ -99,8 +99,86 @@ function setup(t: TestContext, testPath = "Tests/SmokeTests.py") {
     );
     return { get, report: JSON.parse(report), trace: read(trace), summary: read(summary), logs };
   }
-  return { invoke, base, head, temp, root, inventory };
+  return { invoke, base, head, temp, root, inventory, write, commit };
 }
+test("reviewed mixed changes reach Jev without hunks or executable filters", (t) => {
+  const { invoke, write, commit, inventory } = setup(t, "Tests/CheckoutTests.cs");
+  const extra = [
+    ".agents/skills/design/SKILL.md",
+    "docs/cart.md",
+    "ios/project.yml",
+    "ios/Tests/CartSnapshotTests.swift",
+    "ios/scripts/cart.test.cjs",
+  ];
+  for (const path of extra) write(path, "PRIVATE_TEST_BODY");
+  write("docs/cart.png", Buffer.from([1, 0, 2]));
+  write("src/Session.swift", "let ttl = 123\n".repeat(3000));
+  const inputs = {
+    INPUT_HEAD: commit(),
+    INPUT_MODE: "select",
+    "INPUT_ALLOW-EXPERIMENTAL": "true",
+    "INPUT_SHARE-CODE-PATHS": ".",
+    "INPUT_SCORE-ONLY-PATHS": [
+      ".agents/skills/**/SKILL.md",
+      "docs/**",
+      "ios/project.yml",
+      "ios/Tests/**/*.swift",
+      "ios/scripts/*.test.cjs",
+      "Tests/**/*.cs",
+    ].join("\n"),
+  };
+  const paths = [...extra, "docs/cart.png", "Tests/CheckoutTests.cs", "src/Session.swift"].sort();
+  for (const framework of ["xcode", "dotnet"]) {
+    const names = framework === "xcode" ? ids : ids.map((_, i) => `Example.Cart.Test${i}`);
+    writeFileSync(inventory, JSON.stringify(names));
+    const { get, report, trace, summary } = invoke({
+      ...inputs,
+      INPUT_FRAMEWORK: framework,
+      "INPUT_DOTNET-RUNNER": framework === "dotnet" ? "vstest" : "auto",
+    });
+    assert.deepEqual(JSON.parse(trace).request.state, {
+      changed_paths: paths,
+      code_withheld: true,
+    });
+    assert.equal(report.scoring.requests, 1);
+    assert.equal(report.detail, "score-only-path");
+    assert.equal(report.codeContext, "paths-only");
+    assert.match(summary, /Scoring requests/);
+    assert.equal(get("reason"), "code-withheld");
+    assert.equal(get("run-all"), "true");
+    assert.ok(report.proposedIds.length < names.length);
+  }
+  const failed = invoke({ ...inputs, BROKEN: "auth" });
+  assert.equal(failed.get("reason"), "api-error");
+  assert.equal(failed.get("run-all"), "true");
+  for (const [extra, expected] of [
+    [{ "INPUT_SCORE-ONLY-PATHS": "" }, "unsafe-change"],
+    [{ "INPUT_SCORE-ONLY-PATHS": "../docs/**" }, "invalid-score-only-paths"],
+    [{ "INPUT_FORCE-FULL-PATHS": "ios/project.yml" }, "unsafe-change"],
+    [{ "INPUT_API-KEY": "" }, "missing-key"],
+    [{ GITHUB_EVENT_NAME: "push" }, "full-suite-event"],
+  ] as const) {
+    const result = invoke({ ...inputs, ...extra });
+    assert.equal(result.get("reason"), expected);
+    assert.equal(result.trace, "");
+  }
+  write("src/Session.swift", 'let password = "placeholder"');
+  const sensitive = invoke({ ...inputs, INPUT_HEAD: commit() });
+  assert.equal(sensitive.get("reason"), "unsafe-change");
+  assert.equal(sensitive.trace, "");
+});
+
+test("score-only rules leave eligible production changes selectable", (t) => {
+  const { invoke } = setup(t);
+  const { get, trace } = invoke({
+    ...optedIn,
+    INPUT_MODE: "select",
+    INPUT_FRAMEWORK: "xcode",
+    "INPUT_SCORE-ONLY-PATHS": "docs/**",
+  });
+  assert.equal(get("reason"), "subset");
+  assert.match(JSON.parse(trace).request.state.patch, /let ttl=1800/);
+});
 test("the bundled Xcode selector rejects a raw slash only when it would emit that filter", (t) => {
   const { invoke, inventory } = setup(t);
   const raw = "AppTests/Cart/`loads /items`()";

@@ -143,6 +143,27 @@ test("conservative broad, sensitive and unrecognized defaults", async () => {
     await assert.rejects(changes(fake, ".", { base: "a", head: "b" }, []), UnsafeChange, path);
   }
 });
+test("score-only rules cannot approve sensitive paths, unrelated infrastructure or half a rename", async () => {
+  const rev = { base: "a", head: "b" };
+  for (const path of [
+    "docs/api-key.md",
+    "docs/.env.md",
+    ".github/workflows/project.yml",
+    ".agents/skills/cart/.secrets/notes.md",
+    "ios/App.entitlements",
+    "src/keys.pem",
+    "package-lock.json",
+    "Tests/PasswordTests.cs",
+    "src/Checkout.swift",
+    "src/Generated.swift",
+  ]) {
+    const raw = async () => `:100644 100644 a b M\0${path}\0`;
+    await assert.rejects(changes(raw, ".", rev, [], ["**"]), /protected-path/, path);
+  }
+  const rename = async () => ":100644 100644 a b R100\0src/Cart.swift\0docs/Cart.md\0";
+  await assert.rejects(changes(rename, ".", rev, [], ["docs/**"]), /mixed-rename/);
+  await assert.rejects(changes(rename, ".", rev, ["src/**"], ["docs/**"]), /force-full-path/);
+});
 test("mapped changes select all tests in that source and withhold bodies, pathspecs are literal", async (t) => {
   const { root, env, write, commit } = fixture(t);
   write("src/[a].ts", "export const x=1\n");

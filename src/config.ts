@@ -179,6 +179,7 @@ export function parseInputs(read: (key: string) => string) {
     codeDirectories: patterns("share-code-paths").map(codeDirectory),
     allowExperimental: experimental === "true",
     testPaths: patterns("test-paths").map(repositoryGlob),
+    scoreOnlyPaths: patterns("score-only-paths").map(repositoryGlob),
     framework,
     provider,
     timeoutMs: Number(timeout) * 1000,

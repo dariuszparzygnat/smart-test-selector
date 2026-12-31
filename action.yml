@@ -70,6 +70,8 @@ inputs:
     description: One mandatory exact test ID or glob per line
   test-paths:
     description: Additional test paths, one repository-relative glob per line. Shared test changes can require a full run. See the supported languages in the README.
+  score-only-paths:
+    description: Optional repository globs for reviewed documentation, images, project.yml and test sources. A match permits paths-only scoring and requires the full suite. One per line.
   force-full-paths:
     description: One additional repository path glob per line requiring all tests
   base:

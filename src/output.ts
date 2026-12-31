@@ -126,12 +126,13 @@ export async function publish(config: Config, dir: string, d: Decision) {
     `### Smart Test Selector · ${config.provider} · ${d.runner ?? config.framework}${d.runnerTier ? ` (${d.runnerTier})` : ""}`,
     `**${reason}** — ${outcomes[reason]} ${d.detail ?? ""}` +
       (d.codeContext ? ` Scoring context — ${d.codeContext}.` : ""),
-    "Inventory | Proposed | Effective | Selection time",
-    "--- | --- | --- | ---",
+    "Inventory | Proposed | Effective | Scoring requests | Selection time",
+    "--- | --- | --- | --- | ---",
     [
       total ?? "unknown",
       proposed ? `${proposed} (${proposedPct}% fewer)` : "unavailable",
       `${effective ?? "all"} (${pct}% fewer)`,
+      d.metrics.requests,
       `${elapsedMs} ms`,
     ].join(" | "),
   ];

@@ -23952,6 +23952,7 @@ function parseInputs(read) {
     codeDirectories: patterns("share-code-paths").map(codeDirectory),
     allowExperimental: experimental === "true",
     testPaths: patterns("test-paths").map(repositoryGlob),
+    scoreOnlyPaths: patterns("score-only-paths").map(repositoryGlob),
     framework,
     provider,
     timeoutMs: Number(timeout) * 1e3,
@@ -32064,7 +32065,8 @@ async function unmatchedPaths(run2, root, changed, config2) {
   const missing = (rules) => rules.map((rule, index) => ({ index: index + 1, match: pathRule(rule) })).filter(({ match }) => !paths.some(match));
   const tests = missing(config2.testPaths);
   const full = missing(config2.fullPaths);
-  if (!tests.length && !full.length) return;
+  const scoreOnly = missing(config2.scoreOnlyPaths);
+  if (!tests.length && !full.length && !scoreOnly.length) return;
   let tracked;
   try {
     tracked = (await run2("git", ["ls-files", "--cached", "-z"], root, 8 * 1024 * 1024, 1e4)).split("\0");
@@ -32073,9 +32075,13 @@ async function unmatchedPaths(run2, root, changed, config2) {
   }
   tracked.pop();
   const unmatched = (rules) => rules.filter(({ match }) => !tracked.some(match)).map(({ index }) => index);
-  return { "test-paths": unmatched(tests), "force-full-paths": unmatched(full) };
+  return {
+    "test-paths": unmatched(tests),
+    "force-full-paths": unmatched(full),
+    ...config2.scoreOnlyPaths.length && { "score-only-paths": unmatched(scoreOnly) }
+  };
 }
-async function changes(run2, root, rev, globs) {
+async function changes(run2, root, rev, globs, scoreOnlyGlobs = []) {
   const raw = await run2(
     "git",
     [...diff, "--raw", "--no-abbrev", "-z", rev.base, rev.head, "--"],
@@ -32088,6 +32094,7 @@ async function changes(run2, root, rev, globs) {
   if (tokens.pop() !== "") throw new UnsafeChange();
   const result = [];
   const rules = globs.map(pathRule);
+  const scoreOnlyRules = scoreOnlyGlobs.map(pathRule);
   for (let i2 = 0; i2 < tokens.length; ) {
     const header = tokens[i2++] ?? "";
     const match = /^:(?:100(?:644|755)|000000) (?:100(?:644|755)|000000) [0-9a-f]+ [0-9a-f]+ ([AMD]|R\d+)$/.exec(
@@ -32098,23 +32105,33 @@ async function changes(run2, root, rev, globs) {
     const paths = tokens.slice(i2, i2 + (status === "R" ? 2 : 1));
     i2 += paths.length;
     if (paths.length !== (status === "R" ? 2 : 1)) throw new UnsafeChange();
+    let scoreOnly = 0;
     for (const path of paths) {
       if (!validPath(path)) throw new UnsafeChange("unsafe-path");
       if (rules.some((match2) => match2(path))) throw new UnsafeChange("force-full-path");
-      if (broad(path)) throw new UnsafeChange("protected-path");
+      if (scoreOnlyRules.some((match2) => match2(path))) {
+        if (!eligibleForScoreOnly(path)) throw new UnsafeChange("protected-path");
+        scoreOnly++;
+      } else if (broad(path)) throw new UnsafeChange("protected-path");
     }
-    result.push({ paths, status });
+    if (scoreOnly && scoreOnly !== paths.length) throw new UnsafeChange("mixed-rename");
+    result.push(scoreOnly ? { paths, status, scoreOnly: true } : { paths, status });
   }
   return result;
 }
+var sourceExtension = /\.(?:swift|m|mm|h|c|cc|cpp|hpp|py|[cm]?js|jsx|[cm]?ts|tsx|css|scss|vue|svelte|razor|java|kt|kts|cs|go|rb|php|scala|dart|rs)$/i;
+var sensitivePath = /secret|credential|private[-_]?key|api[-_]?key|password|provision|entitlement/i;
+function eligibleForScoreOnly(path) {
+  if (sensitivePath.test(path)) return false;
+  if (/(?:^|\/)\./.test(path)) return /^\.agents\/skills\/[^./][^/]*\/SKILL\.md$/.test(path);
+  return /\.(?:md|mdx|png|jpe?g|webp)$/i.test(path) || /(?:^|\/)project\.ya?ml$/i.test(path) || sourceExtension.test(path) && looksLikeTest(path);
+}
 function broad(path) {
-  return !/\.(?:swift|m|mm|h|c|cc|cpp|hpp|py|[cm]?js|jsx|[cm]?ts|tsx|css|scss|vue|svelte|razor|java|kt|kts|cs|go|rb|php|scala|dart|rs)$/i.test(
-    path
-  ) || /(^|\/)(?:\.|__?(?:mocks|snapshots|fixtures)__?|node_modules|pods|vendor|build|buildSrc|build-logic|dist|generated|coverage|scripts?|ci|fastlane|support|sharedtests?|test(?:helpers?|support|utils?|data|resources)|fixtures?|snapshots?|mocks?)(?:\/|$)/i.test(
+  return !sourceExtension.test(path) || sensitivePath.test(path) || /(^|\/)(?:\.|__?(?:mocks|snapshots|fixtures)__?|node_modules|pods|vendor|build|buildSrc|build-logic|dist|generated|coverage|scripts?|ci|fastlane|support|sharedtests?|test(?:helpers?|support|utils?|data|resources)|fixtures?|snapshots?|mocks?)(?:\/|$)/i.test(
     path
   ) || /(?:^|\/)(?:build\.rs|settings\.gradle\.kts|.*\.csproj|assemblyinfo\.cs|.*\.d\.ts|(?:vitest\.workspace|jest\.preset|karma\.conf|gulpfile|gruntfile|webpack\.mix)(?:\.babel)?\.[cm]?[jt]s|noxfile\.py)$/i.test(
     path
-  ) || /(?:^|\/)\./.test(path) || /(?:secret|credential|private[-_]?key|api[-_]?key|password|provision|entitlement|snapshot|fixture|generated|\.g\.|\.gen\.|\.pb\.|\.min\.|\.designer\.|\.config\.|buildsettings|base[-_]?test|test[-_]?(?:base|setup|helper|support|utils|environment)|global[-_]?(?:setup|teardown)|(?:setup|teardown)[-_.]?(?:tests|jest|vitest|playwright)|(?:jest|vitest|playwright)[-_.]?(?:setup|teardown))/i.test(
+  ) || /(?:^|\/)\./.test(path) || /(?:snapshot|fixture|generated|\.g\.|\.gen\.|\.pb\.|\.min\.|\.designer\.|\.config\.|buildsettings|base[-_]?test|test[-_]?(?:base|setup|helper|support|utils|environment)|global[-_]?(?:setup|teardown)|(?:setup|teardown)[-_.]?(?:tests|jest|vitest|playwright)|(?:jest|vitest|playwright)[-_.]?(?:setup|teardown))/i.test(
     path
   ) || /(^|\/)(?:package(?:@[^/]*)?|conftest|setup|teardown|bootstrap|gradlew|dependencies|.*\.gradle|.*\.lock|globalusings|.*\.setup|.*\.teardown)\./i.test(
     path
@@ -32140,7 +32157,8 @@ function evidence(changed, tests, testPaths = []) {
   }
   const mandatory = /* @__PURE__ */ new Set();
   const production = [];
-  for (const { paths, status } of changed) {
+  for (const { paths, status, scoreOnly } of changed) {
+    if (scoreOnly) continue;
     if (paths.some((p2) => index.has(p2) && !testFile(p2))) throw new UnsafeChange("mixed-source");
     if (paths.some(testFile)) {
       if (paths.some(
@@ -32325,15 +32343,17 @@ async function checkSetupSources(run2, root, head, paths) {
 }
 async function context(run2, root, rev, changed, production) {
   const paths = changed.flatMap((c2) => c2.paths);
-  await checkSetupSources(run2, root, rev.head, paths);
+  const localOnly = changed.some((c2) => c2.scoreOnly);
+  const checked = localOnly ? changed.filter((c2) => !c2.scoreOnly).flatMap((c2) => c2.paths) : paths;
+  await checkSetupSources(run2, root, rev.head, checked);
   const sources = new Set(production);
   await checkTestReferences(
     run2,
     root,
     rev.head,
-    paths.filter((p2) => !sources.has(p2))
+    checked.filter((p2) => !sources.has(p2))
   );
-  if (!production.length) return { paths, patch: "" };
+  if (!production.length) return { paths, patch: "", localOnly };
   const markers = "^[[:space:]]*(#\\[.*(test|bench)|mod tests[[:space:]]*\\{|@(Test|Suite|ParameterizedTest|RepeatedTest|Theory|RunWith|org[.]junit[.])|(async[[:space:]]+)?def test_|\\[(Fact|Test|Theory))|(^|[^[:alnum:]_$.])(describe|it|test)([.][[:alnum:]_]+)*[[:space:]]*[(`]|^[[:space:]]*>>>[[:space:]]|import[.]meta[.]vitest|XCTestCase|@generated|auto-generated|Code generated .* DO NOT EDIT";
   const mixed = await run2(
     "git",
@@ -32367,12 +32387,12 @@ async function context(run2, root, rev, changed, production) {
     "--",
     ...production
   ];
-  const patch = await run2("git", args, root, 24e3, 1e4);
+  const patch = await run2("git", args, root, localOnly ? 128 * 1024 : 24e3, 1e4);
   if (!patch || /Binary files |GIT binary patch|\0|^[-+].*(?:@generated|auto-generated|do not edit|code generated|XCTestCase|@Test\b|\bdef test_|(?<![.$])\b(?:describe|test|it)(?:\.\w+)*\s*[(`])/im.test(
     patch
   ) || sensitivePatch(patch))
     throw new UnsafeChange("unsafe-patch");
-  return { paths, patch };
+  return { paths, patch, localOnly };
 }
 
 // src/adapters/filters.ts
@@ -32585,6 +32605,7 @@ var outcomes = {
   "missing-key": "No scoring provider key supplied.",
   "git-unavailable": "Check the tested revision, event and fetch-depth: 0. Supply base outside PRs.",
   "invalid-test-paths": "Check test-paths for absolute paths, parent directories or backslashes. Use repository-relative globs with forward slashes.",
+  "invalid-score-only-paths": "Check score-only-paths for absolute paths, parent directories or backslashes. Use repository-relative globs with forward slashes.",
   "invalid-force-full-paths": "Check force-full-paths for absolute paths, parent directories or backslashes. Use repository-relative globs with forward slashes.",
   "empty-diff": "No changed paths.",
   "unsafe-change": "Broad, sensitive, oversized or unmapped change. Check test source mappings and path rules.",
@@ -32604,8 +32625,8 @@ var outcomes = {
   shadow: "Preview only. Run the full suite.",
   subset: "Validated subset available."
 };
-function scoringChange({ paths, patch }, directories) {
-  if (patch && paths.every((path) => directories.some((dir) => dir === "." || path.startsWith(`${dir}/`))))
+function scoringChange({ paths, patch, localOnly }, directories) {
+  if (!localOnly && patch && paths.every((path) => directories.some((dir) => dir === "." || path.startsWith(`${dir}/`))))
     return { paths, code: "production-diff", patch };
   return { paths, code: "paths-only" };
 }
@@ -32640,11 +32661,12 @@ async function select(config2, key, deps = { run, now: Date.now, env: process.en
     if (config2.command.includes(key))
       throw new ConfigurationError("Do not put the API key in list-command");
     if (config2.testPaths.includes("")) return finish("invalid-test-paths");
+    if (config2.scoreOnlyPaths.includes("")) return finish("invalid-score-only-paths");
     if (config2.fullPaths.includes("")) return finish("invalid-force-full-paths");
     const rev = await revisions(run2, root, config2, pr);
     data.revisions = rev;
     await checkCheckout(run2, root, rev.head);
-    const changed = await changes(run2, root, rev, config2.fullPaths);
+    const changed = await changes(run2, root, rev, config2.fullPaths, config2.scoreOnlyPaths);
     if (!changed.length) return finish("empty-diff");
     data.unmatchedPaths = await unmatchedPaths(run2, root, changed, config2);
     failure = "discovery-failed";
@@ -32681,6 +32703,7 @@ async function select(config2, key, deps = { run, now: Date.now, env: process.en
     const backend = providerFor(config2.provider);
     if (!backend) throw new ConfigurationError("Unknown provider");
     const change = scoringChange(state, config2.codeDirectories);
+    if (state.localOnly) data.detail = "score-only-path";
     data.codeContext = change.code;
     const scores = await (deps.score ?? backend.score)({
       signal: AbortSignal.timeout(backend.limits.timeoutMs),
@@ -32704,6 +32727,10 @@ async function select(config2, key, deps = { run, now: Date.now, env: process.en
     data.proposal = proposal;
     data.scores = scores;
     if (proposal.ids.length === tests.length) return finish("all-selected");
+    if (state.localOnly) {
+      await checkCheckout(run2, root, rev.head);
+      return finish(config2.mode === "shadow" ? "shadow" : "code-withheld");
+    }
     failure = "unsafe-filter";
     if (inv.requiredProjects?.length) {
       const projects = new Set(proposal.ids.map((id) => id.match(/^\[([^\]]+)\] › /)?.[1] ?? ""));
@@ -32869,12 +32896,13 @@ async function publish(config2, dir, d2) {
   const summary2 = [
     `### Smart Test Selector \xB7 ${config2.provider} \xB7 ${d2.runner ?? config2.framework}${d2.runnerTier ? ` (${d2.runnerTier})` : ""}`,
     `**${reason}** \u2014 ${outcomes[reason]} ${d2.detail ?? ""}` + (d2.codeContext ? ` Scoring context \u2014 ${d2.codeContext}.` : ""),
-    "Inventory | Proposed | Effective | Selection time",
-    "--- | --- | --- | ---",
+    "Inventory | Proposed | Effective | Scoring requests | Selection time",
+    "--- | --- | --- | --- | ---",
     [
       total ?? "unknown",
       proposed ? `${proposed} (${proposedPct}% fewer)` : "unavailable",
       `${effective ?? "all"} (${pct}% fewer)`,
+      d2.metrics.requests,
       `${elapsedMs} ms`
     ].join(" | ")
   ];

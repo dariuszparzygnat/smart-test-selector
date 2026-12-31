@@ -47,6 +47,8 @@ export const outcomes = {
     "Check the tested revision, event and fetch-depth: 0. Supply base outside PRs.",
   "invalid-test-paths":
     "Check test-paths for absolute paths, parent directories or backslashes. Use repository-relative globs with forward slashes.",
+  "invalid-score-only-paths":
+    "Check score-only-paths for absolute paths, parent directories or backslashes. Use repository-relative globs with forward slashes.",
   "invalid-force-full-paths":
     "Check force-full-paths for absolute paths, parent directories or backslashes. Use repository-relative globs with forward slashes.",
   "empty-diff": "No changed paths.",
@@ -93,10 +95,11 @@ type Dependencies = { run: Run; score?: Scorer; now: () => number; env: NodeJS.P
 // One unapproved path withholds the entire patch, including both sides
 // of a rename. Construct a fresh object before crossing the provider boundary.
 function scoringChange(
-  { paths, patch }: Awaited<ReturnType<typeof context>>,
+  { paths, patch, localOnly }: Awaited<ReturnType<typeof context>>,
   directories: string[],
 ): ChangeContext {
   if (
+    !localOnly &&
     patch &&
     paths.every((path) => directories.some((dir) => dir === "." || path.startsWith(`${dir}/`)))
   )
@@ -139,11 +142,12 @@ export async function select(
     if (config.command.includes(key))
       throw new ConfigurationError("Do not put the API key in list-command");
     if (config.testPaths.includes("")) return finish("invalid-test-paths");
+    if (config.scoreOnlyPaths.includes("")) return finish("invalid-score-only-paths");
     if (config.fullPaths.includes("")) return finish("invalid-force-full-paths");
     const rev = await revisions(run, root, config, pr);
     data.revisions = rev;
     await checkCheckout(run, root, rev.head);
-    const changed = await changes(run, root, rev, config.fullPaths);
+    const changed = await changes(run, root, rev, config.fullPaths, config.scoreOnlyPaths);
     if (!changed.length) return finish("empty-diff");
     data.unmatchedPaths = await unmatchedPaths(run, root, changed, config);
     failure = "discovery-failed";
@@ -186,6 +190,7 @@ export async function select(
     const backend = providerFor(config.provider);
     if (!backend) throw new ConfigurationError("Unknown provider");
     const change = scoringChange(state, config.codeDirectories);
+    if (state.localOnly) data.detail = "score-only-path";
     data.codeContext = change.code;
     const scores = await (deps.score ?? backend.score)({
       signal: AbortSignal.timeout(backend.limits.timeoutMs),
@@ -209,6 +214,10 @@ export async function select(
     data.proposal = proposal;
     data.scores = scores;
     if (proposal.ids.length === tests.length) return finish("all-selected");
+    if (state.localOnly) {
+      await checkCheckout(run, root, rev.head);
+      return finish(config.mode === "shadow" ? "shadow" : "code-withheld");
+    }
     failure = "unsafe-filter";
     if (inv.requiredProjects?.length) {
       const projects = new Set(proposal.ids.map((id) => id.match(/^\[([^\]]+)\] › /)?.[1] ?? ""));
