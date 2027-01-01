@@ -3,11 +3,15 @@ import { pathRule } from "./globs.ts";
 import { pytestConfigs } from "./adapters/pytest.ts";
 import type { Config } from "./config.ts";
 import { type TestCase, validPath } from "./inventory.ts";
-import { type Run, nonPrEvents } from "./runtime.ts";
+import { type Run, nonPrEvents, OutputLimitExceeded } from "./runtime.ts";
 import { sensitive, sensitivePatch } from "./secrets.ts";
 export { sensitive };
 
 export type Revisions = { base: string; head: string };
+export type LineStats = { additions: number; deletions: number; changedLines: number };
+export const maxChangedFiles = 150;
+export const maxPatchBytes = 24_000;
+export const maxLocalPatchBytes = 128 * 1024;
 export type PullRequest = Revisions & { merge?: string };
 export type Change = {
   paths: string[];
@@ -232,7 +236,8 @@ export async function changes(
       /^:(?:100(?:644|755)|000000) (?:100(?:644|755)|000000) [0-9a-f]+ [0-9a-f]+ ([AMD]|R\d+)$/.exec(
         header,
       );
-    if (!match?.[1] || result.length >= 150) throw new UnsafeChange();
+    if (!match?.[1]) throw new UnsafeChange();
+    if (result.length >= maxChangedFiles) throw new UnsafeChange("too-many-files");
     const status = match[1][0] ?? "";
     const paths = tokens.slice(i, i + (status === "R" ? 2 : 1));
     i += paths.length;
@@ -243,6 +248,48 @@ export async function changes(
     result.push({ paths, status, ...(rule && { rule }) });
   }
   return result;
+}
+
+// Use the same revisions and rename detection as the path checks. Git's
+// numstat counts edits as a deletion plus an addition, without diff headers.
+export async function lineStats(
+  run: Run,
+  root: string,
+  rev: Revisions,
+  changed: Change[],
+): Promise<LineStats> {
+  const raw = await run(
+    "git",
+    [...diff, "--numstat", "-z", rev.base, rev.head, "--"],
+    root,
+    128 * 1024,
+    10_000,
+  ).catch(() => {
+    throw new UnsafeChange("line-count-unavailable");
+  });
+  const tokens = raw.split("\0");
+  let i = 0;
+  let additions = 0;
+  let deletions = 0;
+  for (const { paths, rule } of changed) {
+    const row = tokens[i++]?.match(/^(\d+|-)\t(\d+|-)\t(.*)$/u);
+    // With -z a rename has an empty third field followed by both paths.
+    if (!row) throw new UnsafeChange("line-count-unavailable");
+    const names = row[3] ? [row[3]] : [tokens[i++], tokens[i++]];
+    if (paths.length !== names.length || paths.some((path, index) => path !== names[index]))
+      throw new UnsafeChange("line-count-unavailable");
+    if (rule === "omit") continue;
+    if (row[1] === "-" && row[2] === "-") {
+      if (rule === "score-only") continue;
+      throw new UnsafeChange("binary-change");
+    }
+    additions += Number(row[1]);
+    deletions += Number(row[2]);
+  }
+  const changedLines = additions + deletions;
+  if (tokens.length !== i + 1 || tokens[i] !== "" || !Number.isSafeInteger(changedLines))
+    throw new UnsafeChange("line-count-unavailable");
+  return { additions, deletions, changedLines };
 }
 
 const sourceExtension =
@@ -628,7 +675,17 @@ export async function context(
     ...production,
   ];
   // A larger local scan is only for changes that cannot send any patch.
-  const patch = await run("git", args, root, localOnly ? 128 * 1024 : 24_000, 10_000);
+  const patch = await run(
+    "git",
+    args,
+    root,
+    localOnly ? maxLocalPatchBytes : maxPatchBytes,
+    10_000,
+  ).catch((error) => {
+    if (error instanceof OutputLimitExceeded)
+      throw new UnsafeChange(localOnly ? "local-patch-too-large" : "patch-too-large");
+    throw new UnsafeChange("patch-unavailable");
+  });
   if (
     !patch ||
     /Binary files |GIT binary patch|\0|^[-+].*(?:@generated|auto-generated|do not edit|code generated|XCTestCase|@Test\b|\bdef test_|(?<![.$])\b(?:describe|test|it)(?:\.\w+)*\s*[(`])/im.test(

@@ -3,9 +3,59 @@ import { realpath, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type Decision, outcomes } from "./action.ts";
 import type { Config } from "./config.ts";
+import { maxChangedFiles, maxLocalPatchBytes, maxPatchBytes } from "./git.ts";
 import { workingDir } from "./runtime.ts";
 import { selectionRef } from "./selection.ts";
 import { maxInlineFilter, runSettings, settingsName, vstestFilter } from "./vstest.ts";
+
+const count = (value: number) => value.toLocaleString("en-US");
+
+// A single selectable ID can cover many executed test cases.
+function inventoryUnit(runner: Decision["runner"]) {
+  if (runner === "junit") return "JUnit classes";
+  if (runner === "jest-files") return "Jest test files";
+  if (runner === "vstest") return "VSTest IDs";
+  return "inventory IDs";
+}
+
+// Only fixed descriptions and aggregate numbers belong in public annotations.
+const unsafeDetails: Record<string, string> = {
+  "too-many-files": `More than ${maxChangedFiles} files changed.`,
+  "line-count-unavailable": "Git could not verify the number of changed lines.",
+  "patch-too-large": `The production diff exceeds the ${count(maxPatchBytes)}-byte safety limit.`,
+  "local-patch-too-large": `The production diff exceeds the ${count(maxLocalPatchBytes)}-byte local scan limit.`,
+  "patch-unavailable": "Git could not provide a complete production diff.",
+  "binary-change": "An in-scope change contains binary data.",
+  "unsafe-patch": "The production diff failed local content checks.",
+  "sensitive-inventory": "A test identifier or name failed local content checks.",
+  "sensitive-content": "The scoring input failed local content checks.",
+  "force-full-path": "A changed path matched force-full-paths.",
+  "protected-path": "A changed path is protected or outside the supported file types.",
+  "unsafe-path": "A changed path could not be validated.",
+  "mixed-rename": "A rename crossed a path rule boundary.",
+  "unmapped-test": "The selector could not map every changed test to the inventory.",
+  "mixed-source": "A changed file may mix production, generated or test code.",
+  "shared-test-source": "A changed source may affect tests in other files.",
+  "shared-test-module": "Other tests may depend on a changed test module.",
+  "conditional-tests": "Conditional tests prevent reliable selection.",
+  "dirty-checkout": "Tracked files changed in the working tree or index.",
+  "checkout-changed": "The checked-out commit changed during selection.",
+  "unsupported-change": "The Git change could not be safely classified.",
+};
+
+function explain(d: Decision, config: Config) {
+  const { reason, detail, lineStats } = d;
+  const code = detail ? `${reason} (${detail})` : reason;
+  const lines = lineStats
+    ? `${count(lineStats.changedLines)} changed ${lineStats.changedLines === 1 ? "line" : "lines"} (+${count(lineStats.additions)} / -${count(lineStats.deletions)})`
+    : "";
+  const limit = count(config.maxChangedLines);
+  if (detail === "changed-lines-exceeded" && lines)
+    return `${code} — ${lines} exceed max-changed-lines (${limit}).`;
+  const description = reason === "unsafe-change" && detail ? unsafeDetails[detail] : undefined;
+  const stats = lines ? ` ${lines} out of ${limit} allowed.` : "";
+  return `${code} — ${description ?? outcomes[reason]}${stats}`;
+}
 
 async function atomic(dir: string, name: string, text: string) {
   const path = join(dir, name);
@@ -37,6 +87,16 @@ export async function publish(config: Config, dir: string, d: Decision) {
   const effective = selected?.length ?? total;
   const proposedPct = proposed ? reduction(proposed) : undefined;
   const pct = selected ? reduction(selected.length) : 0;
+  const unit = inventoryUnit(d.runner);
+  const headline = runAll
+    ? `Full suite · ${pct}% reduction in ${unit}`
+    : `Selected ${effective} of ${total} ${unit} · ${pct}% fewer`;
+  const explanation = explain(d, config);
+  const preview =
+    runAll && proposed && proposed !== total
+      ? ` Proposed ${proposed} of ${total} ${unit} (${proposedPct}% fewer).`
+      : "";
+  const message = `${headline}. ${explanation}${preview}`;
   const report = await atomic(
     dir,
     "report.json",
@@ -51,6 +111,10 @@ export async function publish(config: Config, dir: string, d: Decision) {
       dotnetScoreConditional: config.scoreConditional,
       codeContext: d.codeContext ?? null,
       detail: d.detail ?? null,
+      additions: d.lineStats?.additions ?? null,
+      deletions: d.lineStats?.deletions ?? null,
+      changedLines: d.lineStats?.changedLines ?? null,
+      maxChangedLines: config.maxChangedLines,
       unmatchedAlways: d.unmatchedAlways ?? null,
       unmatchedPaths: d.unmatchedPaths,
       mode: config.mode,
@@ -124,11 +188,13 @@ export async function publish(config: Config, dir: string, d: Decision) {
       `No tests matched ${d.unmatchedAlways.length} always-include rule(s). Check the rule numbers in the private report.`,
     );
   }
-  if (!["force-full", "full-suite-event", "all-selected", "shadow", "subset"].includes(reason))
-    core.warning(`${reason} — ${outcomes[reason]}`);
+  const annotation = { title: "Smart Test Selector" };
+  if (["force-full", "full-suite-event", "all-selected", "shadow", "subset"].includes(reason))
+    core.notice(message, annotation);
+  else core.warning(message, annotation);
   const summary = [
     `### Smart Test Selector · ${config.provider} · ${d.runner ?? config.framework}${d.runnerTier ? ` (${d.runnerTier})` : ""}`,
-    `**${reason}** — ${outcomes[reason]} ${d.detail ?? ""}` +
+    `**${headline}**\n\n${explanation}` +
       (d.codeContext ? ` Scoring context — ${d.codeContext}.` : "") +
       (changedCount
         ? ` The proposal includes ${changedCount} mandatory IDs from changed test files.`
@@ -164,6 +230,9 @@ export async function publish(config: Config, dir: string, d: Decision) {
     "proposed-count": proposed,
     "proposed-reduction-percentage": proposedPct,
     reason,
+    "reason-detail": d.detail,
+    "changed-lines": d.lineStats?.changedLines,
+    "decision-message": message,
     report,
     "selected-tests-file": path,
     "selected-tests": Buffer.byteLength(compact) <= 16_384 ? compact : "",

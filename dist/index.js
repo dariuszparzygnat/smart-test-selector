@@ -11262,11 +11262,11 @@ var require_pluralizer = __commonJS({
         this.singular = singular;
         this.plural = plural;
       }
-      pluralize(count) {
-        const one = count === 1;
+      pluralize(count2) {
+        const one = count2 === 1;
         const keys = one ? singulars : plurals;
         const noun = one ? this.singular : this.plural;
-        return { ...keys, count, noun };
+        return { ...keys, count: count2, noun };
       }
     };
   }
@@ -18706,15 +18706,15 @@ ${value}`;
           pos = 0;
         }
       }
-      discardLeadingBytes(count) {
-        while (count > 0 && this.lineChunkIndex < this.chunks.length) {
+      discardLeadingBytes(count2) {
+        while (count2 > 0 && this.lineChunkIndex < this.chunks.length) {
           const chunk = this.chunks[this.lineChunkIndex];
           const remaining = chunk.length - this.linePos;
-          if (count < remaining) {
-            this.linePos += count;
-            count = 0;
+          if (count2 < remaining) {
+            this.linePos += count2;
+            count2 = 0;
           } else {
-            count -= remaining;
+            count2 -= remaining;
             this.lineChunkIndex++;
             this.linePos = 0;
           }
@@ -21010,13 +21010,13 @@ var require_parse2 = __commonJS({
         consume(token.value);
       };
       const negate = () => {
-        let count = 1;
+        let count2 = 1;
         while (peek() === "!" && (peek(2) !== "(" || peek(3) === "?")) {
           advance();
           state.start++;
-          count++;
+          count2++;
         }
-        if (count % 2 === 0) {
+        if (count2 % 2 === 0) {
           return false;
         }
         state.negated = true;
@@ -22345,6 +22345,9 @@ function error(message, properties = {}) {
 function warning(message, properties = {}) {
   issueCommand("warning", toCommandProperties(properties), message instanceof Error ? message.toString() : message);
 }
+function notice(message, properties = {}) {
+  issueCommand("notice", toCommandProperties(properties), message instanceof Error ? message.toString() : message);
+}
 
 // src/action.ts
 import { mkdtemp as mkdtemp2, realpath as realpath5 } from "node:fs/promises";
@@ -22577,6 +22580,8 @@ function track(stop) {
     if (!active.size) for (const signal of signals) process.off(signal, cancel);
   };
 }
+var OutputLimitExceeded = class extends Error {
+};
 var run = (program, args, cwd, limit = maxInventory, timeout = 6e4, options = {}) => new Promise((accept, reject) => {
   const grouped = process.platform !== "win32";
   const launch = () => spawn(program, args, {
@@ -22620,7 +22625,9 @@ var run = (program, args, cwd, limit = maxInventory, timeout = 6e4, options = {}
     }
     child.stdout.destroy();
     child.stderr.destroy();
-    reject(new Error("Command failed or exceeded its limits"));
+    reject(
+      bytes > limit ? new OutputLimitExceeded("Output limit exceeded") : new Error("Command failed or exceeded its limits")
+    );
   }
   const timer = setTimeout(fail, timeout);
   child.on("error", fail);
@@ -23510,13 +23517,13 @@ var jest = {
     const files = /* @__PURE__ */ new Map();
     const sharedSources = /* @__PURE__ */ new Set();
     const seen = /* @__PURE__ */ new Set();
-    let count = 0;
+    let count2 = 0;
     for (const suite of data.testResults) {
       if (!record(suite) || !Array.isArray(suite.assertionResults) || suite.status === "failed")
         invalid();
       const { path: path2, local } = source(ctx, suite.name);
       for (const row of suite.assertionResults) {
-        count++;
+        count2++;
         if (!record(row)) invalid();
         if (row.status === "pending" || row.status === "todo") {
           if (row.wouldRun !== void 0 && row.wouldRun !== false) invalid();
@@ -23530,7 +23537,7 @@ var jest = {
         tests.push({ id, name: `${path2} \u203A ${id}`, sourcePath: path2 });
       }
     }
-    if (count !== data.numTotalTests) invalid();
+    if (count2 !== data.numTotalTests) invalid();
     if (seen.size !== tests.length) {
       if (!/--runTestsByPath\b/.test(help)) throw new Unsupported();
       const rows = [...files].map(([id, path2]) => ({ id, name: path2, sourcePath: path2 }));
@@ -23715,8 +23722,8 @@ var junit = {
       cwd
     );
     const lines = raw.trimEnd().split(/\r?\n/);
-    const count = lines.pop();
-    if (count !== `count:${lines.length}`) invalid();
+    const count2 = lines.pop();
+    if (count2 !== `count:${lines.length}`) invalid();
     const names = lines.map((line) => {
       if (!line.startsWith("class:")) invalid();
       return line.slice(6);
@@ -23769,10 +23776,10 @@ var rust = {
       invalid();
     const names = /* @__PURE__ */ new Map();
     let bytes = 0;
-    let count = 0;
+    let count2 = 0;
     for (const row of messages40) {
       if (row.reason !== "compiler-artifact" || !row.profile?.test || !row.executable) continue;
-      if (!manifests.has(row.manifest_path) || ++count > 100) invalid();
+      if (!manifests.has(row.manifest_path) || ++count2 > 100) invalid();
       const file = posixRelative(root, resolve6(field(row.target?.src_path)));
       if (!validPath(file)) invalid();
       const executable = field(row.executable);
@@ -23889,6 +23896,7 @@ function parseInputs(read) {
   const scoreConditional = input("dotnet-score-conditional", "false");
   const threshold = input("threshold", "0.40");
   const min = input("min-tests", "10");
+  const maxChangedLines = input("max-changed-lines", "500");
   const provider = input("provider", "jev");
   const backend = providerFor(provider);
   requireInput(Boolean(backend), "Unknown provider. Use jev");
@@ -23948,6 +23956,10 @@ function parseInputs(read) {
   requireInput(
     /^[1-9]\d*$/.test(min) && Number.isSafeInteger(Number(min)),
     "min-tests must be a positive integer"
+  );
+  requireInput(
+    /^[1-9]\d*$/.test(maxChangedLines) && Number.isSafeInteger(Number(maxChangedLines)),
+    "max-changed-lines must be a positive integer"
   );
   requireInput(backend?.validateModel(model) === true, `Invalid model for provider ${provider}`);
   requireInput(
@@ -24036,6 +24048,7 @@ function parseInputs(read) {
     force: force === "true",
     threshold: Number(threshold),
     min: Number(min),
+    maxChangedLines: Number(maxChangedLines),
     model,
     workingDirectory,
     file,
@@ -25863,36 +25876,36 @@ var parseSet = (after) => {
   codes.sort((a2, b2) => a2 - b2);
   return { chars: String.fromCharCode(...codes), end };
 };
-var parseCount = (count) => {
+var parseCount = (count2) => {
   const setExample = "[...]";
-  if (count === "+") {
+  if (count2 === "+") {
     throw new Error(`\`+\` is not supported. Write \`${setExample}{1,}\`.`);
   }
   const alwaysTrue = () => {
-    throw new Error(`\`${count}\` makes the guard always true. The count should be \`{n,}\`, and n is 1 or more.`);
+    throw new Error(`\`${count2}\` makes the guard always true. The count should be \`{n,}\`, and n is 1 or more.`);
   };
-  if (count === "*" || count === "?") {
+  if (count2 === "*" || count2 === "?") {
     return alwaysTrue();
   }
-  const matched = /^\{(\d+)(,(\d*))?\}$/.exec(count);
+  const matched = /^\{(\d+)(,(\d*))?\}$/.exec(count2);
   if (!matched) {
-    if (count === "") {
+    if (count2 === "") {
       throw new Error("The set should be followed by a count, such as `{40,}`.");
     }
-    throw new Error(`\`${count}\` is not supported. After the set, only a count such as \`{40,}\` is supported.`);
+    throw new Error(`\`${count2}\` is not supported. After the set, only a count such as \`{40,}\` is supported.`);
   }
   const least = matched[1];
   if (Number(least) === 0) {
     return alwaysTrue();
   }
   if (matched[2] === void 0) {
-    throw new Error(`\`${count}\` is not supported, because the guard does not check where the characters end. Write \`{${least},}\`.`);
+    throw new Error(`\`${count2}\` is not supported, because the guard does not check where the characters end. Write \`{${least},}\`.`);
   }
   if (matched[3] !== "") {
-    throw new Error(`\`${count}\` is not supported, because the guard does not check the most count. Write \`{${least},}\`.`);
+    throw new Error(`\`${count2}\` is not supported, because the guard does not check the most count. Write \`{${least},}\`.`);
   }
   if (least.startsWith("0")) {
-    throw new Error(`\`${count}\` is not supported. Write the count without \`0\` at its start.`);
+    throw new Error(`\`${count2}\` is not supported. Write the count without \`0\` at its start.`);
   }
   const min = Number(least);
   if (min > MAX_GUARD_MIN) {
@@ -26378,11 +26391,11 @@ var SecretLintProfiler = class {
   /**
    * Count something that has no duration
    */
-  count(type, id, count = 1) {
+  count(type, id, count2 = 1) {
     if (!this.enabled) {
       return;
     }
-    this.statOf(type, id).count += count;
+    this.statOf(type, id).count += count2;
   }
   add(type, id, startTime, endTime) {
     const stat6 = this.statOf(type, id);
@@ -26742,36 +26755,36 @@ var writeKeywordPrefilter = ({ firstHalves, lastHalves, starts }, keywords, guar
   });
 };
 var collectWords = (firstHalves, lastHalves, words, from, to2, candidates) => {
-  let count = 0;
+  let count2 = 0;
   let index = from | 0;
   const end = to2 | 0;
   let word = words[index] & FOLD_WORD | 0;
   let bits = firstHalves[word & 65535] & lastHalves[word >>> 16] | 0;
   while (index < end) {
-    candidates[count] = index;
+    candidates[count2] = index;
     index = index + 1 | 0;
     word = words[index] & FOLD_WORD | 0;
     const nextBits = firstHalves[word & 65535] & lastHalves[word >>> 16] | 0;
-    count = count + (-(bits & nextBits >>> 16) >>> 31) | 0;
+    count2 = count2 + (-(bits & nextBits >>> 16) >>> 31) | 0;
     bits = nextBits;
   }
-  return count;
+  return count2;
 };
 var keepStarts = (starts, words, candidates, length) => {
-  let count = 0;
+  let count2 = 0;
   for (let i2 = 0; i2 < length; i2 = i2 + 1 | 0) {
     const index = candidates[i2] | 0;
-    candidates[count] = index;
+    candidates[count2] = index;
     const word = words[index] & FOLD_WORD | 0;
     const next = words[index + 1 | 0] & FOLD_WORD | 0;
     const isStart = starts[Math.imul(word, HASH_MULTIPLIER) >>> HASH_SHIFT] | starts[Math.imul(word >>> 8 | next << 24, HASH_MULTIPLIER) >>> HASH_SHIFT] | starts[Math.imul(word >>> 16 | next << 16, HASH_MULTIPLIER) >>> HASH_SHIFT] | starts[Math.imul(word >>> 24 | next << 8, HASH_MULTIPLIER) >>> HASH_SHIFT];
-    count = count + isStart | 0;
+    count2 = count2 + isStart | 0;
   }
-  return count;
+  return count2;
 };
 var findCandidateWords = ({ firstHalves, lastHalves, starts }, words, from, to2, candidates) => {
-  const count = collectWords(firstHalves, lastHalves, words, from, to2, candidates);
-  return count === 0 ? 0 : keepStarts(starts, words, candidates, count);
+  const count2 = collectWords(firstHalves, lastHalves, words, from, to2, candidates);
+  return count2 === 0 ? 0 : keepStarts(starts, words, candidates, count2);
 };
 
 // node_modules/@secretlint/core/module/helper/keyword-matcher.js
@@ -27080,12 +27093,12 @@ var createKeywordMatcher = (keywords, guards = [], options = {}) => {
     let rest = 0;
     for (let from = 0; from < wordCount; from += PREFILTER_CHUNK_WORDS) {
       const to2 = Math.min(from + PREFILTER_CHUNK_WORDS, wordCount);
-      const count = findCandidateWords(tables, words, from, to2, candidates);
-      judgePrefilter(to2 - from, count);
-      if (pauseBytes > 0 || count * MIN_CHUNK_WORDS_PER_CANDIDATE > PREFILTER_CHUNK_WORDS) {
+      const count2 = findCandidateWords(tables, words, from, to2, candidates);
+      judgePrefilter(to2 - from, count2);
+      if (pauseBytes > 0 || count2 * MIN_CHUNK_WORDS_PER_CANDIDATE > PREFILTER_CHUNK_WORDS) {
         break;
       }
-      for (let i2 = 0; i2 < count; i2++) {
+      for (let i2 = 0; i2 < count2; i2++) {
         const wordStart = candidates[i2] * WORD_SIZE2;
         const startLimit = wordStart + WORD_SIZE2;
         let offset = 0;
@@ -32032,6 +32045,9 @@ async function containsSecret(fields) {
 
 // src/git.ts
 import { resolve as resolvePath } from "node:path";
+var maxChangedFiles = 150;
+var maxPatchBytes = 24e3;
+var maxLocalPatchBytes = 128 * 1024;
 var UnsafeChange = class extends Error {
   code;
   constructor(code = "unsupported-change") {
@@ -32203,7 +32219,8 @@ async function changes(run2, root, rev, config2) {
     const match = /^:(?:100(?:644|755)|000000) (?:100(?:644|755)|000000) [0-9a-f]+ [0-9a-f]+ ([AMD]|R\d+)$/.exec(
       header
     );
-    if (!match?.[1] || result.length >= 150) throw new UnsafeChange();
+    if (!match?.[1]) throw new UnsafeChange();
+    if (result.length >= maxChangedFiles) throw new UnsafeChange("too-many-files");
     const status = match[1][0] ?? "";
     const paths = tokens.slice(i2, i2 + (status === "R" ? 2 : 1));
     i2 += paths.length;
@@ -32213,6 +32230,39 @@ async function changes(run2, root, rev, config2) {
     result.push({ paths, status, ...rule && { rule } });
   }
   return result;
+}
+async function lineStats(run2, root, rev, changed) {
+  const raw = await run2(
+    "git",
+    [...diff, "--numstat", "-z", rev.base, rev.head, "--"],
+    root,
+    128 * 1024,
+    1e4
+  ).catch(() => {
+    throw new UnsafeChange("line-count-unavailable");
+  });
+  const tokens = raw.split("\0");
+  let i2 = 0;
+  let additions = 0;
+  let deletions = 0;
+  for (const { paths, rule } of changed) {
+    const row = tokens[i2++]?.match(/^(\d+|-)\t(\d+|-)\t(.*)$/u);
+    if (!row) throw new UnsafeChange("line-count-unavailable");
+    const names = row[3] ? [row[3]] : [tokens[i2++], tokens[i2++]];
+    if (paths.length !== names.length || paths.some((path, index) => path !== names[index]))
+      throw new UnsafeChange("line-count-unavailable");
+    if (rule === "omit") continue;
+    if (row[1] === "-" && row[2] === "-") {
+      if (rule === "score-only") continue;
+      throw new UnsafeChange("binary-change");
+    }
+    additions += Number(row[1]);
+    deletions += Number(row[2]);
+  }
+  const changedLines = additions + deletions;
+  if (tokens.length !== i2 + 1 || tokens[i2] !== "" || !Number.isSafeInteger(changedLines))
+    throw new UnsafeChange("line-count-unavailable");
+  return { additions, deletions, changedLines };
 }
 var sourceExtension = /\.(?:swift|m|mm|h|c|cc|cpp|hpp|py|[cm]?js|jsx|[cm]?ts|tsx|css|scss|vue|svelte|razor|java|kt|kts|cs|go|rb|php|scala|dart|rs)$/i;
 var sensitivePath = /secret|credential|private[-_]?key|api[-_]?key|password|provision|entitlement/i;
@@ -32506,7 +32556,17 @@ async function context(run2, root, rev, changed, production) {
     "--",
     ...production
   ];
-  const patch = await run2("git", args, root, localOnly ? 128 * 1024 : 24e3, 1e4);
+  const patch = await run2(
+    "git",
+    args,
+    root,
+    localOnly ? maxLocalPatchBytes : maxPatchBytes,
+    1e4
+  ).catch((error2) => {
+    if (error2 instanceof OutputLimitExceeded)
+      throw new UnsafeChange(localOnly ? "local-patch-too-large" : "patch-too-large");
+    throw new UnsafeChange("patch-unavailable");
+  });
   if (!patch || /Binary files |GIT binary patch|\0|^[-+].*(?:@generated|auto-generated|do not edit|code generated|XCTestCase|@Test\b|\bdef test_|(?<![.$])\b(?:describe|test|it)(?:\.\w+)*\s*[(`])/im.test(
     patch
   ) || sensitivePatch(patch))
@@ -32790,7 +32850,13 @@ async function select(config2, key, deps = { run, now: Date.now, env: process.en
     data.revisions = rev;
     await checkCheckout(run2, root, rev.head);
     const changed = await changes(run2, root, rev, config2);
-    if (changed.every((change2) => change2.rule === "omit")) return finish("empty-diff");
+    if (changed.every((change2) => change2.rule === "omit")) {
+      data.lineStats = { additions: 0, deletions: 0, changedLines: 0 };
+      return finish("empty-diff");
+    }
+    data.lineStats = await lineStats(run2, root, rev, changed);
+    if (data.lineStats.changedLines > config2.maxChangedLines)
+      throw new UnsafeChange("changed-lines-exceeded");
     data.unmatchedPaths = await unmatchedPaths(run2, root, changed, config2);
     failure = "discovery-failed";
     const inv = await inventory(config2, root, temp, dir, run2, env);
@@ -32801,7 +32867,7 @@ async function select(config2, key, deps = { run, now: Date.now, env: process.en
     if (tests.some(
       (t2) => t2.name.includes(key) || t2.id.includes(key) || sensitive(t2.name) || sensitive(t2.id)
     ))
-      return finish("unsafe-change");
+      throw new UnsafeChange("sensitive-inventory");
     const always = matchInventoryRules(inv, config2.always);
     data.unmatchedAlways = always.unmatched;
     const candidates = tests.filter((test) => !test.conditional);
@@ -32823,7 +32889,7 @@ async function select(config2, key, deps = { run, now: Date.now, env: process.en
       state.patch,
       ...tests.map((t2) => t2.name)
     ]))
-      return finish("unsafe-change");
+      throw new UnsafeChange("sensitive-content");
     failure = "api-error";
     const backend = providerFor(config2.provider);
     if (!backend) throw new ConfigurationError("Unknown provider");
@@ -32911,6 +32977,47 @@ function selectionRef(dir, runner, cwd, head, content) {
 }
 
 // src/output.ts
+var count = (value) => value.toLocaleString("en-US");
+function inventoryUnit(runner) {
+  if (runner === "junit") return "JUnit classes";
+  if (runner === "jest-files") return "Jest test files";
+  if (runner === "vstest") return "VSTest IDs";
+  return "inventory IDs";
+}
+var unsafeDetails = {
+  "too-many-files": `More than ${maxChangedFiles} files changed.`,
+  "line-count-unavailable": "Git could not verify the number of changed lines.",
+  "patch-too-large": `The production diff exceeds the ${count(maxPatchBytes)}-byte safety limit.`,
+  "local-patch-too-large": `The production diff exceeds the ${count(maxLocalPatchBytes)}-byte local scan limit.`,
+  "patch-unavailable": "Git could not provide a complete production diff.",
+  "binary-change": "An in-scope change contains binary data.",
+  "unsafe-patch": "The production diff failed local content checks.",
+  "sensitive-inventory": "A test identifier or name failed local content checks.",
+  "sensitive-content": "The scoring input failed local content checks.",
+  "force-full-path": "A changed path matched force-full-paths.",
+  "protected-path": "A changed path is protected or outside the supported file types.",
+  "unsafe-path": "A changed path could not be validated.",
+  "mixed-rename": "A rename crossed a path rule boundary.",
+  "unmapped-test": "The selector could not map every changed test to the inventory.",
+  "mixed-source": "A changed file may mix production, generated or test code.",
+  "shared-test-source": "A changed source may affect tests in other files.",
+  "shared-test-module": "Other tests may depend on a changed test module.",
+  "conditional-tests": "Conditional tests prevent reliable selection.",
+  "dirty-checkout": "Tracked files changed in the working tree or index.",
+  "checkout-changed": "The checked-out commit changed during selection.",
+  "unsupported-change": "The Git change could not be safely classified."
+};
+function explain(d2, config2) {
+  const { reason, detail, lineStats: lineStats2 } = d2;
+  const code = detail ? `${reason} (${detail})` : reason;
+  const lines = lineStats2 ? `${count(lineStats2.changedLines)} changed ${lineStats2.changedLines === 1 ? "line" : "lines"} (+${count(lineStats2.additions)} / -${count(lineStats2.deletions)})` : "";
+  const limit = count(config2.maxChangedLines);
+  if (detail === "changed-lines-exceeded" && lines)
+    return `${code} \u2014 ${lines} exceed max-changed-lines (${limit}).`;
+  const description = reason === "unsafe-change" && detail ? unsafeDetails[detail] : void 0;
+  const stats = lines ? ` ${lines} out of ${limit} allowed.` : "";
+  return `${code} \u2014 ${description ?? outcomes[reason]}${stats}`;
+}
 async function atomic(dir, name, text) {
   const path = join11(dir, name);
   await writeFile3(`${path}.tmp`, text, { encoding: "utf8", mode: 384, flag: "wx" });
@@ -32925,7 +33032,7 @@ async function publish(config2, dir, d2) {
   const selected = runAll ? void 0 : proposal?.ids;
   if (!runAll && (config2.mode !== "select" || d2.codeContext !== "production-diff" || d2.runnerTier !== "stable" && !config2.allowExperimental || !total || !selected?.length || selected.length >= total))
     throw new Error("Invalid decision");
-  const reduction = (count) => Number((100 * (1 - count / (total ?? count))).toFixed(2));
+  const reduction = (count2) => Number((100 * (1 - count2 / (total ?? count2))).toFixed(2));
   const proposed = proposal?.ids.length;
   const changedCount = proposal?.ids.filter(
     (id) => proposal.reasons[id]?.includes("changed-test")
@@ -32933,6 +33040,11 @@ async function publish(config2, dir, d2) {
   const effective = selected?.length ?? total;
   const proposedPct = proposed ? reduction(proposed) : void 0;
   const pct = selected ? reduction(selected.length) : 0;
+  const unit = inventoryUnit(d2.runner);
+  const headline = runAll ? `Full suite \xB7 ${pct}% reduction in ${unit}` : `Selected ${effective} of ${total} ${unit} \xB7 ${pct}% fewer`;
+  const explanation = explain(d2, config2);
+  const preview = runAll && proposed && proposed !== total ? ` Proposed ${proposed} of ${total} ${unit} (${proposedPct}% fewer).` : "";
+  const message = `${headline}. ${explanation}${preview}`;
   const report = await atomic(
     dir,
     "report.json",
@@ -32947,6 +33059,10 @@ async function publish(config2, dir, d2) {
       dotnetScoreConditional: config2.scoreConditional,
       codeContext: d2.codeContext ?? null,
       detail: d2.detail ?? null,
+      additions: d2.lineStats?.additions ?? null,
+      deletions: d2.lineStats?.deletions ?? null,
+      changedLines: d2.lineStats?.changedLines ?? null,
+      maxChangedLines: config2.maxChangedLines,
       unmatchedAlways: d2.unmatchedAlways ?? null,
       unmatchedPaths: d2.unmatchedPaths,
       mode: config2.mode,
@@ -33020,11 +33136,15 @@ async function publish(config2, dir, d2) {
       `No tests matched ${d2.unmatchedAlways.length} always-include rule(s). Check the rule numbers in the private report.`
     );
   }
-  if (!["force-full", "full-suite-event", "all-selected", "shadow", "subset"].includes(reason))
-    warning(`${reason} \u2014 ${outcomes[reason]}`);
+  const annotation = { title: "Smart Test Selector" };
+  if (["force-full", "full-suite-event", "all-selected", "shadow", "subset"].includes(reason))
+    notice(message, annotation);
+  else warning(message, annotation);
   const summary2 = [
     `### Smart Test Selector \xB7 ${config2.provider} \xB7 ${d2.runner ?? config2.framework}${d2.runnerTier ? ` (${d2.runnerTier})` : ""}`,
-    `**${reason}** \u2014 ${outcomes[reason]} ${d2.detail ?? ""}` + (d2.codeContext ? ` Scoring context \u2014 ${d2.codeContext}.` : "") + (changedCount ? ` The proposal includes ${changedCount} mandatory IDs from changed test files.` : "") + (d2.runner === "vstest" ? " Counts are unique VSTest IDs. One ID can run multiple cases." : ""),
+    `**${headline}**
+
+${explanation}` + (d2.codeContext ? ` Scoring context \u2014 ${d2.codeContext}.` : "") + (changedCount ? ` The proposal includes ${changedCount} mandatory IDs from changed test files.` : "") + (d2.runner === "vstest" ? " Counts are unique VSTest IDs. One ID can run multiple cases." : ""),
     "Inventory | Proposed | Effective | Scoring requests | Selection time",
     "--- | --- | --- | --- | ---",
     [
@@ -33054,6 +33174,9 @@ ${summary2.slice(2).join("\n")}
     "proposed-count": proposed,
     "proposed-reduction-percentage": proposedPct,
     reason,
+    "reason-detail": d2.detail,
+    "changed-lines": d2.lineStats?.changedLines,
+    "decision-message": message,
     report,
     "selected-tests-file": path,
     "selected-tests": Buffer.byteLength(compact) <= 16384 ? compact : "",

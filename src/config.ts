@@ -46,6 +46,7 @@ export function parseInputs(read: (key: string) => string) {
   const scoreConditional = input("dotnet-score-conditional", "false");
   const threshold = input("threshold", "0.40");
   const min = input("min-tests", "10");
+  const maxChangedLines = input("max-changed-lines", "500");
   const provider = input("provider", "jev");
   const backend = providerFor(provider);
   requireInput(Boolean(backend), "Unknown provider. Use jev");
@@ -111,6 +112,10 @@ export function parseInputs(read: (key: string) => string) {
   requireInput(
     /^[1-9]\d*$/.test(min) && Number.isSafeInteger(Number(min)),
     "min-tests must be a positive integer",
+  );
+  requireInput(
+    /^[1-9]\d*$/.test(maxChangedLines) && Number.isSafeInteger(Number(maxChangedLines)),
+    "max-changed-lines must be a positive integer",
   );
   requireInput(backend?.validateModel(model) === true, `Invalid model for provider ${provider}`);
   requireInput(
@@ -218,6 +223,7 @@ export function parseInputs(read: (key: string) => string) {
     force: force === "true",
     threshold: Number(threshold),
     min: Number(min),
+    maxChangedLines: Number(maxChangedLines),
     model,
     workingDirectory,
     file,

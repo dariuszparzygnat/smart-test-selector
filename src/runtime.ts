@@ -270,6 +270,8 @@ function track(stop: () => void) {
   };
 }
 
+export class OutputLimitExceeded extends Error {}
+
 // Never forward child output to the Actions workflow command parser.
 export const run: Run = (
   program,
@@ -326,7 +328,11 @@ export const run: Run = (
       }
       child.stdout.destroy();
       child.stderr.destroy();
-      reject(new Error("Command failed or exceeded its limits"));
+      reject(
+        bytes > limit
+          ? new OutputLimitExceeded("Output limit exceeded")
+          : new Error("Command failed or exceeded its limits"),
+      );
     }
     const timer = setTimeout(fail, timeout);
     child.on("error", fail);

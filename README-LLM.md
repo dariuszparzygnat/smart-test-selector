@@ -35,6 +35,7 @@ The following example enables filtering for trusted PR changes under `src`. For 
     framework: dotnet
     dotnet-runner: vstest
     mode: select
+    max-changed-lines: '500'
     share-code-paths: src
     allow-experimental: 'true'
 
@@ -209,6 +210,7 @@ Inputs are strings. Quote numbers and booleans. Empty optional values use the de
 | `model` | Provider default | Jev pins `jev-1.16.0`. Use an exact compatible ID. An alias resolving to a different ID fails validation. |
 | `threshold` | `0.40` | Inclusive cutoff. Use decimal notation from `0` to `1` with a leading digit. |
 | `min-tests` | `10` | Positive integer floor. If it covers all ranking candidates, the selector skips scoring and requests all tests. |
+| `max-changed-lines` | `500` | Positive integer. Above this many [changed lines](#counting-changed-lines), request all tests before discovery or scoring in either mode. |
 | `always-include` | Empty | One exact ID or case-sensitive glob per line. Exact IDs take precedence, including brackets. Swift globs such as `App/Cart/test*()` match literal parentheses. Wildcards can span slashes inside titles and parameters. |
 | `test-paths` | Empty | Additional repository-relative globs for [test files](#changed-test-files). `./probes/**` and `probes/` both withhold changes under `probes/` and require test mappings. |
 | `mandatory-test-paths` | Empty | Test-only globs. Require changed tests without sharing test bodies. Native VSTest compares C# methods. Other inventories keep every ID mapped to each changed file. |
@@ -221,6 +223,14 @@ Inputs are strings. Quote numbers and booleans. Empty optional values use the de
 | `force-full` | `false` | `true` bypasses Git analysis, discovery and scoring. Use on scheduled and release runs. |
 
 Use native discovery settings only with built-in discovery. For exceptions that specify the format of a supplied inventory, see [outputs](#outputs).
+
+### Counting changed lines
+
+The selector uses local `git diff --numstat` between the same revisions used for selection. It adds insertions and deletions. Replacing a line counts as two changes. A pure rename adds zero. With `max-changed-lines: '500'`, +400 and -100 can proceed, while +400 and -101 skip discovery and scoring and request all tests.
+
+The count includes test edits and text files under `score-only-paths`. Files omitted by `documentation-paths` and `exclude-directories` contribute nothing, so a job's count can differ from the PR total. Binary files under a score-only rule add no lines and still require all tests. Other in-scope binary changes or unverifiable counts stop selection. Earlier decisions such as a match on `force-full-paths` can bypass counting.
+
+Raising the line limit does not raise the [byte or scoring limits](#limits-and-troubleshooting). A few very long lines can still exceed the production diff budget. The selector never truncates the diff to fit.
 
 ### Path and test matching
 
@@ -363,11 +373,14 @@ Read values via `steps.selector.outputs`. Pass paths through `env` and read them
 | `selected-tests-file` | Absolute path to exact effective IDs, one per line, only for `false`. Otherwise empty. |
 | `selected-tests` | Compact JSON array when the effective subset fits 16,384 UTF-8 bytes. Otherwise empty. Never truncated. |
 | `total-count` | Unique inventory size, empty when unknown. |
-| `selected-count` | Effective count, including all known tests on full runs. Empty when unknown. |
-| `reduction-percentage` | Effective test-count reduction rounded to two decimals. Zero on full runs. |
+| `selected-count` | Effective count of inventory IDs, including all known IDs on full runs. Empty when unknown. |
+| `reduction-percentage` | Percentage of inventory IDs omitted from the effective selection, rounded to two decimals. Zero on full runs. |
 | `proposed-count` | Proposal size including in shadow mode. Empty without a reliable proposal. |
-| `proposed-reduction-percentage` | Proposed test-count reduction. Empty without a reliable proposal. |
+| `proposed-reduction-percentage` | Percentage of inventory IDs omitted from the proposal. Empty without a reliable proposal. |
 | `reason` | Stable outcome code, including `shadow`, `subset` or a full-run reason. |
+| `reason-detail` | Additional decision code such as `changed-lines-exceeded`, `patch-too-large` or `unmapped-test`. Empty when unavailable. |
+| `changed-lines` | In-scope additions plus deletions. Empty when counting was skipped or failed. |
+| `decision-message` | One line with the effective reduction, decision, explanation and any available line counts. Suitable for an existing reporting step. |
 | `report` | Absolute path to private version 1 JSON in the same job. |
 
 For custom integrations, use `runner-args-file` only when `run-all` is exactly `false` and `runner` matches the intended command. Read the JSON as an argument array. It contains no executable. If the file is absent, invalid or incompatible, run the full suite. Custom inventories use `selected-tests-file` for their own runner. With `tests-file`, native filters require an explicit matching framework. For .NET, set both `framework: dotnet` and `dotnet-runner: vstest` or `mtp`. Otherwise the file remains custom. File inventories bypass the metadata reader. Include every eligible test and handle any conditional tests in your own inventory rules.
@@ -377,7 +390,13 @@ For `framework: jest` with `tests-file`, declare what each ID means. A full test
 - Use `jest-inventory: names` for unique full names, including names ending in `.js`. The Action emits an anchored, escaped `--testNamePattern`.
 - Use `jest-inventory: files` for a verified list of existing JS or TS test files under the working directory. Each file must contain a runnable test. A raw `--listTests` export can include files containing only skipped tests or todos. Use file paths for `always-include` with a supplied file list. The Action emits `--runTestsByPath` with runner `jest-files`.
 
-The ID file is authoritative. The summary shows proposed and effective counts and reduction, scoring request count, status and elapsed time.
+The ID file is authoritative. Every decision appears in the job summary and as a step notice or warning. The headline reports the reduction in selected inventory IDs, always 0% for full runs. JUnit counts classes, Jest in file mode counts files, and VSTest counts unique IDs. One ID can represent many test cases. The summary table separates proposals from effective counts and includes the scoring request count and elapsed time. The Action needs no write permissions and posts no PR comments.
+
+> **Full suite · 0% reduction in inventory IDs**
+>
+> unsafe-change (changed-lines-exceeded) — 640 changed lines (+520 / -120) exceed max-changed-lines (500).
+
+The report records `maxChangedLines` and, when available, `additions`, `deletions` and `changedLines`. Unavailable counts are `null`. If the selector skips discovery, the inventory and selected counts remain unknown even though the full suite is requested.
 
 The report adds `provider`, requested `framework`, resolved `runner`, `runnerTier`, `inventorySource`, `allowExperimental`, `dotnetScoreConditional`, `codeContext` (`paths-only` or `production-diff` when scoring begins), fallback `detail`, `runAll`, `proposedIds`, per-ID `reasons` (`mandatory`, `changed-test`, `above-threshold`, `top-k`, `conditional`, `run-together`), `fallback`, optional `scores`, resolved `revisions`, model, thresholds, request counts, timing and available token totals. A fallback without a proposal has `proposedIds: null`.
 
@@ -390,7 +409,7 @@ Use the report for audits only. IDs may be confidential. Files are written atomi
 | Inventory | 8 MiB, 50,000 rows before deduplication, 4,096 UTF-8 bytes per field. |
 | Discovery | 60 seconds shared across commands by default. 8 MiB each for stdout and stderr. |
 | Filter arguments | 96,000 serialized bytes, 20,000 on Windows. VSTest switches to a settings file before this check. Other oversized argument arrays request all tests. |
-| Git | 10 seconds per call, 128 KiB status data, 150 changes, 24,000 patch bytes. When `score-only-paths` matches, the local production scan allows 128 KiB and no patch leaves the runner. |
+| Git | 10 seconds per call, 128 KiB each for status and line statistics, 150 changes, 500 in-scope changed lines by default, 24,000 production patch bytes. When `score-only-paths` matches, the local production scan allows 128 KiB and no patch leaves the runner. |
 | Jev | Up to two concurrent requests, 10 seconds per attempt, three attempts per batch, 80 total requests and 45 seconds total scoring. Responses capped at 256 KiB. |
 | Context | Estimate one token per serialized byte. Budget 56,000 bytes per request and 28,000 for state plus one question, below the [64k and 32k standard limits](https://docs.typesafe.ai/models#context-length). Split overflowing batches up to four levels. |
 
@@ -404,7 +423,7 @@ Transient errors including interrupted response streams, 429 and 529 use exponen
 | `missing-key`, `untrusted-pr`, `force-full` | Check the secret, repository identities, [supported events](SECURITY.md) and explicit bypass settings. Keep cross-repository PR jobs unprivileged. |
 | `git-unavailable`, `empty-diff` | Full checkout, PR payload, matching commits and history. Supply `base` for a replay. |
 | `invalid-test-paths`, `invalid-mandatory-test-paths`, `invalid-documentation-paths`, `invalid-score-only-paths`, `invalid-force-full-paths` | Use repository-relative globs with forward slashes. Absolute paths, backslashes and `..` components trigger a warning and a full run. |
-| `unsafe-change` | Check changed paths, file types, size and test mappings locally. |
+| `unsafe-change` | Check `reason-detail`. For `changed-lines-exceeded`, compare the reported total with `max-changed-lines`. For `patch-too-large` or `local-patch-too-large`, the independent byte limit applied. Other details identify issues with paths, test mappings, content or checkout state. |
 | `ambiguous-framework`, `unsupported-framework` | Choose a single project, framework and compatible runner version or supply an inventory. |
 | `ambiguous-jest-inventory` | Set `jest-inventory` to `names` or `files` to match the supplied Jest inventory. |
 | `discovery-environment` | Settings such as `GOFLAGS`, `GOEXPERIMENT`, Go architecture and cgo flags, `RUSTFLAGS`, `CARGO_TARGET_<TRIPLE>_RUSTFLAGS` or `PYTEST_ADDOPTS` can alter discovery. Supply `tests-file` from the same configuration. Nonempty Go settings files from `go env -w` and `CARGO_PROFILE_<NAME>_DEBUG_ASSERTIONS` also request all tests. Even empty `RUSTFLAGS` or `CARGO_ENCODED_RUSTFLAGS` can override Cargo configuration. For a trusted `PYTHONPATH`, you can instead set `discovery-env: PYTHONPATH`. |

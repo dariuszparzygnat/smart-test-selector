@@ -13,12 +13,14 @@ import {
   event,
   revisions,
   changes,
+  lineStats,
   checkCheckout,
   checkSwiftTraits,
   unmatchedPaths,
   evidence,
   refineChangedTests,
   context,
+  type LineStats,
   type Revisions,
 } from "./git.ts";
 import { providerFor } from "./providers/index.ts";
@@ -90,6 +92,7 @@ export type Decision = {
   proposal?: Proposal;
   scores?: Map<string, number>;
   revisions?: Revisions;
+  lineStats?: LineStats;
   metrics: Metrics;
   elapsedMs: number;
 };
@@ -153,7 +156,13 @@ export async function select(
     data.revisions = rev;
     await checkCheckout(run, root, rev.head);
     const changed = await changes(run, root, rev, config);
-    if (changed.every((change) => change.rule === "omit")) return finish("empty-diff");
+    if (changed.every((change) => change.rule === "omit")) {
+      data.lineStats = { additions: 0, deletions: 0, changedLines: 0 };
+      return finish("empty-diff");
+    }
+    data.lineStats = await lineStats(run, root, rev, changed);
+    if (data.lineStats.changedLines > config.maxChangedLines)
+      throw new UnsafeChange("changed-lines-exceeded");
     data.unmatchedPaths = await unmatchedPaths(run, root, changed, config);
     failure = "discovery-failed";
     const inv = await inventory(config, root, temp, dir, run, env);
@@ -166,7 +175,7 @@ export async function select(
         (t) => t.name.includes(key) || t.id.includes(key) || sensitive(t.name) || sensitive(t.id),
       )
     )
-      return finish("unsafe-change");
+      throw new UnsafeChange("sensitive-inventory");
     const always = matchInventoryRules(inv, config.always);
     data.unmatchedAlways = always.unmatched;
     const candidates = tests.filter((test) => !test.conditional);
@@ -192,7 +201,7 @@ export async function select(
         ...tests.map((t) => t.name),
       ]))
     )
-      return finish("unsafe-change");
+      throw new UnsafeChange("sensitive-content");
     failure = "api-error";
     const backend = providerFor(config.provider);
     if (!backend) throw new ConfigurationError("Unknown provider");

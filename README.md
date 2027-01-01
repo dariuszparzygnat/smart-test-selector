@@ -43,6 +43,7 @@ For one .NET VSTest project with no existing settings file, add these steps afte
     framework: dotnet
     dotnet-runner: vstest
     mode: shadow
+    max-changed-lines: '500'
 
 - name: Run tests
   if: ${{ !cancelled() && steps.build.outcome == 'success' }}
@@ -51,7 +52,13 @@ For one .NET VSTest project with no existing settings file, add these steps afte
   run: dotnet test --no-build -c Release
 ```
 
-Compare **Proposed** and **Effective** in the job summary. In shadow mode the settings file output is empty, so VSTest runs every test. If there's no proposal, check the [decision reason](README-LLM.md#limits-and-troubleshooting).
+Compare **Proposed** and **Effective** in the job summary. In shadow mode the settings file output is empty, so VSTest runs every test. The summary and step annotation explain each decision, including [full-suite fallbacks](README-LLM.md#limits-and-troubleshooting).
+
+> **Full suite · 0% reduction in inventory IDs**
+>
+> unsafe-change (changed-lines-exceeded) — 640 changed lines (+520 / -120) exceed max-changed-lines (500).
+
+Percentages count selectable IDs. For example, selecting one of two JUnit classes means 50% fewer classes, even if they contain different numbers of test cases.
 
 ## Configuration
 
@@ -63,8 +70,11 @@ Set these inputs under `with` on the selector step.
 | `working-directory` | `.` | Point discovery at one project. Run tests in the same directory. |
 | `threshold` | `'0.40'` | Include tests scoring at least this value. Lower it to include more. |
 | `min-tests` | `'10'` | Keep at least this many top-ranked tests. With 10 or fewer candidates, the default skips scoring. |
+| `max-changed-lines` | `'500'` | Run all tests above this many additions plus deletions. Count in-scope source and test files. |
 | `always-include` | Empty | Keep critical tests by exact ID or glob, one per line. |
 | `force-full-paths` | Empty | Skip scoring and run everything for matching repository paths, one glob per line. |
+
+At exactly the line limit, selection can proceed. Above it, the Action skips discovery and scoring. Files omitted by `documentation-paths` or `exclude-directories` do not count. The [production diff and provider limits](README-LLM.md#limits-and-troubleshooting) still apply to long lines.
 
 ### Run a subset
 

@@ -101,6 +101,110 @@ function setup(t: TestContext, testPath = "Tests/SmokeTests.py") {
   }
   return { invoke, base, head, temp, root, inventory, write, commit };
 }
+test("the changed-line limit skips discovery and scoring and explains a full run", (t) => {
+  const { invoke, write, commit, root } = setup(t);
+  write("src/Session.swift", "let value = 42\n".repeat(499));
+  const head = commit();
+  for (const mode of ["shadow", "select"]) {
+    const { get, report, trace, logs, summary } = invoke({
+      ...optedIn,
+      INPUT_MODE: mode,
+      INPUT_HEAD: head,
+      "INPUT_TESTS-FILE": "",
+      "INPUT_LIST-COMMAND": "touch unexpected-discovery",
+    });
+    assert.equal(existsSync(join(root, "unexpected-discovery")), false);
+    assert.equal(trace, "");
+    assert.equal(get("run-all"), "true");
+    assert.equal(get("total-count"), "");
+    assert.equal(get("reason"), "unsafe-change");
+    assert.equal(get("reason-detail"), "changed-lines-exceeded");
+    assert.equal(get("changed-lines"), "501");
+    assert.equal(report.additions, 500);
+    assert.equal(report.deletions, 1);
+    assert.equal(report.changedLines, 501);
+    assert.equal(report.maxChangedLines, 500);
+    assert.equal(report.scoring.requests, 0);
+    assert.equal(report.proposedCount, null);
+    assert.match(logs, /::warning/);
+    for (const text of [summary, logs.replaceAll("%25", "%"), get("decision-message")]) {
+      assert.match(text, /Full suite · 0% reduction in inventory IDs/);
+      assert.match(text, /unsafe-change \(changed-lines-exceeded\)/);
+      assert.match(text, /501 changed lines \(\+500 \/ -1\) exceed max-changed-lines \(500\)/);
+      assert.doesNotMatch(text, /Session\.swift|SmokeTests|let value/);
+    }
+  }
+  const atLimit = invoke({
+    ...optedIn,
+    INPUT_MODE: "select",
+    INPUT_HEAD: head,
+    "INPUT_MAX-CHANGED-LINES": "501",
+  });
+  assert.equal(atLimit.get("reason"), "subset");
+  assert.equal(atLimit.get("changed-lines"), "501");
+  assert.equal(atLimit.report.maxChangedLines, 501);
+  assert.match(atLimit.logs, /::notice/);
+  assert.match(atLimit.get("decision-message"), /Selected 3 of 4 inventory IDs · 25% fewer/);
+  assert.ok(atLimit.trace);
+});
+test("selection and proposal messages count JUnit classes and Jest files", (t) => {
+  const { invoke, write, commit, head, inventory } = setup(t);
+  write("src/Session.swift", "let ttl = 120\n");
+  const revision = commit();
+  for (const [framework, unit, first, second] of [
+    ["junit", "JUnit classes", "example.LargeTests", "example.SmallTests"],
+    ["jest", "Jest test files", "large.test.js", "small.test.js"],
+  ] as const) {
+    if (framework === "jest") {
+      write(first, "");
+      write(second, "");
+    }
+    writeFileSync(inventory, JSON.stringify([first, second]));
+    for (const mode of ["select", "shadow"]) {
+      const { get, summary, logs } = invoke({
+        ...optedIn,
+        INPUT_BASE: head,
+        INPUT_HEAD: revision,
+        INPUT_FRAMEWORK: framework,
+        INPUT_MODE: mode,
+        "INPUT_JEST-INVENTORY": framework === "jest" ? "files" : "",
+        "INPUT_MIN-TESTS": "1",
+        "INPUT_ALWAYS-INCLUDE": "",
+        SCORES: JSON.stringify({ [first]: 0.9 }),
+      });
+      assert.equal(get("reason"), mode === "select" ? "subset" : "shadow");
+      assert.equal(get("proposed-reduction-percentage"), "50");
+      assert.equal(get("reduction-percentage"), mode === "select" ? "50" : "0");
+      const headline =
+        mode === "select"
+          ? `Selected 1 of 2 ${unit} · 50% fewer`
+          : `Full suite · 0% reduction in ${unit}`;
+      assert.ok(summary.includes(headline));
+      for (const text of [get("decision-message"), logs.replaceAll("%25", "%")]) {
+        assert.ok(text.includes(headline));
+        if (mode === "shadow") assert.ok(text.includes(`Proposed 1 of 2 ${unit} (50% fewer)`));
+      }
+    }
+  }
+});
+test("long lines report the independent patch limit without disclosing content", (t) => {
+  const { invoke, write, commit } = setup(t);
+  write("src/Session.swift", "PRIVATE_TEST_BODY".repeat(2000));
+  const { get, trace, logs, summary } = invoke({
+    ...optedIn,
+    INPUT_HEAD: commit(),
+    INPUT_MODE: "select",
+  });
+  assert.equal(get("reason"), "unsafe-change");
+  assert.equal(get("reason-detail"), "patch-too-large");
+  assert.equal(get("run-all"), "true");
+  assert.equal(get("changed-lines"), "3");
+  assert.equal(trace, "");
+  for (const text of [summary, logs, get("decision-message")]) {
+    assert.match(text, /24,000-byte safety limit/);
+    assert.doesNotMatch(text, /changed-lines-exceeded/);
+  }
+});
 test("reviewed mixed changes reach Jev without hunks or executable filters", (t) => {
   const { invoke, write, commit, inventory } = setup(t, "Tests/CheckoutTests.cs");
   const extra = [
@@ -115,6 +219,7 @@ test("reviewed mixed changes reach Jev without hunks or executable filters", (t)
   write("src/Session.swift", "let ttl = 123\n".repeat(3000));
   const inputs = {
     INPUT_HEAD: commit(),
+    "INPUT_MAX-CHANGED-LINES": "4000",
     INPUT_MODE: "select",
     "INPUT_ALLOW-EXPERIMENTAL": "true",
     "INPUT_SHARE-CODE-PATHS": ".",
@@ -194,6 +299,7 @@ test("mixed PRs share only approved production hunks and run the union with edit
     "INPUT_SHARE-CODE-PATHS": "src",
     "INPUT_DOCUMENTATION-PATHS": "docs/**\n.agents/skills/**/SKILL.md",
     "INPUT_MANDATORY-TEST-PATHS": "Api.Tests/**/*.cs",
+    "INPUT_MAX-CHANGED-LINES": "5",
     "INPUT_EXCLUDE-DIRECTORIES": "ios",
     "INPUT_ALWAYS-INCLUDE": "",
     "INPUT_MIN-TESTS": "1",
@@ -218,10 +324,14 @@ test("mixed PRs share only approved production hunks and run the union with edit
   assert.match(state.patch, /Limit => 5/);
   assert.doesNotMatch(state.patch, /Api\.Tests|SKILL|docs|ios/);
   assert.equal(get("reason"), "subset");
+  assert.equal(get("changed-lines"), "5");
+  assert.equal(report.additions, 3);
+  assert.equal(report.deletions, 2);
   assert.equal(get("run-all"), "false");
   assert.equal(get("selected-count"), "4");
   assert.ok(get("selection"));
   assert.match(summary, /3 mandatory IDs/);
+  assert.match(get("decision-message"), /Selected 4 of 5 VSTest IDs · 20% fewer/);
   assert.match(summary, /unique VSTest IDs/);
   assert.deepEqual(report.reasons["App.Cart.Existing"], ["changed-test", "above-threshold"]);
   assert.deepEqual(report.reasons["App.Cart.Low"], ["changed-test"]);
@@ -316,6 +426,10 @@ test("bundled shadow and select with the actual Xcode consumer step and an exter
     assert.equal(get("selected-count"), mode === "shadow" ? "4" : "3");
     assert.equal(get("run-all"), String(mode === "shadow"));
     assert.equal(get("reduction-percentage"), mode === "shadow" ? "0" : "25");
+    if (mode === "shadow") {
+      assert.match(get("decision-message"), /Full suite · 0% reduction in inventory IDs/);
+      assert.match(get("decision-message"), /Proposed 3 of 4 inventory IDs \(25% fewer\)/);
+    }
     assert.equal(report.provider, "jev");
     assert.equal(report.runner, "xcode");
     assert.equal(report.version, 1);
@@ -511,6 +625,10 @@ test("push and merge queue runs bypass discovery and scoring even with a base an
         "INPUT_LIST-COMMAND": "touch unexpected-discovery",
       });
       assert.equal(get("reason"), "full-suite-event");
+      assert.equal(get("changed-lines"), "");
+      assert.equal(report.changedLines, null);
+      assert.match(get("decision-message"), /Full suite · 0% reduction in inventory IDs/);
+      assert.match(logs, /::notice/);
       assert.equal(get("run-all"), "true");
       assert.equal(report.revisions, null);
       assert.equal(existsSync(marker), false);
@@ -563,6 +681,12 @@ test("no executable subset for full proposals, zero signal, failed discovery, ba
   for (const [reason, env] of cases) {
     const { get, trace, logs } = invoke({ INPUT_MODE: "select", ...env });
     assert.equal(get("reason"), reason);
+    assert.ok(get("decision-message").includes(reason));
+    assert.match(get("decision-message"), /0% reduction in inventory IDs/);
+    if (reason === "unsafe-change") {
+      assert.equal(get("reason-detail"), "force-full-path");
+      assert.match(logs, /A changed path matched force-full-paths/);
+    }
     assert.equal(get("run-all"), "true");
     assert.equal(get("proposed-count"), reason === "all-selected" ? "4" : "");
     if (!["api-error", "no-signal", "all-selected"].includes(reason)) assert.equal(trace, "");

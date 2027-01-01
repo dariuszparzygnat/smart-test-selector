@@ -26,6 +26,8 @@ jobs:
         with:
           api-key: ${{ secrets.JEV_API_KEY }}
           mode: shadow
+          # Count additions plus deletions, including test edits.
+          max-changed-lines: '500'
           # Review these optional paths before enabling production diff sharing.
           documentation-paths: |
             docs/**/*.md

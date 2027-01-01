@@ -184,6 +184,8 @@ function track(stop) {
     if (!active.size) for (const signal of signals) process.off(signal, cancel);
   };
 }
+var OutputLimitExceeded = class extends Error {
+};
 var run = (program, args, cwd, limit = maxInventory, timeout = 6e4, options = {}) => new Promise((accept, reject) => {
   const grouped = process.platform !== "win32";
   const launch = () => spawn(program, args, {
@@ -227,7 +229,9 @@ var run = (program, args, cwd, limit = maxInventory, timeout = 6e4, options = {}
     }
     child.stdout.destroy();
     child.stderr.destroy();
-    reject(new Error("Command failed or exceeded its limits"));
+    reject(
+      bytes > limit ? new OutputLimitExceeded("Output limit exceeded") : new Error("Command failed or exceeded its limits")
+    );
   }
   const timer = setTimeout(fail, timeout);
   child.on("error", fail);

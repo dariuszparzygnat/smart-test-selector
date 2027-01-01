@@ -69,6 +69,9 @@ inputs:
   min-tests:
     description: Minimum number of ranked tests
     default: '10'
+  max-changed-lines:
+    description: Run all tests without discovery or scoring above this many in-scope additions plus deletions
+    default: '500'
   always-include:
     description: One mandatory exact test ID or glob per line
   test-paths:
@@ -116,15 +119,21 @@ outputs:
   total-count:
     description: Unique inventory size if known
   selected-count:
-    description: Effective test count if known
+    description: Number of effective inventory IDs if known
   reduction-percentage:
-    description: Effective test-count reduction percent
+    description: Percentage of inventory IDs omitted from the effective selection
   proposed-count:
     description: Reliable proposal size if available
   proposed-reduction-percentage:
-    description: Proposed test-count reduction percent if available
+    description: Percentage of inventory IDs omitted from the proposal if available
   reason:
     description: Stable decision or fallback code
+  reason-detail:
+    description: Specific decision code when available, such as changed-lines-exceeded or patch-too-large
+  changed-lines:
+    description: In-scope additions plus deletions, empty if unknown
+  decision-message:
+    description: One-line decision with the reason and reduction in inventory IDs, without paths or test names
   report:
     description: Absolute path to a private JSON report for this job
 runs:

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import {
   changes,
+  lineStats,
   context,
   evidence,
   refineChangedTests,
@@ -49,6 +50,11 @@ test("diverged PR head uses merge base, multi-commit change, actual merge uses p
     { paths: ["Sources/old name.swift", "Sources/new name.swift"], status: "R" },
     { paths: ["Sources/other.swift"], status: "A" },
   ]);
+  assert.deepEqual(await lineStats(run, root, endpoints, changed), {
+    additions: 1,
+    deletions: 1,
+    changedLines: 2,
+  });
   const { patch } = await context(run, root, endpoints, changed, evidence(changed, []).production);
   assert.match(patch, /-let gone/);
   assert.match(patch, /\+let mapped/);
@@ -104,6 +110,32 @@ test("fork, missing provenance, privileged PR events, force and missing key bypa
   assert.equal(
     (await select(config({ "force-full": "true" }), "synthetic-key", deps)).decision.reason,
     "force-full",
+  );
+});
+test("changed line limits are positive safe integers", () => {
+  assert.equal(config().maxChangedLines, 500);
+  assert.equal(config({ "max-changed-lines": " 1000 " }).maxChangedLines, 1000);
+  for (const value of ["0", "-1", "3.5", "1e2", "NaN", "9007199254740992"])
+    assert.throws(() => config({ "max-changed-lines": value }), /max-changed-lines/);
+});
+test("incomplete or inconsistent numstat data cannot bypass the line limit", async () => {
+  const rev = { base: "a", head: "b" };
+  const changed = [{ paths: ["file.ts"], status: "M" }];
+  for (const raw of [
+    "",
+    "1\t1\tfile.ts",
+    "1\t-\tfile.ts\0",
+    "0\t0\tother.ts\0",
+    "0\t0\tfile.ts\0extra\0",
+    "9007199254740991\t1\tfile.ts\0",
+  ])
+    await assert.rejects(
+      lineStats(async () => raw, ".", rev, changed),
+      /line-count-unavailable/,
+    );
+  await assert.rejects(
+    lineStats(async () => "-\t-\tfile.ts\0", ".", rev, changed),
+    /binary-change/,
   );
 });
 test("conservative broad, sensitive and unrecognized defaults", async () => {
@@ -338,6 +370,14 @@ test("the provider boundary checks literal folders, both rename paths and all ot
   assert.deepEqual(await changes(run, root, { base, head }, config()), [
     { status: "R", paths: [original, renamed] },
   ]);
+  assert.deepEqual(
+    await lineStats(run, root, { base, head }, [{ status: "R", paths: [original, renamed] }]),
+    {
+      additions: 1,
+      deletions: 0,
+      changedLines: 1,
+    },
+  );
   const file = join(temp, "tests.json");
   writeFileSync(file, '["a","b"]');
   const check = async (grant: string, approved: boolean) => {
